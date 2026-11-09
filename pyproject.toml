@@ -1,0 +1,45 @@
+[project]
+name = "flow-factory"
+version = "0.1.0"
+description = "A small, fully local runner for agent flows on LangGraph"
+authors = [
+    { name = "Razvan Nistor", email = "razvan.nistor@inthepocket.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "langgraph==1.2.20",
+    "langgraph-checkpoint-sqlite==3.1.3",
+    "pydantic>=2",
+    "typer>=0.28.0",
+]
+
+[project.scripts]
+flow-factory = "flow_factory.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.4",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+markers = [
+    "unit: pure logic, no LLM, no subprocess",
+    "integration: real LangGraph, SQLite, files",
+    "e2e: the flow-factory CLI as a subprocess",
+]
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["spikes", "demo", "*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

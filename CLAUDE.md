@@ -28,8 +28,10 @@ start a milestone before the previous one's "done when" checks pass.
 
 ## Commands
 
-(To be filled in at milestone 1.) Planned: `just test-unit`, `just test-integration`, `just e2e`,
-`just lint`.
+- `uv sync`: install (Python 3.12, pinned deps from `uv.lock`)
+- `just test-unit`, `just test-integration`, `just e2e`, `just test` (all)
+- `just lint`: `ruff check` + `ruff format --check`
+- `uv run flow-factory …`: the CLI. `FLOW_FACTORY_HOME` overrides `~/.flow-factory`.
 
 ## Scratch
 
