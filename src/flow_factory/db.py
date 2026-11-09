@@ -153,3 +153,10 @@ def list_steps(conn: sqlite3.Connection, run_id: str) -> list[StepRow]:
         (run_id,),
     ).fetchall()
     return [StepRow(*r) for r in rows]
+
+
+def close_open_steps(conn: sqlite3.Connection, run_id: str, status: str) -> None:
+    conn.execute(
+        "UPDATE steps SET ended_at = ?, status = ? WHERE run_id = ? AND status = 'running'",
+        (time.time(), status, run_id),
+    )

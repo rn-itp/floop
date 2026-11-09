@@ -23,7 +23,9 @@ def ff_home(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def ff(ff_home: Path) -> Callable[..., subprocess.CompletedProcess]:
-    def run(*args: str, check: bool = True, timeout: float = 60) -> subprocess.CompletedProcess:
+    def run(
+        *args: str, check: bool = True, timeout: float = 60, input: str | None = None
+    ) -> subprocess.CompletedProcess:
         env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
         result = subprocess.run(
             [sys.executable, "-m", "flow_factory.cli", *args],
@@ -31,6 +33,7 @@ def ff(ff_home: Path) -> Callable[..., subprocess.CompletedProcess]:
             capture_output=True,
             text=True,
             timeout=timeout,
+            input=input,
         )
         if check and result.returncode != 0:
             raise AssertionError(

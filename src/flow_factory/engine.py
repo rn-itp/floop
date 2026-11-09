@@ -103,6 +103,7 @@ def _drive(
     graph_input: Any,
     out: TextIO,
 ) -> Outcome:
+    db.close_open_steps(conn, run_id, "killed")
     db.claim_run(conn, run_id, os.getpid())
     stop = threading.Event()
     beat = threading.Thread(target=_heartbeat_loop, args=(config, run_id, stop), daemon=True)

@@ -1,0 +1,200 @@
+# ABOUTME: E2E tests for run, status, show, respond and resume against the toy flow, through the
+# ABOUTME: real CLI in subprocesses: gates, answers, kill -9 + resume, and changed-flow checks.
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+import pytest
+
+from flow_factory import db
+
+from ..conftest import REPO
+
+pytestmark = pytest.mark.e2e
+
+
+def run_id_of(result) -> str:
+    first = result.stdout.splitlines()[0]
+    assert first.startswith("run ")
+    return first.split()[1]
+
+
+def status_of(ff, run_id) -> str:
+    for line in ff("status").stdout.splitlines():
+        parts = line.split()
+        if parts and parts[0] == run_id:
+            return parts[2]
+    raise AssertionError(f"{run_id} not in status output")
+
+
+def start_background(ff_home, *args):
+    env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
+    return subprocess.Popen(
+        [sys.executable, "-m", "flow_factory.cli", "run", "toy", *args],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def wait_for_steps(ff_home, nodes_started: int, timeout: float = 30) -> str:
+    """Wait until the newest run has started `nodes_started` steps; return its id."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if (ff_home / "factory.db").exists():
+            conn = db.open_db(ff_home / "factory.db")
+            runs = db.list_runs(conn)
+            if runs and len(db.list_steps(conn, runs[0].id)) >= nodes_started:
+                return runs[0].id
+            conn.close()
+        time.sleep(0.1)
+    raise AssertionError("run did not reach the expected step")
+
+
+def test_run_stops_at_gate_and_status_shows_waiting(ff):
+    result = ff("run", "toy")
+    run_id = run_id_of(result)
+    assert "Toy flow at round 2." in result.stdout
+    assert "artifacts/count-r2.txt" in result.stdout
+    assert f"flow-factory respond {run_id}" in result.stdout
+    assert status_of(ff, run_id) == "waiting"
+
+
+def test_flow_help_lists_args(ff):
+    out = ff("run", "toy", "--help").stdout
+    for option in ("--rounds", "--sleep", "--fail-at"):
+        assert option in out
+    assert "Loop iterations before the gate" in out
+
+
+def test_respond_invalid_answer_rejected(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    result = ff("respond", run_id, "--set", "decision=maybe", check=False)
+    assert result.returncode == 1
+    assert "decision" in result.stderr
+    assert "approve" in result.stderr
+    assert status_of(ff, run_id) == "waiting"
+
+
+def test_respond_unknown_field_rejected(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    result = ff("respond", run_id, "--set", "colour=red", check=False)
+    assert result.returncode == 1
+    assert "colour" in result.stderr
+    assert status_of(ff, run_id) == "waiting"
+
+
+def test_respond_valid_answer_continues(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    result = ff("respond", run_id, "--set", "decision=reject", "--set", "note=again")
+    assert "Toy flow at round 4." in result.stdout
+    assert status_of(ff, run_id) == "waiting"
+    ff("respond", run_id, "--set", "decision=approve")
+    assert status_of(ff, run_id) == "done"
+
+
+def test_respond_on_done_run_refused(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    ff("respond", run_id, "--set", "decision=approve")
+    result = ff("respond", run_id, "--set", "decision=approve", check=False)
+    assert result.returncode == 1
+    assert f"run {run_id} is done, not waiting" in result.stderr
+
+
+def test_kill_9_then_resume(ff, ff_home):
+    proc = start_background(ff_home, "--sleep", "3")
+    try:
+        run_id = wait_for_steps(ff_home, nodes_started=2)
+        proc.send_signal(signal.SIGKILL)
+        proc.wait(timeout=10)
+    finally:
+        proc.kill()
+        proc.wait()
+    assert status_of(ff, run_id) == "dead"
+    result = ff("resume", run_id)
+    assert "Toy flow at round 2." in result.stdout
+    assert status_of(ff, run_id) == "waiting"
+    conn = db.open_db(ff_home / "factory.db")
+    assert [s.node for s in db.list_steps(conn, run_id)].count("start") == 1
+
+
+def test_resume_on_live_run_refused(ff, ff_home):
+    proc = start_background(ff_home, "--sleep", "5")
+    try:
+        run_id = wait_for_steps(ff_home, nodes_started=2)
+        result = ff("resume", run_id, check=False)
+        assert result.returncode == 1
+        assert "still running" in result.stderr
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_resume_on_waiting_run_points_to_respond(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    result = ff("resume", run_id, check=False)
+    assert result.returncode == 1
+    assert "respond" in result.stderr
+
+
+def test_failed_run_exit_1_and_resume_allowed(ff):
+    result = ff("run", "toy", "--fail-at", "1", check=False)
+    assert result.returncode == 1
+    assert "RuntimeError: toy failure" in result.stderr
+    run_id = run_id_of(result)
+    assert status_of(ff, run_id) == "failed"
+    again = ff("resume", run_id, check=False)
+    assert again.returncode == 1
+    assert "RuntimeError: toy failure" in again.stderr
+
+
+def test_changed_flow_requires_force(ff, ff_home, tmp_path):
+    flows = tmp_path / "my-flows"
+    shutil.copytree(REPO / "flows" / "toy", flows / "toy")
+    (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
+    run_id = run_id_of(ff("run", "toy"))
+    with (flows / "toy" / "flow.py").open("a") as f:
+        f.write("# changed\n")
+    result = ff("respond", run_id, "--set", "decision=approve", check=False)
+    assert result.returncode == 1
+    assert "--force" in result.stderr
+    assert status_of(ff, run_id) == "waiting"
+    forced = ff("respond", run_id, "--set", "decision=approve", "--force")
+    assert "changed" in forced.stderr
+    assert status_of(ff, run_id) == "done"
+
+
+def test_show_lists_steps_and_gate(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    out = ff("show", run_id).stdout
+    assert "toy" in out
+    assert "waiting" in out
+    for node in ("start", "step", "human_check"):
+        assert node in out
+    assert "Toy flow at round 2." in out
+    assert "count-r2.txt" in out
+
+
+def test_unknown_run_is_an_error(ff):
+    result = ff("show", "nope", check=False)
+    assert result.returncode == 1
+    assert "unknown run" in result.stderr
+
+
+def test_respond_prompts_for_each_field(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    result = ff("respond", run_id, input="approve\nlooks good\n")
+    assert "decision (approve/reject)" in result.stdout
+    assert "note" in result.stdout
+    assert status_of(ff, run_id) == "done"
+
+
+def test_respond_prompt_rejects_invalid_choice(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    result = ff("respond", run_id, input="maybe\n\n", check=False)
+    assert result.returncode == 1
+    assert "approve" in result.stderr
+    assert status_of(ff, run_id) == "waiting"

@@ -79,3 +79,14 @@ def test_data_survives_reopen(tmp_path):
     db.create_run(conn, make_run("r", 1.0))
     conn.close()
     assert db.get_run(db.open_db(path), "r") is not None
+
+
+def test_close_open_steps(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    done = db.step_started(conn, "r", "start")
+    db.step_ended(conn, "r", done, "done")
+    db.step_started(conn, "r", "step")
+    db.close_open_steps(conn, "r", "killed")
+    assert [s.status for s in db.list_steps(conn, "r")] == ["done", "killed"]
+    assert all(s.ended_at is not None for s in db.list_steps(conn, "r"))
