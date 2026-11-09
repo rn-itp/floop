@@ -204,12 +204,12 @@ extra_args = []
     one. `claude.settings` from the profile is merged into that same generated file. Claude Code's
     bundled skills and `@builtin` plugins always remain. `--bare` is not usable (API key only, no
     subscription login).
-  - **Open (decide before milestone 2):** the `project` source also loads the target repo's
-    `.claude/settings.json`, `.claude/skills/` and `CLAUDE.md`. So a repo can add skills, hooks
-    and permission allows to a role, which breaks "only these skills load" and the
-    refuse-to-run rule. Options: (a) accept it as part of the project's context (the executor is
-    the security boundary anyway); (b) use `--setting-sources ""` and pass the project's
-    `CLAUDE.md` explicitly via `--append-system-prompt`, read by the factory through the executor.
+  - The `project` source also loads the target repo's `.claude/settings.json`, `.claude/skills/`
+    and `CLAUDE.md`. **This is accepted as part of the project's context:** a repo can add skills,
+    hooks and permission allows to a role. "Only these skills load" and the refuse-to-run rule
+    cover what the profile itself sets, not what the project adds. Reasons: the executor is the
+    security boundary, and under sbx the agent's environment (its `~/.claude`, the installed
+    skills and tools) is set up per sandbox, not taken from the host user.
 - **An adapter that cannot honour a profile setting refuses to run** instead of silently ignoring
   it.
 - Generated per-call files (MCP JSON, settings, skills) are copied to a fresh location **outside
