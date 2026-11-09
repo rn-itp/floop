@@ -1,0 +1,27 @@
+# flow-factory
+
+A small, fully local "software factory". It runs **flows**: chains of agent calls (a local coding
+agent CLI with a role, such as implementer or reviewer), deterministic steps, review loops and
+human approval gates. Built on LangGraph with SQLite checkpoints, so a run survives crashes and a
+gate can wait for days.
+
+First flow: `implement ⇄ review → human check`, starting from a visual plan (`plan.mdx`) and a Jira
+key.
+
+## Ground rules
+
+1. **The factory is generic.** It runs flows and knows nothing about "approve", branches, plans or
+   Jira. Flow-specific things go in through flow arguments, gate answer schemas and artifacts.
+2. **Security lives in `~/.flow-factory/`, never in a repo.** Flows name an isolation profile; your
+   machine config decides what it means (sbx, docker, local) and sets a floor (`min_executor`).
+
+## Status
+
+Design done, no code yet. See:
+
+- [`docs/design.md`](docs/design.md): every decision and its reasoning (source of truth)
+- [`docs/milestones.md`](docs/milestones.md): build order, with "done when" checks
+- [`docs/spikes.md`](docs/spikes.md): open questions for milestone 0
+- [`docs/improvements.md`](docs/improvements.md): backlog after milestone 5
+
+Runs on macOS and Linux/WSL.

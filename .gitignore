@@ -1,0 +1,11 @@
+# Scratch plans and notes
+tmp/
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+# Flow worktrees when this repo is a flow target
+.worktrees/
+.DS_Store

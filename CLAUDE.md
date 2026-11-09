@@ -1,0 +1,36 @@
+# Working on flow-factory
+
+Read `docs/design.md` before changing anything. It is the source of truth; if your work changes a
+decision, update it in the same commit. Work milestone by milestone (`docs/milestones.md`); do not
+start a milestone before the previous one's "done when" checks pass.
+
+## Rules
+
+- **TDD.** Failing test first, then the minimal code, then refactor. Unit, integration and e2e
+  tests are all required.
+- **No mocks, fakes or scripted agents.** Logic that needs many scenarios (ledger, routing) lives
+  in pure functions with unit tests. Anything touching an LLM, git, SQLite or a sandbox is tested
+  against the real thing.
+- **Integration and e2e tests use Haiku** and short, tightly worded prompts. Keep them cheap.
+- **Test output must be clean**: no warnings, no stray logs. If a log is expected, assert on it.
+- Every code file starts with two `# ABOUTME: ` comment lines saying what the file does.
+- **The factory is generic.** Do not add flow-specific concepts (approve, branch, plan, Jira) to
+  the factory. Use flow arguments, gate schemas and artifacts.
+- **Security settings never come from a repo or a flow**, only from `~/.flow-factory/config.toml`.
+- **Flow state holds small structured data only.** Big data goes into write-once, per-round
+  artifact files, stored as paths relative to the run folder.
+- **Everything that runs project code goes through an `Executor`** (agent calls, tests, git). Host
+  git uses `-c core.hooksPath=/dev/null -c core.fsmonitor=false`.
+- Paths via `pathlib` only; must work on macOS and Linux/WSL.
+- Never use LangGraph's `draw_mermaid_png()` default (it calls mermaid.ink). Nothing leaves the
+  machine.
+- Pin LangGraph and `langgraph-checkpoint-sqlite` to exact versions.
+
+## Commands
+
+(To be filled in at milestone 1.) Planned: `just test-unit`, `just test-integration`, `just e2e`,
+`just lint`.
+
+## Scratch
+
+Plans and notes go in `tmp/` (gitignored). Spike scripts go in `spikes/`.
