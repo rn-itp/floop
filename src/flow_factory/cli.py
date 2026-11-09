@@ -1,5 +1,6 @@
 # ABOUTME: The flow-factory command line: run, status, show, respond, resume and graph.
 # ABOUTME: Each command runs in the foreground and exits; all state lives in the factory home.
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -8,8 +9,9 @@ from typing import Annotated, Any, NoReturn
 import typer
 from pydantic import BaseModel
 
-from flow_factory import db, engine
+from flow_factory import db, engine, graph_view
 from flow_factory.config import Config, ConfigError, factory_home, load_config
+from flow_factory.context import FlowContext
 from flow_factory.discovery import FlowError, args_command, find_flow, load_flow
 from flow_factory.flow_hash import flow_hash
 from flow_factory.gate import AnswerError, parse_set_args, resolve_schema, validate_answer
@@ -200,11 +202,29 @@ def resume(
 
 
 @app.command()
-def graph() -> None:
-    """Print a flow's graph."""
-    _config()
-    typer.echo("not implemented", err=True)
-    raise typer.Exit(1)
+def graph(
+    flow: str,
+    open_page: Annotated[
+        bool, typer.Option("--open", help="Write a local HTML page and open it")
+    ] = False,
+) -> None:
+    """Print a flow's graph: an edge list and Mermaid text."""
+    config = _config()
+    try:
+        spec = find_flow(config, flow)
+    except FlowError as exc:
+        _fail(str(exc))
+    drawn = spec.build(FlowContext(None, None, None)).compile().get_graph()
+    mermaid = graph_view.mermaid_text(drawn)
+    typer.echo(graph_view.edge_list(drawn))
+    typer.echo()
+    typer.echo(mermaid)
+    if open_page:
+        page = config.home / "graphs" / f"{flow}.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(graph_view.html_page(mermaid, flow))
+        subprocess.run([graph_view.opener_command(config), str(page)], check=True)
+        typer.echo(page)
 
 
 def main() -> None:
