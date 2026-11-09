@@ -85,3 +85,38 @@ def test_heartbeat_is_written(config):
     run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
     assert run.heartbeat_at is not None
     assert run.pid is not None
+
+
+def test_continue_refuses_run_claimed_elsewhere(config):
+    from flow_factory.engine import RunClaimedError
+
+    run_id, _ = start_toy(config)
+    conn = db.open_db(config.home / "factory.db")
+    seen = db.get_run(conn, run_id)
+    steps_before = steps_of(config, run_id)
+    assert db.claim_run(conn, run_id, 999_999, expected_status="waiting", expected_pid=seen.pid)
+    with pytest.raises(RunClaimedError):
+        continue_run(
+            config,
+            run_id,
+            io.StringIO(),
+            {"decision": "approve"},
+            expected=(seen.status, seen.pid),
+        )
+    assert steps_of(config, run_id) == steps_before
+
+
+def test_build_failure_marks_failed(config, tmp_path, capsys):
+    from flow_factory.discovery import load_flow
+
+    folder = tmp_path / "boom"
+    folder.mkdir()
+    (folder / "flow.py").write_text(
+        "from pydantic import BaseModel\n\n\nclass Args(BaseModel):\n    pass\n\n\n"
+        "def build(ctx):\n    raise RuntimeError('cannot build')\n"
+    )
+    spec = load_flow("boom", folder)
+    run_id, outcome = start_run(config, spec, spec.args_model(), io.StringIO())
+    assert (outcome.status, outcome.error) == ("failed", "cannot build")
+    assert db.get_run(db.open_db(config.home / "factory.db"), run_id).status == "failed"
+    assert "RuntimeError: cannot build" in capsys.readouterr().err

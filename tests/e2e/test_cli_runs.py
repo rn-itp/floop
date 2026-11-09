@@ -198,3 +198,29 @@ def test_respond_prompt_rejects_invalid_choice(ff):
     assert result.returncode == 1
     assert "approve" in result.stderr
     assert status_of(ff, run_id) == "waiting"
+
+
+def test_respond_on_changed_flow_does_not_import_it(ff, ff_home, tmp_path):
+    flows = tmp_path / "my-flows"
+    shutil.copytree(REPO / "flows" / "toy", flows / "toy")
+    (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
+    run_id = run_id_of(ff("run", "toy"))
+    marker = tmp_path / "imported"
+    with (flows / "toy" / "flow.py").open("a") as f:
+        f.write(f"\nopen({str(marker)!r}, 'w').close()\n")
+    result = ff("respond", run_id, "--set", "decision=approve", check=False)
+    assert result.returncode == 1
+    assert not marker.exists()
+
+
+def test_missing_flow_folder_is_clean_error(ff, ff_home, tmp_path):
+    flows = tmp_path / "my-flows"
+    shutil.copytree(REPO / "flows" / "toy", flows / "toy")
+    (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
+    run_id = run_id_of(ff("run", "toy"))
+    shutil.rmtree(flows / "toy")
+    for args in (["respond", run_id, "--set", "decision=approve", "--force"], ["show", run_id]):
+        result = ff(*args, check=False)
+        assert result.returncode == 1, args
+        assert "error: " in result.stderr, args
+        assert "Traceback" not in result.stderr, args

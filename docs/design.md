@@ -61,7 +61,10 @@ this file when a decision changes; do not leave stale decisions in place.
   Any other type is an error when the flow is loaded.
 - A flow's name is its folder name with `_` → `-` (`flows/implement_review` →
   `implement-review`). The same name in two `flow_paths` is an error naming both folders, not
-  "first one wins". A folder without `flow.py` is skipped. `flow.py` may import modules next to it.
+  "first one wins". A folder without `flow.py` is skipped. Only the flow asked for is imported, so
+  a broken flow does not break the others.
+- `flow.py` is imported as the package `flow_factory_flows.<folder>`, so it imports modules next to
+  it **relatively** (`from .render import render`). Two flows can each have a `render.py`.
 - `build(ctx)` gets a `FlowContext`: run id, run folder and parsed args (all `None` when the graph
   is only drawn), plus `ctx.write_artifact(name, content)`, which returns the relative path.
 - `flows/toy/` is a flow with only deterministic steps, a loop and one gate, for testing the
@@ -82,6 +85,8 @@ this file when a decision changes; do not leave stale decisions in place.
 - Artifacts are **write-once and versioned per round** (`ledger-r2.json`, `test-r2.txt`). A step
   never overwrites; it writes a new file. Reason: replaying or resuming an older checkpoint must see
   the content as it was.
+- A node that is rerun after a crash may write the same artifact again: identical content is a
+  no-op, different content is an error (`ArtifactExistsError`).
 - Artifact paths are stored **relative to the run folder** (so moving `~/.flow-factory` or a
   different username on WSL does not break them).
 - Artifacts live on the host, outside the project mount, so agents cannot edit their own findings
@@ -147,6 +152,9 @@ No background service in v1. Each command runs in the foreground and exits.
   `status` marks a run **dead** if the pid is gone or the heartbeat is older than 30 s. Nothing is
   deleted automatically.
 - `resume` refuses a run that is still running, waiting at a gate (use `respond`) or done.
+- Taking over a run is atomic: the claim is a compare-and-set on the (status, pid) the command
+  checked. When two `respond` or `resume` commands race, the loser stops with an error and changes
+  nothing. `respond` checks the flow hash before it imports the flow.
 - `graph --open` writes `<home>/graphs/<flow>.html` and runs the opener: `opener` in
   `config.toml`, else `open` on macOS, `wslview` on WSL, `xdg-open` on other Linux. mermaid.js is
   vendored in the package (`src/flow_factory/vendor/`, version in its README) and inlined.

@@ -42,3 +42,10 @@ def test_rejects_unsafe_names(tmp_path, name):
 def test_no_run_context_cannot_write(tmp_path):
     with pytest.raises(ValueError):
         FlowContext(run_id=None, run_dir=None, args=None).write_artifact("a.txt", "x")
+
+
+def test_identical_repeat_write_is_noop(tmp_path):
+    ctx = make_ctx(tmp_path)
+    first = ctx.write_artifact("a.txt", "same")
+    assert ctx.write_artifact("a.txt", "same") == first
+    assert ctx.artifact_path(first).read_text() == "same"

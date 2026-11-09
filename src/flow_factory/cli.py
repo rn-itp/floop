@@ -3,6 +3,8 @@
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated, Any, NoReturn
 
@@ -32,6 +34,16 @@ def _config() -> Config:
         return load_config(factory_home())
     except ConfigError as exc:
         _fail(str(exc), code=2)
+
+
+@contextmanager
+def _clean_errors() -> Iterator[None]:
+    """Turn expected failures (a broken or missing flow, a run taken by another process) into
+    one `error:` line and exit code 1 instead of a traceback."""
+    try:
+        yield
+    except (FlowError, engine.RunClaimedError) as exc:
+        _fail(str(exc))
 
 
 def _run_row(config: Config, run_id: str) -> db.RunRow:
@@ -152,7 +164,8 @@ def show(run_id: str) -> None:
         took = "" if s.ended_at is None else f"{s.ended_at - s.started_at:.1f}s"
         typer.echo(f"  {s.seq:>3}  {s.node:<20} {took:>8}  {s.status}")
     if current == "waiting":
-        payload, _ = _waiting_gate(config, run)
+        with _clean_errors():
+            payload, _ = _waiting_gate(config, run)
         _print_gate(config, run.id, payload)
 
 
@@ -170,14 +183,17 @@ def respond(
     current = _status(run)
     if current != "waiting":
         _fail(f"run {run_id} is {current}, not waiting")
-    payload, schema = _waiting_gate(config, run)
-    try:
-        values = parse_set_args(set_, schema) if set_ else _prompt_answer(schema)
-        answer = validate_answer(schema, values)
-    except AnswerError as exc:
-        _fail(str(exc))
     _check_hash(run, force)
-    outcome = engine.continue_run(config, run_id, sys.stdout, answer.model_dump())
+    with _clean_errors():
+        payload, schema = _waiting_gate(config, run)
+        try:
+            values = parse_set_args(set_, schema) if set_ else _prompt_answer(schema)
+            answer = validate_answer(schema, values)
+        except AnswerError as exc:
+            _fail(str(exc))
+        outcome = engine.continue_run(
+            config, run_id, sys.stdout, answer.model_dump(), expected=("waiting", run.pid)
+        )
     _report(config, run_id, outcome)
 
 
@@ -197,7 +213,8 @@ def resume(
     if current == "done":
         _fail(f"run {run_id} is already done")
     _check_hash(run, force)
-    outcome = engine.continue_run(config, run_id, sys.stdout)
+    with _clean_errors():
+        outcome = engine.continue_run(config, run_id, sys.stdout, expected=(run.status, run.pid))
     _report(config, run_id, outcome)
 
 

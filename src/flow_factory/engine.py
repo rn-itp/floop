@@ -27,6 +27,10 @@ HEARTBEAT_INTERVAL_S = 5.0
 RECURSION_LIMIT = 10_000
 
 
+class RunClaimedError(Exception):
+    """Another process took the run over between the check and the claim."""
+
+
 @dataclass
 class Outcome:
     status: Literal["waiting", "done", "failed"]
@@ -68,12 +72,18 @@ def start_run(config: Config, spec: FlowSpec, args: BaseModel, out: TextIO) -> t
     )
     run_dir(config, run_id).mkdir(parents=True)
     out.write(f"run {run_id}\n")
-    return run_id, _drive(config, conn, spec, args, run_id, {}, out)
+    return run_id, _drive(config, conn, spec, args, run_id, {}, out, ("running", None))
 
 
 def continue_run(
-    config: Config, run_id: str, out: TextIO, resume_value: dict[str, Any] | None = None
+    config: Config,
+    run_id: str,
+    out: TextIO,
+    resume_value: dict[str, Any] | None = None,
+    expected: tuple[str, int | None] | None = None,
 ) -> Outcome:
+    """Drive an existing run on. `expected` is the (status, pid) the caller checked; the claim
+    fails with RunClaimedError if the run changed since, so two processes never drive one run."""
     conn = db.open_db(db_path(config))
     run = db.get_run(conn, run_id)
     if run is None:
@@ -81,7 +91,8 @@ def continue_run(
     spec = load_flow(run.flow, run.flow_dir)
     args = spec.args_model.model_validate(json.loads(run.args_json))
     graph_input = None if resume_value is None else Command(resume=resume_value)
-    return _drive(config, conn, spec, args, run_id, graph_input, out)
+    claim = expected if expected is not None else (run.status, run.pid)
+    return _drive(config, conn, spec, args, run_id, graph_input, out, claim)
 
 
 def build_graph(config: Config, spec: FlowSpec, args: BaseModel | None, run_id: str | None):
@@ -102,16 +113,19 @@ def _drive(
     run_id: str,
     graph_input: Any,
     out: TextIO,
+    expected: tuple[str, int | None],
 ) -> Outcome:
+    if not db.claim_run(conn, run_id, os.getpid(), *expected):
+        raise RunClaimedError(f"run {run_id} was taken over by another process")
     db.close_open_steps(conn, run_id, "killed")
-    db.claim_run(conn, run_id, os.getpid())
     stop = threading.Event()
     beat = threading.Thread(target=_heartbeat_loop, args=(config, run_id, stop), daemon=True)
     beat.start()
-    graph, saver_conn = build_graph(config, spec, args, run_id)
     graph_config = {"configurable": {"thread_id": run_id}, "recursion_limit": RECURSION_LIMIT}
     open_steps: dict[str, tuple[int, float]] = {}
+    saver_conn = None
     try:
+        graph, saver_conn = build_graph(config, spec, args, run_id)
         for event in graph.stream(graph_input, graph_config, stream_mode="tasks"):
             if "input" in event:
                 open_steps[event["id"]] = (
@@ -143,7 +157,8 @@ def _drive(
     finally:
         stop.set()
         beat.join()
-        saver_conn.close()
+        if saver_conn is not None:
+            saver_conn.close()
 
 
 def _heartbeat_loop(config: Config, run_id: str, stop: threading.Event) -> None:

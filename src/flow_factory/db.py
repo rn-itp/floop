@@ -114,13 +114,21 @@ def set_status(
     )
 
 
-def claim_run(conn: sqlite3.Connection, run_id: str, pid: int) -> None:
+def claim_run(
+    conn: sqlite3.Connection,
+    run_id: str,
+    pid: int,
+    expected_status: str,
+    expected_pid: int | None,
+) -> bool:
+    """Atomically take a run over for this process; False if another process got there first."""
     now = time.time()
-    conn.execute(
+    cursor = conn.execute(
         "UPDATE runs SET status = 'running', pid = ?, heartbeat_at = ?, updated_at = ?, "
-        "error = NULL WHERE id = ?",
-        (pid, now, now, run_id),
+        "error = NULL WHERE id = ? AND status = ? AND pid IS ?",
+        (pid, now, now, run_id, expected_status, expected_pid),
     )
+    return cursor.rowcount == 1
 
 
 def heartbeat(conn: sqlite3.Connection, run_id: str) -> None:

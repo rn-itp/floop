@@ -30,7 +30,10 @@ class FlowContext:
             with (folder / name).open(mode) as f:
                 f.write(content)
         except FileExistsError as exc:
-            raise ArtifactExistsError(f"artifact {name!r} already exists") from exc
+            # A node rerun after a crash writes the same file again; identical content is fine.
+            data = content.encode() if isinstance(content, str) else content
+            if (folder / name).read_bytes() != data:
+                raise ArtifactExistsError(f"artifact {name!r} already exists") from exc
         return f"{ARTIFACTS_DIR}/{name}"
 
     def artifact_path(self, rel: str) -> Path:

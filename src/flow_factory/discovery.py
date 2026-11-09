@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import types
 import typing
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -39,7 +40,10 @@ def flow_name(folder: Path) -> str:
     return folder.name.replace("_", "-")
 
 
-def discover_flows(config: Config) -> dict[str, FlowSpec]:
+FLOWS_PACKAGE = "flow_factory_flows"
+
+
+def flow_dirs(config: Config) -> dict[str, Path]:
     found: dict[str, Path] = {}
     for root in config.flow_paths:
         for folder in sorted(p for p in root.iterdir() if (p / "flow.py").is_file()):
@@ -47,30 +51,46 @@ def discover_flows(config: Config) -> dict[str, FlowSpec]:
             if name in found:
                 raise FlowError(f"flow {name!r} is defined twice: {found[name]} and {folder}")
             found[name] = folder
-    return {name: load_flow(name, folder) for name, folder in found.items()}
+    return found
+
+
+def discover_flows(config: Config) -> dict[str, FlowSpec]:
+    return {name: load_flow(name, folder) for name, folder in flow_dirs(config).items()}
 
 
 def find_flow(config: Config, name: str) -> FlowSpec:
-    flows = discover_flows(config)
-    if name not in flows:
-        known = ", ".join(sorted(flows)) or "none"
+    folders = flow_dirs(config)
+    if name not in folders:
+        known = ", ".join(sorted(folders)) or "none"
         raise FlowError(f"unknown flow {name!r} (known flows: {known})")
-    return flows[name]
+    return load_flow(name, folders[name])
 
 
 def load_flow(name: str, folder: Path) -> FlowSpec:
+    """Import flow.py as the package `flow_factory_flows.<folder>`, so each flow's sibling
+    modules (imported relatively: `from .render import x`) stay separate from other flows'."""
     source = folder / "flow.py"
-    module_name = f"flow_factory_flows.{folder.name}"
-    spec = importlib.util.spec_from_file_location(module_name, source)
+    if not source.is_file():
+        raise FlowError(f"flow {name!r}: {source} does not exist")
+    if FLOWS_PACKAGE not in sys.modules:
+        root = types.ModuleType(FLOWS_PACKAGE)
+        root.__path__ = []
+        sys.modules[FLOWS_PACKAGE] = root
+    module_name = f"{FLOWS_PACKAGE}.{folder.name}"
+    for cached in [m for m in sys.modules if m == module_name or m.startswith(module_name + ".")]:
+        del sys.modules[cached]
+    spec = importlib.util.spec_from_file_location(
+        module_name, source, submodule_search_locations=[str(folder)]
+    )
     if spec is None or spec.loader is None:
         raise FlowError(f"cannot import {source}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
-    sys.path.insert(0, str(folder))
     try:
         spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(folder))
+    except Exception as exc:
+        del sys.modules[module_name]
+        raise FlowError(f"cannot load {source}: {type(exc).__name__}: {exc}") from exc
     args_model = getattr(module, "Args", None)
     build = getattr(module, "build", None)
     if not (isinstance(args_model, type) and issubclass(args_model, BaseModel)):

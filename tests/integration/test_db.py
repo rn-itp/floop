@@ -44,7 +44,7 @@ def test_list_runs_newest_first(tmp_path):
 def test_status_claim_and_heartbeat(tmp_path):
     conn = db.open_db(tmp_path / "factory.db")
     db.create_run(conn, make_run("r", 1.0))
-    db.claim_run(conn, "r", pid=1234)
+    assert db.claim_run(conn, "r", pid=1234, expected_status="running", expected_pid=None)
     run = db.get_run(conn, "r")
     assert (run.status, run.pid) == ("running", 1234)
     assert run.heartbeat_at is not None
@@ -90,3 +90,14 @@ def test_close_open_steps(tmp_path):
     db.close_open_steps(conn, "r", "killed")
     assert [s.status for s in db.list_steps(conn, "r")] == ["done", "killed"]
     assert all(s.ended_at is not None for s in db.list_steps(conn, "r"))
+
+
+def test_claim_is_compare_and_set(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    row = make_run("r", 1.0)
+    row.status = "waiting"
+    row.pid = 7
+    db.create_run(conn, row)
+    assert db.claim_run(conn, "r", pid=100, expected_status="waiting", expected_pid=7)
+    assert not db.claim_run(conn, "r", pid=200, expected_status="waiting", expected_pid=7)
+    assert db.get_run(conn, "r").pid == 100
