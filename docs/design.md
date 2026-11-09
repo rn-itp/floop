@@ -94,6 +94,9 @@ this file when a decision changes; do not leave stale decisions in place.
   The answer is validated against the schema and becomes a normal value in the flow.
 - What an answer means ("reject" → back into the loop) is decided by the flow.
 - A waiting gate holds no process: you can answer after a reboot.
+- On every resume LangGraph reruns the gate node from its start, so the code before `interrupt()`
+  runs again (spike 17). A gate node has **no side effects before `interrupt()`**. Rendering the
+  page it shows is a separate node before the gate.
 - v1 answers are short values (a note string). Answering from a file is in `improvements.md`.
 
 ## 6. CLI
@@ -108,12 +111,16 @@ No background service in v1. Each command runs in the foreground and exits.
 | `flow-factory show <run> --call N` | the trace of one agent call (from its stream-json file) |
 | `flow-factory respond <run> [--set k=v…]` | answers the waiting gate, then continues the run in this terminal |
 | `flow-factory resume <run> [--force]` | continues after a crash/kill/Ctrl-C from the last checkpoint |
-| `flow-factory graph <flow> [--open]` | ASCII (if readable with cycles, see spikes) + Mermaid text; `--open` writes a self-contained HTML page with **vendored** mermaid.js and opens it (`open` / `xdg-open` / `wslview`) |
+| `flow-factory graph <flow> [--open]` | a plain edge list (`review -> implement \| human_check`, from `get_graph().edges`) + Mermaid text; `--open` writes a self-contained HTML page with **vendored** mermaid.js and opens it (`open` / `xdg-open` / `wslview`) |
 
 - **Never** use LangGraph's `draw_mermaid_png()` default: it sends the graph to the mermaid.ink web
   service. Everything stays local.
+- ASCII drawing (`draw_ascii()`, grandalf) is not used: on a graph with cycles it has no arrowheads
+  and the back edges look like forward edges (spike 15).
 - Crash detection: a running process writes its pid and a heartbeat to SQLite. `status` marks a
   run **dead** if the pid is gone or the heartbeat is stale. Nothing is deleted automatically.
+- The pid is that of the Python process running the flow (`os.getpid()`), not of a wrapper such as
+  `uv run`: killing a wrapper leaves its child running (spike 16).
 
 ## 7. Agents
 
@@ -134,6 +141,11 @@ result = agent.run(
 - `output_schema` is optional. When given, the output is validated; on failure the adapter resumes
   the same session once with "your output did not match the schema: <error>". A second failure
   fails the step. When not given, the agent returns free text.
+- Claude: the pydantic model's JSON schema goes to `--json-schema`; the object comes back in
+  `result.structured_output`. The CLI retries invalid `StructuredOutput` calls itself, but when
+  they all fail it still ends with `subtype: success, is_error: false` and
+  `structured_output: null` (spike 2). So a missing `structured_output` counts as a schema failure,
+  and the object is always validated again with pydantic.
 - **Every call names its session** (new, or resume a given id). No implicit session sharing
   (Archon resumed the reviewer's session for the implementer by default).
 - The adapter always stores the session id the CLI returns; it never assumes it is unchanged after
@@ -171,9 +183,33 @@ settings = ""                      # e.g. a settings file with a PreToolUse hook
 extra_args = []
 ```
 
-- Claude mapping: `tools` → `--allowedTools` / `--disallowedTools`; `mcp` → generated
-  `--mcp-config` + `--strict-mcp-config`; `claude.settings` → `--settings`; the user's global
-  `~/.claude` is not loaded (`--setting-sources`, see spikes); skills: see spikes.
+- Claude mapping (spikes 1–10):
+  - Always: `-p --output-format stream-json --verbose --model <m> --permission-mode <mode>`,
+    stdin from `/dev/null` (otherwise the CLI waits 3 s for stdin), stderr captured separately
+    (the CLI prints warnings there, e.g. login expiry).
+  - `tools` → `--allowedTools` / `--disallowedTools` (`Bash(git diff:*)` and `Bash(git diff *)`
+    both work). Claude Code auto-approves shell commands it classes as read-only (`ls`, …) even
+    when they are not allowed, so `allow` is not a whitelist; what must never run goes in `deny`
+    (deny wins even over `bypassPermissions`). `--permission-mode` is always passed explicitly,
+    because the sbx image's own settings default to `bypassPermissions`. Denials come back in
+    `result.permission_denials` and are stored on the call row.
+  - `mcp` → generated `--mcp-config` + `--strict-mcp-config`, always (also when `servers = {}`;
+    without `--strict` the account's claude.ai connectors load too).
+  - `skills.dirs` → one generated folder per call (`<dir>/skills/<name>/SKILL.md`), passed with
+    `--plugin-dir`. Skill names are namespaced `<folder>:<skill>`.
+  - The user's `~/.claude` is excluded with
+    `--setting-sources project,local --settings <generated file>`, where the generated settings
+    hold `claudeMdExcludes: [<agent home>/.claude/CLAUDE.md]` and `autoMemoryEnabled: false`.
+    `--setting-sources` alone is not enough: the user CLAUDE.md loads together with the project
+    one. `claude.settings` from the profile is merged into that same generated file. Claude Code's
+    bundled skills and `@builtin` plugins always remain. `--bare` is not usable (API key only, no
+    subscription login).
+  - **Open (decide before milestone 2):** the `project` source also loads the target repo's
+    `.claude/settings.json`, `.claude/skills/` and `CLAUDE.md`. So a repo can add skills, hooks
+    and permission allows to a role, which breaks "only these skills load" and the
+    refuse-to-run rule. Options: (a) accept it as part of the project's context (the executor is
+    the security boundary anyway); (b) use `--setting-sources ""` and pass the project's
+    `CLAUDE.md` explicitly via `--append-system-prompt`, read by the factory through the executor.
 - **An adapter that cannot honour a profile setting refuses to run** instead of silently ignoring
   it.
 - Generated per-call files (MCP JSON, settings, skills) are copied to a fresh location **outside
@@ -186,13 +222,26 @@ extra_args = []
 - `auto`: compact at the end of the node, while the prompt cache is still warm, when the session's
   context is over a threshold or the next step is a human gate. The compacted session id goes into
   the checkpoint.
-- Claude: `claude -p "/compact" --resume <id>` (to be confirmed in the spikes).
+- Claude: `claude -p "/compact" --resume <id>` works headless and keeps the session id (spike 4).
+  Its outcome is in the `system/compact_boundary` event (`compact_metadata.pre_tokens` /
+  `post_tokens`); its `result.usage` is all zeros.
+- Context size for `auto`: the **last `assistant` event's** `usage`
+  (`input_tokens + cache_read_input_tokens + cache_creation_input_tokens`) against
+  `result.modelUsage.<model>.contextWindow`. `result.usage` adds up all turns of the call and is
+  only good for cost (spike 5).
 
 ### In-flight calls (crash in the middle of an agent call)
 
-- The adapter reads `stream-json`; the first event has the session id. The factory writes
-  `{run, node, round, session_id, started_at}` to a `calls` table immediately, outside LangGraph
-  state.
+- For a new session the factory generates the UUID itself, writes
+  `{run, node, round, session_id, started_at}` to a `calls` table (outside LangGraph state), and
+  only then starts the CLI with `--session-id <uuid>`. So no window exists where a call runs
+  without a row. For a resumed session the row is written before starting with `--resume <id>`.
+  The adapter checks the id on the first stream-json event (every event carries it) and stores the
+  id the `result` reports (spikes 1, 3).
+- The agent process runs in its own process group, and its pid goes on the `calls` row. A killed
+  flow process leaves its children running (spike 16), so before `resume` continues a session it
+  kills a leftover agent process for that call. Not tested: whether killing the host `sbx exec`
+  process also stops the agent inside the sandbox (check in milestone 4/5).
 - On resume, the agent helper sees an unfinished call for that node and round and **continues that
   session** with "you were interrupted, check `git status` and finish the task".
 - The worktree is never reset automatically. Leftover edits are kept and the agent is told.
@@ -218,9 +267,19 @@ class Executor(Protocol):
 ```
 
 - `local`: plain subprocess. No isolation. For debugging the factory.
-- `sbx`: `sbx exec <name> …`. Docker Sandboxes microVM; mounts the project; network policy.
-- `docker` (later; required for WSL if sbx does not run there): `docker exec …`.
-- **Executors mount the project at the same absolute path**, so no path translation exists anywhere.
+- `sbx`: `sbx exec -i -w <cwd> -e K=V <name> argv…`. Docker Sandboxes microVM; mounts the
+  project; network policy. Exit codes pass through; sbx's own failures are 125 (no such sandbox,
+  could not run) and 127 (command not found), and 125 is reported as an executor error.
+  `sbx exec` starts a stopped sandbox by itself (about 1.4 s; 0.1 s when running; `sbx create`
+  about 30 s), so `ensure_ready` only creates a missing sandbox (spike 12).
+- sbx login: one global `anthropic` service secret (`sbx secret`) serves all sandboxes. Inside, the
+  token is a placeholder that the sbx proxy swaps for the real one, so agents cannot read it. No
+  `/login` per sandbox; `ensure_ready` checks that the secret exists (spike 10).
+- `docker` (later; required for WSL, where sbx is not documented to run, spike 13):
+  `docker exec …`.
+- **Executors mount the project at the same absolute path**, so no path translation exists anywhere
+  (confirmed for sbx, spike 14). The sandbox's `$HOME` is not the host's (`/home/agent` in sbx),
+  so per-call files go to a sandbox-side path such as `/home/agent/ff-call/<call>/`.
 - **Everything that executes project code goes through the executor**: agent calls, tests, and git
   commands (an agent can write `.git/hooks/*` or `core.fsmonitor`; host git would run them). When
   the host must run git itself, it uses `git -c core.hooksPath=/dev/null -c core.fsmonitor=false`.
@@ -239,11 +298,17 @@ class Executor(Protocol):
 
   [isolation.workspace-readonly]
   executor = "sbx"
-  mount    = "readonly"   # if sbx supports it, see spikes
+  mount    = "readonly"
   network  = "none"
 
   min_executor = "sbx"    # refuse anything that resolves to "local"
   ```
+
+- `mount = "readonly"` in sbx: the primary workspace cannot be `:ro`, so the sandbox gets an empty
+  read-write scratch folder as its primary workspace and the project as an extra `:ro` mount at the
+  same path. git and `claude -p` work there; writes fail (spike 11). Not tested yet: sbx can also
+  make a single file `:ro` inside a read-write workspace, which could protect `.git/hooks` and
+  `.git/config` in read-write sandboxes.
 
 - One sandbox per **(project, isolation profile)**, created when first needed and reused.
   Not per call (too slow).

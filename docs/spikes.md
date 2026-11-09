@@ -3,24 +3,169 @@
 Unknowns to settle before code depends on them. Scripts go in `spikes/`. For each, record the exact
 command, the relevant output, and the conclusion. Fill in the Claude Code and sbx versions used.
 
-Claude Code version: _  ·  sbx version: _  ·  OS: _
+Claude Code version: 2.1.319  ·  sbx version: v0.51.0  ·  OS: macOS 27.0.1 (arm64)
+LangGraph 1.2.20 · langgraph-checkpoint-sqlite 3.1.3 · grandalf 0.8 · Python 3.12 (via `uv run`)
+Run on 2026-11-09. All Claude calls used `--model haiku` (resolved to `claude-haiku-5-5`) on the
+subscription login, against `~/scratch/ff-demo` (`just demo-reset`). Raw outputs went to
+`tmp/spike-out/` (not committed); the relevant parts are quoted in the details below.
 
 | # | Question | Result | Conclusion / design impact |
 |---|---|---|---|
-| 1 | `claude -p --output-format stream-json`: which event carries the session id, and how early? | | |
-| 2 | Structured output: is there a `--json-schema` flag (or equivalent) and how does it fail? | | |
-| 3 | Does `--resume <id>` keep the session id or fork a new one? | | |
-| 4 | Does `claude -p "/compact" --resume <id>` work headless? What id comes back? Token usage after? | | |
-| 5 | Where is the context size / token usage in the output (for `compact=auto`)? | | |
-| 6 | `--setting-sources`: can the user's `~/.claude` (CLAUDE.md, hooks, plugins, skills) be fully excluded? | | |
-| 7 | `--mcp-config` + `--strict-mcp-config`: only the listed servers load? | | |
-| 8 | Skills per call: does a plugin dir flag exist (`--plugin-dir`?) or is copying into `.claude/skills` the only way? | | |
-| 9 | `--allowedTools` / `--disallowedTools` with `Bash(cmd:*)` patterns in `-p` mode: are denials enforced and reported? | | |
-| 10 | sbx: is the Claude login shared by all sandboxes, or one `/login` per sandbox? | | |
-| 11 | sbx: read-only mounts possible? | | |
-| 12 | sbx: `sbx exec` with a cwd, env vars, stdin; are exit codes passed through? Startup time of a stopped sandbox? | | |
-| 13 | sbx: does it run on Linux / WSL? If not, the `docker` executor is needed for WSL. | | |
-| 14 | sbx: same absolute path inside the sandbox as on the host? | | |
-| 15 | LangGraph `draw_ascii()` (grandalf) on a graph with a cycle: readable? | | |
-| 16 | LangGraph: resuming after `kill -9` mid-node with `SqliteSaver`: does the node rerun cleanly? | | |
-| 17 | LangGraph `interrupt()` + `Command(resume=…)` from a separate process later: works with `SqliteSaver`? | | |
+| 1 | `claude -p --output-format stream-json`: which event carries the session id, and how early? | Every event has `session_id`, including the very first one (a `system/hook_started` at 0.3 s, before `system/init`). `--session-id <uuid>` also lets the caller choose the id up front. `--verbose` is required with stream-json in `-p`. Without `</dev/null` the CLI waits 3 s for stdin and prints a warning. | **design.md §7 updated:** the factory generates the UUID, writes the `calls` row, *then* spawns with `--session-id`. It checks that the first event's id matches. stdin is always `/dev/null` (or a real input). |
+| 2 | Structured output: is there a `--json-schema` flag (or equivalent) and how does it fail? | Yes: `--json-schema '<schema>'`. The model must call a `StructuredOutput` tool, and the CLI retries invalid calls itself. On success `result.structured_output` holds the object. If the model never produces a valid object, the result is still `subtype: success, is_error: false` with `structured_output: null` (silent). Invalid JSON or an invalid JSON Schema fails immediately (exit 1, error on stdout). | **design.md §7 updated:** pass the pydantic model's JSON schema via `--json-schema`. A missing `structured_output` counts as a schema failure. Still validate with pydantic, and keep the one "resume and fix" retry. |
+| 3 | Does `--resume <id>` keep the session id or fork a new one? | Keeps it (same id in `init` and `result`; the model remembered the code word). `--fork-session` exists to get a new id. `--session-id <existing>` without `--resume` fails: `Session ID … is already in use.` | Resume keeps the id. The adapter still stores whatever id comes back (unchanged rule). |
+| 4 | Does `claude -p "/compact" --resume <id>` work headless? What id comes back? Token usage after? | Works. Same session id. Events: `system/status compacting`, `system/compact_boundary` with `compact_metadata: {trigger: manual, pre_tokens: 29644, post_tokens: 9327, duration_ms: 8724}`, then a `result` with `num_turns: 0` and all-zero usage. The next resume still remembered the code word. | **design.md §7 updated:** compaction confirmed. Read the outcome from `compact_boundary.compact_metadata`, not from `result.usage`. The id does not change, but the adapter still stores what comes back. |
+| 5 | Where is the context size / token usage in the output (for `compact=auto`)? | `result.usage` is **cumulative over all turns** of the call (a 5-turn call showed 152k `cache_read` for a 36k context). The real context size is the **last `assistant` message's** `usage`: `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`. The window is in `result.modelUsage.<model>.contextWindow` (1 000 000 for Haiku). Cost: `result.total_cost_usd`. | **design.md §7 updated:** `auto` compares the last assistant usage with `contextWindow`. Do not use `result.usage` for this. |
+| 6 | `--setting-sources`: can the user's `~/.claude` (CLAUDE.md, hooks, plugins, skills) be fully excluded? | **Not with that flag alone.** `--setting-sources project,local` drops user hooks, user plugins, user skills and user MCP, **but `~/.claude/CLAUDE.md` still loads** (CLAUDE.md loading follows the `project` source and brings user + project files together), and auto-memory stays on. `""` drops both CLAUDE.md files. `--safe-mode` drops CLAUDE.md, MCP and memory but still lists user plugins. A fresh `CLAUDE_CONFIG_DIR` loses the login. **What works:** `--setting-sources project,local --settings '{"claudeMdExcludes":["~/.claude/CLAUDE.md"],"autoMemoryEnabled":false}'`. Bundled skills and `@builtin` plugins always remain. `--bare` cannot be used (API key only, no OAuth). | **design.md §7 updated** with the exact flag set. **Open question for Razvan:** the `project` source also loads the target repo's `.claude/settings.json`, `.claude/skills/` and `CLAUDE.md` (the demo's `visual-plan` skill showed up). That conflicts with "only these skills load". Recorded in design.md §7 as open. |
+| 7 | `--mcp-config` + `--strict-mcp-config`: only the listed servers load? | Yes. Without `--strict`, the user's servers (codegraph, idea) and ~45 claude.ai connectors load next to the listed one. With `--strict`, only `spikeecho` loads. `--strict` with `{"mcpServers":{}}` → no servers at all. | Mapping confirmed as designed. Always pass `--strict-mcp-config`, even when `servers = {}`. |
+| 8 | Skills per call: does a plugin dir flag exist (`--plugin-dir`?) or is copying into `.claude/skills` the only way? | `--plugin-dir <path>` exists (repeatable). A folder that only has `skills/<name>/SKILL.md` (no `plugin.json`) works; the folder name becomes the plugin name (`bare:secret-word`). The model used the skill. Inside sbx it works with a dir copied in by `sbx cp`. `--disable-slash-commands` removes *all* skills (plugin, project and bundled). | **design.md §7 updated:** `skills.dirs` → one generated folder per call, copied outside the project, passed with `--plugin-dir`. Skill names are namespaced `<folder>:<skill>`. |
+| 9 | `--allowedTools` / `--disallowedTools` with `Bash(cmd:*)` patterns in `-p` mode: are denials enforced and reported? | Enforced and reported in `result.permission_denials` (tool name + input), and as an `is_error` tool result to the model. `Bash(git log:*)` and `Bash(git log *)` both work. A compound `git log && touch x` is denied as a whole. A deny beats `bypassPermissions`. In `-p`, `default` and `dontAsk` both deny anything not allowed. **Surprise:** `ls pom.xml` ran even though it was not allowed, because Claude Code auto-approves commands it classes as read-only. | **design.md §7 updated:** the allow list is not a whitelist for read-only shell commands. Anything that must never run goes in `deny`; the hard boundary stays the executor. Always pass `--permission-mode` (sbx sets `bypassPermissions` as the default, see 10). Store `permission_denials` on the call row. |
+| 10 | sbx: is the Claude login shared by all sandboxes, or one `/login` per sandbox? | Shared. `sbx secret ls` shows a **global** `anthropic` service secret (`oauth configured`). A brand-new sandbox ran `claude -p` straight away with no `/login`. The token inside the sandbox is a 26-char placeholder; the sbx proxy swaps in the real one, so an agent cannot read the real token. The sandbox's own `~/.claude/settings.json` sets `permissions.defaultMode: bypassPermissions`, adds hooks, and has its own CLAUDE.md; the spike-6 flags drop all of that (10b: `permissionMode: dontAsk`, no hooks, the `touch` was denied). | No per-sandbox login. `ensure_ready` checks that the global anthropic secret exists and gives the `sbx secret` command if not. The spike-6 flag set is required inside sbx too (its user CLAUDE.md is `/home/agent/.claude/CLAUDE.md`). |
+| 11 | sbx: read-only mounts possible? | Yes for **extra** mounts (`sbx create … <project> <dir>:ro`): writes fail with `Read-only file system`. **The primary workspace cannot be `:ro`** (`error: primary workspace must be read/write`). What works: an empty rw scratch dir as the primary and the project as an extra `:ro` mount at the same path. Git log/diff and `claude -p` work there (11b). Host paths outside the mounts (`~/.ssh`, `~/Repos`) do not exist inside. | **design.md §8 updated:** `mount = "readonly"` is done as "scratch primary + project `:ro`". The docs also allow a single file to be `:ro` inside a rw workspace (not tested), which could protect `.git/hooks` / `.git/config`. Noted as a possible hardening. |
+| 12 | sbx: `sbx exec` with a cwd, env vars, stdin; are exit codes passed through? Startup time of a stopped sandbox? | `-w <dir>` sets the cwd, `-e K=V` sets env, `-i` passes stdin. The exit code is passed through (`exit 42` → 42). sbx's own failures: **125** (no such sandbox), **127** (command not found). stdout and stderr stay separate. `sbx exec` on a **stopped sandbox starts it** (1.4 s); a warm exec takes 0.1 s; `sbx stop` takes 0.4 s; `sbx create` took 28 s (kit image already pulled). | `Executor.run` maps to `sbx exec -i -w <cwd> -e … <name> argv…`. Treat 125 as an executor error, not a command result. `ensure_ready` only has to create the sandbox when missing; there is no need to start it. |
+| 13 | sbx: does it run on Linux / WSL? If not, the `docker` executor is needed for WSL. | **Not tested, from docs.** [Docker Sandboxes install docs](https://docs.docker.com/ai/sandboxes/install/): Linux is supported on Ubuntu 24.04+ (x86_64/arm64, derivatives not supported), local sandboxes need KVM and the user in the `kvm` group, and inside a VM they need nested virtualization. Windows 11 is supported natively (Windows Hypervisor Platform). **The page does not mention WSL at all.** | Plain Linux: sbx works (Ubuntu 24.04+ with KVM). WSL: unsupported or undocumented. Native Windows sbx would see Windows paths, which breaks "same absolute path". So keep the plan: the `docker` executor for WSL. Worth one test on a WSL2 machine (Ubuntu 24.04, nested virtualization, `/dev/kvm`) before building `docker`. |
+| 14 | sbx: same absolute path inside the sandbox as on the host? | Yes. `sbx exec -w /Users/me/scratch/ff-demo` → `pwd` prints the same path, and so do extra mounts. `$HOME` inside is `/home/agent` (user `agent`), so host `~` paths do **not** map. | Confirmed: no path translation for mounted dirs. Per-call files must go to a sandbox path (e.g. `/home/agent/ff-call/…`), not to a host-`$HOME` path. |
+| 15 | LangGraph `draw_ascii()` (grandalf) on a graph with a cycle: readable? | **No.** The edges have no arrowheads, and both back edges (`review → implement`, `human_check → implement`) are drawn as lines that make it look as if `implement` goes straight to `human_check`. `draw_mermaid()` text is correct and readable. | **design.md §6 updated:** `graph` prints Mermaid text plus a plain edge list (`review -> implement \| human_check`) built from `get_graph().edges`. No grandalf dependency. |
+| 16 | LangGraph: resuming after `kill -9` mid-node with `SqliteSaver`: does the node rerun cleanly? | Yes. Killed during `implement` r2. The checkpoint showed `round=1, next=('implement',)`. `invoke(None, config)` from a new process reran `implement` r2 **from its start** and continued; `setup` and r1 did not rerun. **Surprise:** the first attempt killed the `uv run` wrapper, and its Python child **kept running** (it would have written stale checkpoints into the thread later). | Matches the design (deterministic nodes must be idempotent). **design.md §6/§7 updated:** children outlive a killed parent. The heartbeat records the real flow process pid, agent calls run in their own process group with the pid on the `calls` row, and `resume` kills a leftover agent process before it continues that session. |
+| 17 | LangGraph `interrupt()` + `Command(resume=…)` from a separate process later: works with `SqliteSaver`? | Yes. Process B stopped at the gate (`__interrupt__` with message + artifacts). Process C sent `Command(resume={"decision":"reject",…})`, which looped back through `implement` r4 to the gate again. Process D sent `approve` → done (`next=()`). The gate node **reruns its code before `interrupt()`** on every resume. | Confirmed. **design.md §5 updated:** a gate node must have no side effects before `interrupt()`; rendering stays in its own node before the gate (as §10 already has). |
+
+## Details
+
+Scripts are in `spikes/`. Run them from anywhere; they `cd` into `$DEMO` (default
+`~/scratch/ff-demo`) and write raw output to `tmp/spike-out/`.
+
+### 1: session id
+`spikes/01_stream_json_session_id.sh` runs
+`claude -p "Reply with the single word: pong" --model haiku --output-format stream-json --verbose </dev/null`
+```
+  0.33s type=system subtype=hook_started session_id=c517cfd7-…
+  0.55s type=system subtype=init session_id=c517cfd7-…
+  1.27s type=result subtype=success session_id=c517cfd7-… result='Razvan, pong'
+```
+(The "Razvan," is the user CLAUDE.md leaking in, see 6.) Without `</dev/null`:
+`Warning: no stdin data received in 3s, proceeding without it.`
+On a plain-text call the CLI also printed a login warning on stderr
+(`Warning: this sign-in can end at any time from now until 2026-11-12 …`), so the adapter must
+capture stderr separately and never mix it into stdout parsing.
+
+### 2: structured output
+`spikes/02_json_schema.sh`, schema `{verdict: enum[approve,revise], count: integer}`:
+```
+== A: easy      result={"verdict":"approve","count":3}  structured={'verdict': 'approve', 'count': 3}  exit=0
+== B: contradicts enum: 3 StructuredOutput calls rejected ("Output does not match required schema:
+   /verdict: must be equal to one of the allowed values…"), then
+   {'subtype': 'success', 'is_error': False, 'num_turns': 5, 'structured_output': None}  exit=0
+== C: invalid JSON   Error: --json-schema is not valid JSON: JSON Parse error: …  exit=1
+== D: not a schema   Error: --json-schema is not a valid JSON Schema: data/type must be equal to one of the allowed values…  exit=1
+```
+
+### 3–5: resume, compact, usage
+`spikes/03_05_resume_compact_usage.sh`:
+```
+== new session with pre-assigned --session-id 6c28ee5d-…   result 'ok'      ctx~29594 / window=1000000
+== resume it                                              result 'PELICAN' (same id)
+== --session-id of an existing session                    Error: Session ID 6c28ee5d-… is already in use. exit=1
+== headless /compact   system status compacting → compact_boundary {'trigger': 'manual', 'pre_tokens': 29644,
+                       'post_tokens': 9327, 'duration_ms': 8724} → result turns=0 usage all 0 (same id)
+== resume after compact   result 'Razvan, the code word is PELICAN.' (same id)
+```
+Cumulative vs per-turn usage on the 5-turn call from 2B:
+```
+result.usage  cache_read=152002 cache_create=21955 …   last assistant usage → ctx=36576
+```
+
+### 6: setting sources
+`spikes/06_setting_sources.sh`. Probe: "were you told to address the user by a name? do you see a
+library-loans CLAUDE.md?"
+
+| variant | hooks | user plugins | MCP | user CLAUDE.md | project CLAUDE.md | memory |
+|---|---|---|---|---|---|---|
+| default | SessionStart | yes | codegraph, idea | yes | yes | on |
+| `project,local` | none | no | none | **yes** | yes | on |
+| `project` | – | – | – | **yes** | yes | – |
+| `local` | – | – | – | no | no | – |
+| `""` | none | no | none | no | no | on |
+| `--safe-mode` | none | listed | none | no | no | off |
+| `project,local` + `claudeMdExcludes` + `autoMemoryEnabled:false` | none | no | none | **no** | yes | **off** |
+| `CLAUDE_CONFIG_DIR=<fresh>` | `Not logged in · Please run /login` |
+
+Left in every variant: Claude Code's bundled skills (`code-review`, `simplify`, `loop`, …) and five
+`@builtin` plugins (`cc-plugin-*`). With the `project` source on, the demo's own
+`.claude/skills/visual-plan` loads.
+
+### 7: strict MCP
+`spikes/07_strict_mcp.sh` with a dependency-free stdio server (`spikes/mcp_echo_server.py`):
+```
+== --mcp-config only        mcp_servers: codegraph, idea, spikeecho, + ~45 'claude.ai …' connectors
+== + --strict-mcp-config    mcp_servers: [('spikeecho', 'connected')]  answer: … ECHO:hello
+== strict + empty config    mcp_servers: []
+```
+
+### 8: skills via --plugin-dir
+`spikes/08_plugin_dir_skills.sh`:
+```
+== real plugin   skills: ['visual-plan', 'ffplug:secret-word']  answer: MARMALADE
+== bare folder   skills: ['visual-plan', 'bare:secret-word']    answer: MARMALADE
+== + --disable-slash-commands   skills: []   answer: I can't find a secret word…
+```
+
+### 9: tool permissions
+`spikes/09_tool_permissions.sh`. The prompt asks for `git log -1 --oneline`, `touch spike9-a.txt`, `ls pom.xml`:
+```
+== dontAsk, allow Bash(git log:*)   git log ok | touch ERR "denied because … don't ask mode" | ls ok
+                                    permission_denials: [('Bash', 'touch spike9-a.txt')]
+== default, same                    touch ERR "needs approval" → same denial entry
+== dontAsk, allow Bash(git log *)   same as colon syntax
+== bypassPermissions + deny Bash(touch:*)   touch ERR "Permission to use Bash with command touch … has been denied."
+== compound "git log -1 --oneline && touch spike9-b.txt"   denied as a whole
+files created: none
+```
+
+### 10–14: sbx
+`spikes/10_14_sbx.sh` (sandbox `ff-spike`, project rw + an extra dir `:ro`):
+```
+== create                      ✓ Created sandbox ff-spike  [28.4s]
+== 14  pwd → /Users/me/scratch/ff-demo   HOME=/home/agent   user=agent
+== 11  write to :ro mount → "Read-only file system" rc=2; write to project rc=0; ~/.ssh, ~/Repos: No such file or directory
+== 12  cwd=/Users/me/scratch/ff-demo/src FOO=bar | got: hello-stdin | exit 42 → 42 | missing cmd → 127 | missing sandbox → 125
+== 10  claude -p … → pong [5.2s] (no /login); ~/.claude/.credentials.json token length 26 (placeholder)
+== 12  sbx stop [0.4s]; exec on stopped → "started" [1.4s]; warm exec [0.1s]
+```
+`spikes/10b_sbx_claude_isolation.sh` (spike-6 flags + `--plugin-dir` copied in with `sbx cp`):
+```
+permissionMode: dontAsk hooks: none skills: ['ffplug:secret-word']
+denials: ['touch sbx-spike.txt']   answer: The secret word is **MARMALADE** …   no file created
+```
+`spikes/11b_sbx_readonly_workspace.sh`:
+```
+== A  error: primary workspace must be read/write (remove ':ro' or ':readonly')
+== B  scratch primary + project:ro → touch: Read-only file system; git log/diff ok; claude -p → pong
+```
+
+### 13: sbx on Linux / WSL (not tested, from docs)
+Source: https://docs.docker.com/ai/sandboxes/install/ (fetched 2026-11-09). It quotes "Ubuntu 24.04
+or later", "Docker does not test or support Docker Sandboxes on Ubuntu derivatives", "The local
+sandbox runtime requires KVM to start", "Add your user to the `kvm` group", "To run local sandboxes
+inside a virtual machine … the environment must support nested virtualization". Windows: "Windows
+11 … Windows Hypervisor Platform for local sandboxes". No mention of WSL.
+
+### 15–17: LangGraph
+`spikes/run_lg.sh` runs the scripts with pinned versions through `uv run --no-project`.
+`spikes/lg_common.py` is a setup → implement ⇄ review → human_check flow.
+
+`./run_lg.sh 15_draw_ascii.py`: the ASCII shows `implement` with two dotted lines to `review` and
+straight down to `human_check`. No arrowheads, and the back edges cannot be told apart. The Mermaid
+text lists every edge correctly (`review -.-> implement;`, `human_check -.-> implement;` …).
+
+`./16_17_sqlite_resume.sh` (log lines are `pid event`):
+```
+32643 implement start r2          ← kill -9 here ("python process gone")
+state: values={'round': 1, 'verdict': 'revise'} next=('implement',)
+33167 implement start r2          ← resume in a new process: node reruns from its start
+… 33167 human_check before interrupt → invoke returned interrupt=[{'message': 'Review ready', …}]
+33396 human_check before interrupt   ← respond reject (new process): pre-interrupt code runs again
+33396 human_check resumed with {'decision': 'reject', 'note': 'more tests'} → implement r4 → gate
+33550 human_check resumed with {'decision': 'approve'} → next=()
+```
+First attempt (bug in the spike): `kill -9` hit the `uv run` wrapper pid. `ps` afterwards still
+showed the Python child running `lg_driver.py … start`, and it was killed by hand.
