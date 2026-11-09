@@ -17,7 +17,17 @@ key.
 
 ## Status
 
-Design done, no code yet. See:
+Milestone 1 (skeleton, no LLM) done: the CLI runs flows durably on SQLite, with gates, `resume`
+after a crash, and `graph`. Try it with the toy flow:
+
+```bash
+uv sync
+mkdir -p ~/.flow-factory && echo "flow_paths = [\"$PWD/flows\"]" > ~/.flow-factory/config.toml
+uv run flow-factory run toy
+uv run flow-factory respond <run-id> --set decision=approve
+```
+
+See:
 
 - [`docs/design.md`](docs/design.md): every decision and its reasoning (source of truth)
 - [`docs/milestones.md`](docs/milestones.md): build order, with "done when" checks
