@@ -1,0 +1,154 @@
+# ABOUTME: Runs a flow: builds its LangGraph graph with a SqliteSaver on factory.db, streams the
+# ABOUTME: steps into the steps table and the terminal, keeps a heartbeat, and records the outcome.
+import json
+import os
+import secrets
+import sqlite3
+import sys
+import threading
+import time
+import traceback
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Literal, TextIO
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.types import Command
+from pydantic import BaseModel
+
+from flow_factory import db
+from flow_factory.config import Config
+from flow_factory.context import FlowContext
+from flow_factory.discovery import FlowSpec, load_flow
+from flow_factory.flow_hash import flow_hash
+
+HEARTBEAT_INTERVAL_S = 5.0
+# Flows bound their own loops; LangGraph's default of 25 supersteps is far too low for them.
+RECURSION_LIMIT = 10_000
+
+
+@dataclass
+class Outcome:
+    status: Literal["waiting", "done", "failed"]
+    gate: dict[str, Any] | None = None
+    error: str | None = None
+
+
+def db_path(config: Config):
+    return config.home / "factory.db"
+
+
+def run_dir(config: Config, run_id: str):
+    return config.home / "runs" / run_id
+
+
+def new_run_id(flow: str) -> str:
+    return f"{flow}-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
+
+
+def start_run(config: Config, spec: FlowSpec, args: BaseModel, out: TextIO) -> tuple[str, Outcome]:
+    conn = db.open_db(db_path(config))
+    run_id = new_run_id(spec.name)
+    now = time.time()
+    db.create_run(
+        conn,
+        db.RunRow(
+            id=run_id,
+            flow=spec.name,
+            flow_dir=spec.dir,
+            flow_hash=flow_hash(spec.dir),
+            args_json=args.model_dump_json(),
+            status="running",
+            pid=None,
+            heartbeat_at=None,
+            created_at=now,
+            updated_at=now,
+            error=None,
+        ),
+    )
+    run_dir(config, run_id).mkdir(parents=True)
+    out.write(f"run {run_id}\n")
+    return run_id, _drive(config, conn, spec, args, run_id, {}, out)
+
+
+def continue_run(
+    config: Config, run_id: str, out: TextIO, resume_value: dict[str, Any] | None = None
+) -> Outcome:
+    conn = db.open_db(db_path(config))
+    run = db.get_run(conn, run_id)
+    if run is None:
+        raise KeyError(run_id)
+    spec = load_flow(run.flow, run.flow_dir)
+    args = spec.args_model.model_validate(json.loads(run.args_json))
+    graph_input = None if resume_value is None else Command(resume=resume_value)
+    return _drive(config, conn, spec, args, run_id, graph_input, out)
+
+
+def build_graph(config: Config, spec: FlowSpec, args: BaseModel | None, run_id: str | None):
+    ctx = FlowContext(
+        run_id=run_id,
+        run_dir=run_dir(config, run_id) if run_id else None,
+        args=args,
+    )
+    saver_conn = sqlite3.connect(db_path(config), check_same_thread=False, timeout=30)
+    return spec.build(ctx).compile(checkpointer=SqliteSaver(saver_conn)), saver_conn
+
+
+def _drive(
+    config: Config,
+    conn: sqlite3.Connection,
+    spec: FlowSpec,
+    args: BaseModel,
+    run_id: str,
+    graph_input: Any,
+    out: TextIO,
+) -> Outcome:
+    db.claim_run(conn, run_id, os.getpid())
+    stop = threading.Event()
+    beat = threading.Thread(target=_heartbeat_loop, args=(config, run_id, stop), daemon=True)
+    beat.start()
+    graph, saver_conn = build_graph(config, spec, args, run_id)
+    graph_config = {"configurable": {"thread_id": run_id}, "recursion_limit": RECURSION_LIMIT}
+    open_steps: dict[str, tuple[int, float]] = {}
+    try:
+        for event in graph.stream(graph_input, graph_config, stream_mode="tasks"):
+            if "input" in event:
+                open_steps[event["id"]] = (
+                    db.step_started(conn, run_id, event["name"]),
+                    time.time(),
+                )
+                continue
+            seq, started = open_steps.pop(event["id"])
+            if event["interrupts"]:
+                db.step_ended(conn, run_id, seq, "waiting")
+            elif event["error"] is not None:
+                db.step_ended(conn, run_id, seq, "failed")
+            else:
+                db.step_ended(conn, run_id, seq, "done")
+                out.write(f"{event['name']:<20} {time.time() - started:6.1f}s\n")
+        snapshot = graph.get_state(graph_config)
+        interrupts = [i.value for task in snapshot.tasks for i in task.interrupts]
+        if interrupts:
+            db.set_status(conn, run_id, "waiting")
+            return Outcome("waiting", gate=interrupts[0])
+        db.set_status(conn, run_id, "done")
+        return Outcome("done")
+    except Exception as exc:
+        for seq, _ in open_steps.values():
+            db.step_ended(conn, run_id, seq, "failed")
+        traceback.print_exc(file=sys.stderr)
+        db.set_status(conn, run_id, "failed", error=str(exc))
+        return Outcome("failed", error=str(exc))
+    finally:
+        stop.set()
+        beat.join()
+        saver_conn.close()
+
+
+def _heartbeat_loop(config: Config, run_id: str, stop: threading.Event) -> None:
+    conn = db.open_db(db_path(config))
+    try:
+        while not stop.wait(HEARTBEAT_INTERVAL_S):
+            db.heartbeat(conn, run_id)
+    finally:
+        conn.close()
