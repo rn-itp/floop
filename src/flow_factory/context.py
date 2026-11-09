@@ -1,0 +1,39 @@
+# ABOUTME: FlowContext is what a flow's build(ctx) receives: the run id, run folder and parsed
+# ABOUTME: args, plus write-once artifact files stored as paths relative to the run folder.
+from dataclasses import dataclass
+from pathlib import Path
+
+from pydantic import BaseModel
+
+ARTIFACTS_DIR = "artifacts"
+
+
+class ArtifactExistsError(Exception):
+    """An artifact with this name was already written; artifacts are write-once."""
+
+
+@dataclass(frozen=True)
+class FlowContext:
+    run_id: str | None
+    run_dir: Path | None
+    args: BaseModel | None
+
+    def write_artifact(self, name: str, content: str | bytes) -> str:
+        if self.run_dir is None:
+            raise ValueError("artifacts can only be written during a run")
+        if not name or name in (".", "..") or any(sep in name for sep in ("/", "\\")):
+            raise ValueError(f"invalid artifact name {name!r}")
+        folder = self.run_dir / ARTIFACTS_DIR
+        folder.mkdir(parents=True, exist_ok=True)
+        mode = "xb" if isinstance(content, bytes) else "x"
+        try:
+            with (folder / name).open(mode) as f:
+                f.write(content)
+        except FileExistsError as exc:
+            raise ArtifactExistsError(f"artifact {name!r} already exists") from exc
+        return f"{ARTIFACTS_DIR}/{name}"
+
+    def artifact_path(self, rel: str) -> Path:
+        if self.run_dir is None:
+            raise ValueError("no run folder outside a run")
+        return self.run_dir / rel
