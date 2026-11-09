@@ -1,0 +1,37 @@
+# ABOUTME: E2E tests for config errors: a missing or broken config.toml gives a one-line error
+# ABOUTME: and exit code 2, never a traceback.
+import os
+import subprocess
+import sys
+
+import pytest
+
+pytestmark = pytest.mark.e2e
+
+
+def run_cli(home, *args):
+    env = {**os.environ, "FLOW_FACTORY_HOME": str(home)}
+    return subprocess.run(
+        [sys.executable, "-m", "flow_factory.cli", *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_missing_config_exits_2(tmp_path):
+    result = run_cli(tmp_path, "status")
+    assert result.returncode == 2
+    assert result.stderr.startswith("error:")
+    assert "config.toml" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+
+
+def test_broken_config_exits_2(tmp_path):
+    (tmp_path / "config.toml").write_text("flow_paths = [\n")
+    result = run_cli(tmp_path, "status")
+    assert result.returncode == 2
+    assert "config.toml" in result.stderr
+    assert "Traceback" not in result.stderr

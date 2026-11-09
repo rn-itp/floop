@@ -2,7 +2,17 @@
 # ABOUTME: Each command runs in the foreground and exits; all state lives in the factory home.
 import typer
 
+from flow_factory.config import Config, ConfigError, factory_home, load_config
+
 app = typer.Typer(no_args_is_help=True, add_completion=False)
+
+
+def _config() -> Config:
+    try:
+        return load_config(factory_home())
+    except ConfigError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(2) from exc
 
 
 def _not_implemented() -> None:
@@ -19,6 +29,7 @@ def run() -> None:
 @app.command()
 def status() -> None:
     """List all runs and their status."""
+    _config()
     _not_implemented()
 
 
