@@ -43,7 +43,8 @@ human check.
 Done when:
 - Unit tests cover ledger rules and every route (approve, round limit, reject resets the limit,
   blocked).
-- A real run on a scratch repo (Haiku) reaches the human check with a `review-r*.md`.
+- A real run on the demo project (`just demo-reset`, Haiku) reaches the human check with a
+  `review-r*.md`.
 - `respond --set decision=reject --set note=…` sends it back with the note; `approve` ends it with
   the branch kept.
 
@@ -63,7 +64,8 @@ Done when:
 floor, per-call config files copied into the sandbox, git through the executor.
 
 Done when:
-- E2E: `implement-review` runs in sbx against a scratch repo to the gate and through `respond`.
+- E2E: `implement-review` runs in sbx against the demo project to the gate and through
+  `respond` (the sandbox needs JDK 25 + Maven).
 - A run whose profile resolves below `min_executor` refuses to start.
 - An agent in the sandbox cannot read a file outside the project (checked by a test).
 

@@ -25,3 +25,15 @@ Design done, no code yet. See:
 - [`docs/improvements.md`](docs/improvements.md): backlog after milestone 5
 
 Runs on macOS and Linux/WSL.
+
+## Demo target project
+
+`demo/` is a small Java 25 / Maven project (library loans) for flows to work on. It is a plain
+folder here; flows need their target to be its own git repo, so make a scratch copy:
+
+```bash
+just demo-reset                 # → ~/scratch/ff-demo, git repo with a baseline commit on main
+FORCE=1 just demo-reset         # replace an existing copy (deletes its worktrees and branches)
+```
+
+Needs a JDK 25 and Maven (`mvn -B -q test` must pass clean).
