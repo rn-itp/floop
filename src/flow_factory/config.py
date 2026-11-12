@@ -24,6 +24,8 @@ class Config:
     flow_paths: list[Path]
     opener: str | None
     isolation: dict[str, IsolationProfile] = field(default_factory=dict)
+    model_override: str | None = None
+    """When set, every agent call uses this model instead of its profile's (tests use Haiku)."""
 
 
 def factory_home() -> Path:
@@ -51,8 +53,17 @@ def load_config(home: Path) -> Config:
     opener = data.get("opener")
     if opener is not None and not isinstance(opener, str):
         raise ConfigError(f"{path}: opener must be a string")
+    model_override = data.get("model_override")
+    if model_override is not None and not isinstance(model_override, str):
+        raise ConfigError(f"{path}: model_override must be a string")
     isolation = _isolation_profiles(path, data.get("isolation", {}))
-    return Config(home=home, flow_paths=flow_paths, opener=opener, isolation=isolation)
+    return Config(
+        home=home,
+        flow_paths=flow_paths,
+        opener=opener,
+        isolation=isolation,
+        model_override=model_override,
+    )
 
 
 def _isolation_profiles(path: Path, raw: object) -> dict[str, IsolationProfile]:

@@ -6,6 +6,8 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from flow_factory.agents.runner import AgentRunner
+from flow_factory.config import Config
+from flow_factory.executor import Executor, executor_for
 
 ARTIFACTS_DIR = "artifacts"
 
@@ -21,6 +23,13 @@ class FlowContext:
     args: BaseModel | None
     agent: AgentRunner | None = None
     """Runs agent calls from inside a node; None when the graph is only drawn."""
+    config: Config | None = None
+
+    def executor(self, isolation: str) -> Executor:
+        """The executor for deterministic steps (tests, git), from an isolation profile name."""
+        if self.config is None:
+            raise ValueError("executors are only available during a run")
+        return executor_for(self.config, isolation)
 
     def write_artifact(self, name: str, content: str | bytes) -> str:
         if self.run_dir is None:

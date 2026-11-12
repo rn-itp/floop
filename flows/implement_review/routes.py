@@ -1,0 +1,36 @@
+# ABOUTME: Routing for implement-review: pure functions that read the flow state and name the
+# ABOUTME: next node (blocked, approve, round limit, human answers). They never read files.
+from typing import Any
+
+from langgraph.graph import END
+
+
+def after_implement(state: dict[str, Any]) -> str:
+    return "render" if state.get("blocked") else "verify"
+
+
+def after_review(state: dict[str, Any], max_rounds: int) -> str:
+    if state.get("verdict") == "approve" or state["rounds_since_reset"] >= max_rounds:
+        return "render"
+    return "implement"
+
+
+def after_human(state: dict[str, Any]) -> str:
+    return {"approve": "finish", "reject": "implement"}.get(state["decision"], END)
+
+
+def on_human_answer(state: dict[str, Any], answer: dict[str, Any]) -> dict[str, Any]:
+    """State update for a human answer. A reject gives the loop a fresh round limit."""
+    update = {"decision": answer["decision"], "note": answer["note"]}
+    if answer["decision"] == "reject":
+        update["rounds_since_reset"] = 0
+    return update
+
+
+def outcome(state: dict[str, Any]) -> str:
+    """Why the run stopped for the human check."""
+    if state.get("blocked"):
+        return "blocked"
+    if state.get("verdict") == "approve":
+        return "approved"
+    return "round limit reached"

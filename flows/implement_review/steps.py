@@ -1,0 +1,80 @@
+# ABOUTME: Deterministic steps of implement-review, all through an Executor: the worktree, the
+# ABOUTME: test command, one commit per round, the diff against the base, and cleanup.
+from pathlib import Path
+
+from flow_factory.executor import Executor
+from flow_factory.git import run_git
+
+
+class WorktreeError(Exception):
+    """The project or the worktree folder is not what the flow expects."""
+
+
+def _toplevel(ex: Executor, folder: Path) -> Path:
+    return Path(run_git(ex, folder, "rev-parse", "--show-toplevel").stdout.strip()).resolve()
+
+
+def create_worktree(ex: Executor, project: Path, worktree: Path, branch: str, base: str) -> str:
+    """Create `branch` from `base` in a new worktree and return the base commit. Safe to rerun:
+    an existing worktree is reused and its base is the merge base with `base`."""
+    if _toplevel(ex, project) != project.resolve():
+        raise WorktreeError(f"{project} is not the top level of a git repository")
+    _exclude(ex, project, worktree)
+    if worktree.exists():
+        # A folder without its own .git would make git fall back to the main checkout.
+        if _toplevel(ex, worktree) != worktree.resolve():
+            raise WorktreeError(f"{worktree} exists but is not the worktree of this run")
+        current = run_git(ex, worktree, "branch", "--show-current").stdout.strip()
+        if current != branch:
+            raise WorktreeError(f"{worktree} is on branch {current!r}, expected {branch!r}")
+        return run_git(ex, worktree, "merge-base", "HEAD", base).stdout.strip()
+    base_sha = run_git(ex, project, "rev-parse", "--verify", f"{base}^{{commit}}").stdout.strip()
+    run_git(ex, project, "worktree", "add", "-q", "-b", branch, str(worktree), base_sha)
+    return base_sha
+
+
+def _exclude(ex: Executor, project: Path, worktree: Path) -> None:
+    """Keep the worktree folder out of the main checkout's `git status`."""
+    rel = worktree.relative_to(project).parts[0]
+    if run_git(ex, project, "check-ignore", "-q", f"{rel}/", check=False).returncode == 0:
+        return
+    exclude = (
+        project / run_git(ex, project, "rev-parse", "--git-path", "info/exclude").stdout.strip()
+    )
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    with exclude.open("a") as f:
+        f.write(f"\n/{rel}/\n")
+
+
+def run_tests(ex: Executor, worktree: Path, command: str) -> tuple[bool, str]:
+    done = ex.run(["sh", "-c", f"exec 2>&1\n{command}"], cwd=worktree)
+    output = f"$ {command}\n{done.stdout}\nexit code: {done.returncode}\n"
+    return done.returncode == 0, output
+
+
+def commit_round(ex: Executor, worktree: Path, message: str, base_sha: str) -> str | None:
+    """Commit everything as `message`; None when nothing changed. A rerun finds the commit."""
+    log = run_git(ex, worktree, "log", "--format=%H %s", f"{base_sha}..HEAD").stdout
+    for line in log.splitlines():
+        sha, _, subject = line.partition(" ")
+        if subject == message:
+            return sha
+    run_git(ex, worktree, "add", "-A")
+    if run_git(ex, worktree, "diff", "--cached", "--quiet", check=False).returncode == 0:
+        return None
+    run_git(ex, worktree, "commit", "-q", "-m", message)
+    return run_git(ex, worktree, "rev-parse", "HEAD").stdout.strip()
+
+
+def diff_since(ex: Executor, worktree: Path, base_sha: str) -> tuple[str, str]:
+    # No external diff drivers or textconv filters from repo config: they would run code.
+    plain = ("diff", "--no-ext-diff", "--no-textconv")
+    stat = run_git(ex, worktree, *plain, "--stat", base_sha, "HEAD").stdout
+    patch = run_git(ex, worktree, *plain, base_sha, "HEAD").stdout
+    return stat, patch
+
+
+def remove_worktree(ex: Executor, project: Path, worktree: Path) -> bool:
+    """Remove the worktree, keep its branch. False (and nothing removed) if it has changes."""
+    done = run_git(ex, project, "worktree", "remove", str(worktree), check=False)
+    return done.returncode == 0

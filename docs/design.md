@@ -50,9 +50,14 @@ this file when a decision changes; do not leave stale decisions in place.
     agents/reviewer.toml
     prompts/implementer.md
     prompts/reviewer.md
+    schemas.py           # agent output models
+    ledger.py routes.py  # pure: findings ledger, routing functions
     render.py            # flow state → review.md
-    test_*.py
+    steps.py             # deterministic steps (worktree, tests, commit, diff)
   ```
+
+- A flow's tests live in this repo's `tests/` (unit tests import the flow's modules as
+  `flow_factory_flows.<folder>.<module>`), not in the flow folder.
 
 - `Args` is a pydantic model. The factory generates the `run <flow>` CLI options and `--help` from
   it, and validates input, without knowing what the arguments mean. Field `foo_bar` becomes
@@ -333,6 +338,9 @@ extra_args = []
   session** with "you were interrupted, check `git status` and finish the task".
 - The worktree is never reset automatically. Leftover edits are kept and the agent is told.
 - Deterministic nodes are safe to rerun (a commit step first checks whether its commit exists).
+  Until milestone 4's overwrite-after-kill rule, a node killed after writing an artifact whose
+  content changes on a rerun (test output with timings) fails the rerun with
+  `ArtifactExistsError`.
 - The raw stream-json of each call is written to `runs/<run>/calls/NNN-<node>[-r<round>].jsonl`
   (NNN = the call's number in the run), stderr next to it as `.stderr`, and the generated config
   files in `.config/`. The DB keeps one small row per call (`calls`: node, round, role, session
@@ -380,6 +388,9 @@ class Executor(Protocol):
 - **Everything that executes project code goes through the executor**: agent calls, tests, and git
   commands (an agent can write `.git/hooks/*` or `core.fsmonitor`; host git would run them). When
   the host must run git itself, it uses `git -c core.hooksPath=/dev/null -c core.fsmonitor=false`.
+  `flow_factory.git.run_git(executor, cwd, *args)` always adds both, also inside an executor.
+- Deterministic steps get their executor with `ctx.executor("<isolation name>")`, mapped by
+  `config.toml` exactly like agent profiles; a flow never picks an executor itself.
 - Claude Code's own sandbox (Seatbelt on macOS, bubblewrap on Linux) is an **adapter option**, not
   an executor; it can combine with any executor.
 
@@ -418,6 +429,8 @@ class Executor(Protocol):
 
 - The factory home is `~/.flow-factory/`, or `$FLOW_FACTORY_HOME` when set (tests use this to get a
   throwaway home). `flow_paths` entries may use `~` or be relative to the home.
+- `model_override = "<model>"` (optional) makes every agent call use that model instead of its
+  profile's. Tests set it to `haiku`; real runs leave it out.
 - Everything in the factory home (`config.toml`, `factory.db`, `runs/`). Nothing security-related
   in a project or a flow.
 - Paths via `pathlib` / `Path.home()` only. Nothing macOS-only on the host side.
@@ -434,6 +447,7 @@ class Executor(Protocol):
     calls/003-implement-r2.jsonl # raw stream-json of one agent call
     calls/003-implement-r2.stderr
     calls/003-implement-r2.config/ # generated settings.json, mcp.json, plugin/skills
+    calls/003-implement-r2.prompt.md # the rendered prompt
     artifacts/…                  # flow-registered, write-once files
 ```
 
@@ -456,8 +470,33 @@ setup (deterministic): branch + worktree, copy plan into run dir, empty findings
 human check: approve → done | reject + note → implement | abort → stop
 ```
 
+- Args: `--project`, `--plan`, `--key`, `--test-cmd` (default `mvn -B -q test`), `--base`
+  (default `main`), `--max-rounds` (default 3).
 - Max 3 rounds. After a human reject the round counter continues but the limit resets (3 more
   rounds).
+- `--project` must be the top level of a git repository; `--project` and `--plan` are stored as
+  absolute paths. `--key` may only hold letters, digits, `.`, `_` and `-`; `--max-rounds` ≥ 1.
+- Branch `ff/<KEY>-<run id without the flow name>`, created from `--base` (an existing branch of
+  that name is an error). Setup adds the worktree folder to the project's `.git/info/exclude` if
+  it is not ignored, and reuses an existing worktree when it reruns, but only if that folder is
+  really the worktree on the expected branch (a plain folder would make git fall back to the main
+  checkout).
+- Diffs use `--no-ext-diff --no-textconv`, so repo config cannot run code through diff drivers.
+- verify runs `sh -c <test-cmd>` through the executor and writes `test-rN.txt` (output and exit
+  code); a failing test run still goes to review. commit stages everything (`git add -A`, so
+  build output that is not gitignored gets committed too) and commits `<KEY>: round N`; no
+  changes → no commit; a rerun finds an existing commit with that message.
+- The implementer gets the plan only in its first (new) session. The reviewer gets the plan, the
+  diff (inline up to 60 000 characters; the full diff is `diff-rN.patch`), the test result with
+  the last 3 000 characters of output, and the ledger.
+- approve → `finish` commits anything left uncommitted (an approved blocked round) as that
+  round's commit, removes the worktree and keeps the branch (if removal fails the worktree is
+  kept). abort → END, keeping branch and worktree for inspection.
+- Profiles (on `local` the shell is the host's, so it is narrow): implementer `Read Edit Write
+  Bash(mvn:*) Bash(git status:*) Bash(git diff:*) Bash(git log:*)`, denying git
+  commit/push/reset/checkout and the web; reviewer `Read Bash(git diff/log/show:*)`, denying
+  edits and the web. Claude Code denies a compound shell command (`a; b`, `a && b`) unless every
+  part is allowed, so the prompts say: one command per Bash call.
 - Running out of rounds and open disputes do **not** add a separate escalation path: it is the
   normal human check, with that state shown prominently in the review page.
 
@@ -474,6 +513,9 @@ human check: approve → done | reject + note → implement | abort → stop
 - Each finding has an id, the round it was raised, severity, text, and a status:
   `open → fixed | rejected → accepted | disputed`.
 - A disputed finding is frozen: the reviewer never raises it again; the human sees it.
+- Ids are `F1, F2, …`. Implementer responses apply only to `open` findings. Reviewer updates:
+  `accept` (rejected → accepted), `dispute` (rejected → disputed), `reopen` (fixed → open); any
+  other combination is ignored. Accepted and disputed are frozen.
 - The reviewer gets the full ledger each round and must not re-raise known findings (unless a
   fix was not actually done); it focuses on new problems.
 
@@ -495,8 +537,11 @@ Your global rules apply: TDD, unit + integration + e2e, **no mocks or test doubl
 - **Integration (`-m integration`)**: real LangGraph + real SQLite + real git in a temp repo + real
   `claude -p` on **Haiku** with small, tightly worded prompts. Checkpointing, interrupt/resume,
   kill-and-resume, session resume. Keep them as cheap as possible.
-- **E2E (`-m e2e`)**: `flow-factory run implement-review` against a tiny scratch repo in sbx on
-  Haiku, to the gate, then `respond`.
+- **E2E (`-m e2e`)**: `flow-factory run implement-review` against a tiny scratch repo on Haiku
+  (sbx from milestone 5), to the gate, then `respond`.
+- **Demo (`-m demo`, `just e2e-demo`)**: implement-review on a fresh copy of `demo/` on Haiku: to
+  the gate, reject with a note, approve. Slow and costs money, so it is excluded from the default
+  run (`addopts` has `-m "not demo"`).
 - Scenarios like "revise twice, then approve" are covered by unit tests on the route functions and
   the ledger, not by a scripted fake agent.
 

@@ -1,0 +1,7 @@
+prompt    = "prompts/reviewer.md"
+model     = "sonnet"
+isolation = "workspace-readonly"
+
+[tools]
+allow = ["Read", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)"]
+deny  = ["Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"]
