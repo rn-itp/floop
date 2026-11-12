@@ -55,12 +55,26 @@ this file when a decision changes; do not leave stale decisions in place.
   ```
 
 - `Args` is a pydantic model. The factory generates the `run <flow>` CLI options and `--help` from
-  it, and validates input, without knowing what the arguments mean.
+  it, and validates input, without knowing what the arguments mean. Field `foo_bar` becomes
+  `--foo-bar`; a field without a default is required; `Field(description=…)` is the help text.
+  Supported types: `str`, `int`, `float`, `bool` (`--x/--no-x`), `Path`, `Literal[…]` (a choice).
+  Any other type is an error when the flow is loaded.
+- A flow's name is its folder name with `_` → `-` (`flows/implement_review` →
+  `implement-review`). The same name in two `flow_paths` is an error naming both folders, not
+  "first one wins". A folder without `flow.py` is skipped. Only the flow asked for is imported, so
+  a broken flow does not break the others.
+- `flow.py` is imported as the package `flow_factory_flows.<folder>`, so it imports modules next to
+  it **relatively** (`from .render import render`). Two flows can each have a `render.py`.
+- `build(ctx)` gets a `FlowContext`: run id, run folder and parsed args (all `None` when the graph
+  is only drawn), plus `ctx.write_artifact(name, content)`, which returns the relative path.
+- `flows/toy/` is a flow with only deterministic steps, a loop and one gate, for testing the
+  factory without an LLM.
 
 ### Frozen source
 
-- At run start the factory stores a hash of the flow folder. On `resume`, if the hash differs, it
-  warns and requires `--force` (no silent drift; but we can still fix a flow while a run is paused).
+- At run start the factory stores a hash of the flow folder (every file's relative path and bytes,
+  `__pycache__` and `*.pyc` ignored). On `resume` and `respond`, if the hash differs, it warns and
+  requires `--force` (no silent drift; but we can still fix a flow while a run is paused).
 
 ### State and artifacts
 
@@ -71,6 +85,11 @@ this file when a decision changes; do not leave stale decisions in place.
 - Artifacts are **write-once and versioned per round** (`ledger-r2.json`, `test-r2.txt`). A step
   never overwrites; it writes a new file. Reason: replaying or resuming an older checkpoint must see
   the content as it was.
+- A node that is rerun after a crash may write the same artifact again. If that node's previous
+  attempt was **killed** (its step is marked `killed`), the rerun overwrites the artifact: no
+  checkpoint ever referenced the half-finished write. Otherwise identical content is a no-op and
+  different content is an error (`ArtifactExistsError`). (Milestone 1 has the no-op rule; the
+  overwrite-after-kill rule comes with milestone 4.)
 - Artifact paths are stored **relative to the run folder** (so moving `~/.flow-factory` or a
   different username on WSL does not break them).
 - Artifacts live on the host, outside the project mount, so agents cannot edit their own findings
@@ -94,6 +113,12 @@ this file when a decision changes; do not leave stale decisions in place.
   The answer is validated against the schema and becomes a normal value in the flow.
 - What an answer means ("reject" → back into the loop) is decided by the flow.
 - A waiting gate holds no process: you can answer after a reboot.
+- The interrupt payload holds the schema's **class name**, not the class. `respond` loads the
+  flow's `flow.py` (it needs it anyway to continue the graph) and looks the class up there, so a
+  gate schema must be a class defined at module level in `flow.py`; `gate()` refuses anything else.
+  The flow keeps the answer in its state as plain data (`answer.model_dump()` or its fields).
+- `respond` refuses a run that is not waiting, an unknown `--set` field and a value the schema
+  rejects (with the schema error); the run is left unchanged.
 - On every resume LangGraph reruns the gate node from its start, so the code before `interrupt()`
   runs again (spike 17). A gate node has **no side effects before `interrupt()`**. Rendering the
   page it shows is a separate node before the gate.
@@ -117,8 +142,25 @@ No background service in v1. Each command runs in the foreground and exits.
   service. Everything stays local.
 - ASCII drawing (`draw_ascii()`, grandalf) is not used: on a graph with cycles it has no arrowheads
   and the back edges look like forward edges (spike 15).
-- Crash detection: a running process writes its pid and a heartbeat to SQLite. `status` marks a
-  run **dead** if the pid is gone or the heartbeat is stale. Nothing is deleted automatically.
+- Run ids look like `toy-20261109-153012-a1b2` (flow, local time, 4 hex). The run id is also the
+  LangGraph `thread_id`.
+- Exit codes: 0 when the run stops at a gate or is done, 1 when it failed or a command refuses,
+  2 for a missing or invalid `config.toml` (one `error:` line, no traceback).
+- Steps: every node execution is a row in a `steps` table (node, start, end, status: `done`,
+  `waiting`, `failed`, or `killed` for a step whose process died), filled from LangGraph's
+  `stream_mode="tasks"` events. It feeds the per-step log line and `show`.
+- LangGraph's recursion limit is set to 10 000 supersteps: flows bound their own loops, and the
+  default of 25 is too low for a review loop.
+- Crash detection: a running process writes its pid and a heartbeat to SQLite (every 5 s).
+  `status` marks a run **dead** if the pid is gone or the heartbeat is older than 30 s. Nothing is
+  deleted automatically.
+- `resume` refuses a run that is still running, waiting at a gate (use `respond`) or done.
+- Taking over a run is atomic: the claim is a compare-and-set on the (status, pid) the command
+  checked. When two `respond` or `resume` commands race, the loser stops with an error and changes
+  nothing. `respond` checks the flow hash before it imports the flow.
+- `graph --open` writes `<home>/graphs/<flow>.html` and runs the opener: `opener` in
+  `config.toml`, else `open` on macOS, `wslview` on WSL, `xdg-open` on other Linux. mermaid.js is
+  vendored in the package (`src/flow_factory/vendor/`, version in its README) and inlined.
 - The pid is that of the Python process running the flow (`os.getpid()`), not of a wrapper such as
   `uv run`: killing a wrapper leaves its child running (spike 16).
 
@@ -316,7 +358,9 @@ class Executor(Protocol):
 
 ## 9. Configuration
 
-- Everything in `~/.flow-factory/` (`config.toml`, `factory.db`, `runs/`). Nothing security-related
+- The factory home is `~/.flow-factory/`, or `$FLOW_FACTORY_HOME` when set (tests use this to get a
+  throwaway home). `flow_paths` entries may use `~` or be relative to the home.
+- Everything in the factory home (`config.toml`, `factory.db`, `runs/`). Nothing security-related
   in a project or a flow.
 - Paths via `pathlib` / `Path.home()` only. Nothing macOS-only on the host side.
 - On WSL, warn when a project is under `/mnt/c/…` (slow git, odd permissions).
@@ -326,7 +370,8 @@ class Executor(Protocol):
 ```
 ~/.flow-factory/
   config.toml
-  factory.db                     # runs, calls (1 row per agent call), LangGraph checkpoints
+  factory.db                     # runs, steps, calls (1 row per agent call), LangGraph checkpoints
+  graphs/<flow>.html             # written by `graph --open`
   runs/<run-id>/
     calls/003-implement-r2.jsonl # raw stream-json of one agent call
     artifacts/…                  # flow-registered, write-once files

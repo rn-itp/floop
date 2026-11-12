@@ -1,0 +1,122 @@
+# ABOUTME: Integration tests for the engine: the real toy flow on real LangGraph + SqliteSaver in a
+# ABOUTME: temp factory home; gates, reject loops, failures, steps and heartbeats.
+import io
+
+import pytest
+
+from flow_factory import db
+from flow_factory.config import load_config
+from flow_factory.discovery import find_flow
+from flow_factory.engine import continue_run, start_run
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def config(ff_home):
+    return load_config(ff_home)
+
+
+def start_toy(config, **args):
+    spec = find_flow(config, "toy")
+    return start_run(config, spec, spec.args_model(**args), io.StringIO())
+
+
+def steps_of(config, run_id):
+    conn = db.open_db(config.home / "factory.db")
+    return [(s.node, s.status) for s in db.list_steps(conn, run_id)]
+
+
+def test_runs_to_gate(config):
+    run_id, outcome = start_toy(config)
+    assert outcome.status == "waiting"
+    assert outcome.gate["message"] == "Toy flow at round 2."
+    assert outcome.gate["artifacts"] == {"last": "artifacts/count-r2.txt"}
+    assert outcome.gate["schema"] == "HumanCheck"
+    artifact = config.home / "runs" / run_id / "artifacts" / "count-r2.txt"
+    assert artifact.read_text() == "2"
+    assert steps_of(config, run_id) == [
+        ("start", "done"),
+        ("step", "done"),
+        ("step", "done"),
+        ("human_check", "waiting"),
+    ]
+    run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
+    assert run.status == "waiting"
+    assert run_id.startswith("toy-")
+
+
+def test_reject_loops_then_approve_finishes(config):
+    run_id, _ = start_toy(config)
+    outcome = continue_run(config, run_id, io.StringIO(), {"decision": "reject", "note": "x"})
+    assert outcome.status == "waiting"
+    assert outcome.gate["message"] == "Toy flow at round 4."
+    outcome = continue_run(config, run_id, io.StringIO(), {"decision": "approve"})
+    assert outcome.status == "done"
+    run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
+    assert run.status == "done"
+
+
+def test_step_lines_are_printed(config):
+    spec = find_flow(config, "toy")
+    out = io.StringIO()
+    run_id, _ = start_run(config, spec, spec.args_model(), out)
+    lines = out.getvalue().splitlines()
+    assert lines[0] == f"run {run_id}"
+    assert [line.split()[0] for line in lines[1:]] == ["start", "step", "step"]
+
+
+def test_failure_marks_failed_and_resume_retries(config, capsys):
+    run_id, outcome = start_toy(config, fail_at=1)
+    assert outcome.status == "failed"
+    assert outcome.error == "toy failure"
+    run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
+    assert (run.status, run.error) == ("failed", "toy failure")
+    assert steps_of(config, run_id)[-1] == ("step", "failed")
+    outcome = continue_run(config, run_id, io.StringIO())
+    assert outcome.status == "failed"
+    assert steps_of(config, run_id).count(("start", "done")) == 1
+    err = capsys.readouterr().err
+    assert err.count("RuntimeError: toy failure") == 2
+
+
+def test_heartbeat_is_written(config):
+    run_id, _ = start_toy(config)
+    run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
+    assert run.heartbeat_at is not None
+    assert run.pid is not None
+
+
+def test_continue_refuses_run_claimed_elsewhere(config):
+    from flow_factory.engine import RunClaimedError
+
+    run_id, _ = start_toy(config)
+    conn = db.open_db(config.home / "factory.db")
+    seen = db.get_run(conn, run_id)
+    steps_before = steps_of(config, run_id)
+    assert db.claim_run(conn, run_id, 999_999, expected_status="waiting", expected_pid=seen.pid)
+    with pytest.raises(RunClaimedError):
+        continue_run(
+            config,
+            run_id,
+            io.StringIO(),
+            {"decision": "approve"},
+            expected=(seen.status, seen.pid),
+        )
+    assert steps_of(config, run_id) == steps_before
+
+
+def test_build_failure_marks_failed(config, tmp_path, capsys):
+    from flow_factory.discovery import load_flow
+
+    folder = tmp_path / "boom"
+    folder.mkdir()
+    (folder / "flow.py").write_text(
+        "from pydantic import BaseModel\n\n\nclass Args(BaseModel):\n    pass\n\n\n"
+        "def build(ctx):\n    raise RuntimeError('cannot build')\n"
+    )
+    spec = load_flow("boom", folder)
+    run_id, outcome = start_run(config, spec, spec.args_model(), io.StringIO())
+    assert (outcome.status, outcome.error) == ("failed", "cannot build")
+    assert db.get_run(db.open_db(config.home / "factory.db"), run_id).status == "failed"
+    assert "RuntimeError: cannot build" in capsys.readouterr().err

@@ -1,0 +1,103 @@
+# ABOUTME: Integration tests for the factory database (runs and steps tables) on a real SQLite
+# ABOUTME: file: round trips, ordering, step sequence numbers and persistence across reopen.
+import time
+from pathlib import Path
+
+import pytest
+
+from flow_factory import db
+
+pytestmark = pytest.mark.integration
+
+
+def make_run(run_id: str, created_at: float) -> db.RunRow:
+    return db.RunRow(
+        id=run_id,
+        flow="toy",
+        flow_dir=Path("/flows/toy"),
+        flow_hash="abc",
+        args_json='{"rounds": 2}',
+        status="running",
+        pid=None,
+        heartbeat_at=None,
+        created_at=created_at,
+        updated_at=created_at,
+        error=None,
+    )
+
+
+def test_create_and_get_round_trip(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    row = make_run("toy-1", 100.0)
+    db.create_run(conn, row)
+    assert db.get_run(conn, "toy-1") == row
+    assert db.get_run(conn, "missing") is None
+
+
+def test_list_runs_newest_first(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("old", 1.0))
+    db.create_run(conn, make_run("new", 2.0))
+    assert [r.id for r in db.list_runs(conn)] == ["new", "old"]
+
+
+def test_status_claim_and_heartbeat(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    assert db.claim_run(conn, "r", pid=1234, expected_status="running", expected_pid=None)
+    run = db.get_run(conn, "r")
+    assert (run.status, run.pid) == ("running", 1234)
+    assert run.heartbeat_at is not None
+    before = run.heartbeat_at
+    time.sleep(0.01)
+    db.heartbeat(conn, "r")
+    assert db.get_run(conn, "r").heartbeat_at > before
+    db.set_status(conn, "r", "failed", error="boom")
+    run = db.get_run(conn, "r")
+    assert (run.status, run.error) == ("failed", "boom")
+
+
+def test_steps_get_increasing_seq(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    first = db.step_started(conn, "r", "start")
+    second = db.step_started(conn, "r", "step")
+    db.step_ended(conn, "r", first, "done")
+    assert second == first + 1
+    steps = db.list_steps(conn, "r")
+    assert [(s.seq, s.node, s.status) for s in steps] == [
+        (first, "start", "done"),
+        (second, "step", "running"),
+    ]
+    assert steps[0].ended_at is not None
+    assert steps[1].ended_at is None
+
+
+def test_data_survives_reopen(tmp_path):
+    path = tmp_path / "factory.db"
+    conn = db.open_db(path)
+    db.create_run(conn, make_run("r", 1.0))
+    conn.close()
+    assert db.get_run(db.open_db(path), "r") is not None
+
+
+def test_close_open_steps(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    done = db.step_started(conn, "r", "start")
+    db.step_ended(conn, "r", done, "done")
+    db.step_started(conn, "r", "step")
+    db.close_open_steps(conn, "r", "killed")
+    assert [s.status for s in db.list_steps(conn, "r")] == ["done", "killed"]
+    assert all(s.ended_at is not None for s in db.list_steps(conn, "r"))
+
+
+def test_claim_is_compare_and_set(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    row = make_run("r", 1.0)
+    row.status = "waiting"
+    row.pid = 7
+    db.create_run(conn, row)
+    assert db.claim_run(conn, "r", pid=100, expected_status="waiting", expected_pid=7)
+    assert not db.claim_run(conn, "r", pid=200, expected_status="waiting", expected_pid=7)
+    assert db.get_run(conn, "r").pid == 100

@@ -1,0 +1,252 @@
+# ABOUTME: The flow-factory command line: run, status, show, respond, resume and graph.
+# ABOUTME: Each command runs in the foreground and exits; all state lives in the factory home.
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
+from typing import Annotated, Any, NoReturn
+
+import typer
+from pydantic import BaseModel
+
+from flow_factory import db, engine, graph_view
+from flow_factory.config import Config, ConfigError, factory_home, load_config
+from flow_factory.context import FlowContext
+from flow_factory.discovery import FlowError, args_command, find_flow, load_flow
+from flow_factory.flow_hash import flow_hash
+from flow_factory.gate import AnswerError, parse_set_args, resolve_schema, validate_answer
+from flow_factory.run_status import display_status, pid_alive
+
+app = typer.Typer(no_args_is_help=True, add_completion=False)
+
+ForceOption = Annotated[bool, typer.Option("--force", help="Continue even if the flow changed")]
+
+
+def _fail(message: str, code: int = 1) -> NoReturn:
+    typer.echo(f"error: {message}", err=True)
+    raise typer.Exit(code)
+
+
+def _config() -> Config:
+    try:
+        return load_config(factory_home())
+    except ConfigError as exc:
+        _fail(str(exc), code=2)
+
+
+@contextmanager
+def _clean_errors() -> Iterator[None]:
+    """Turn expected failures (a broken or missing flow, a run taken by another process) into
+    one `error:` line and exit code 1 instead of a traceback."""
+    try:
+        yield
+    except (FlowError, engine.RunClaimedError) as exc:
+        _fail(str(exc))
+
+
+def _run_row(config: Config, run_id: str) -> db.RunRow:
+    run = db.get_run(db.open_db(engine.db_path(config)), run_id)
+    if run is None:
+        _fail(f"unknown run {run_id}")
+    return run
+
+
+def _status(run: db.RunRow) -> str:
+    age = None if run.heartbeat_at is None else time.time() - run.heartbeat_at
+    alive = run.pid is not None and pid_alive(run.pid)
+    return display_status(run.status, alive, age)
+
+
+def _when(ts: float | None) -> str:
+    return "-" if ts is None else datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _print_gate(config: Config, run_id: str, payload: dict[str, Any]) -> None:
+    typer.echo(f"gate: {payload['message']}")
+    for name, rel in payload["artifacts"].items():
+        typer.echo(f"  {name}: {engine.run_dir(config, run_id) / rel}")
+
+
+def _report(config: Config, run_id: str, outcome: engine.Outcome) -> None:
+    if outcome.status == "waiting":
+        _print_gate(config, run_id, outcome.gate)
+        typer.echo(f"answer with: flow-factory respond {run_id}")
+    elif outcome.status == "done":
+        typer.echo(f"run {run_id} done")
+    else:
+        typer.echo(f"run {run_id} failed: {outcome.error}", err=True)
+        raise typer.Exit(1)
+
+
+def _check_hash(run: db.RunRow, force: bool) -> None:
+    if flow_hash(run.flow_dir) == run.flow_hash:
+        return
+    message = f"warning: flow {run.flow} changed since the run started"
+    if not force:
+        typer.echo(f"{message}; rerun with --force to continue anyway", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"{message}; continuing because of --force", err=True)
+
+
+def _waiting_gate(config: Config, run: db.RunRow) -> tuple[dict[str, Any], type[BaseModel]]:
+    spec = load_flow(run.flow, run.flow_dir)
+    graph, saver_conn = engine.build_graph(config, spec, None, run.id)
+    try:
+        snapshot = graph.get_state({"configurable": {"thread_id": run.id}})
+    finally:
+        saver_conn.close()
+    payloads = [i.value for task in snapshot.tasks for i in task.interrupts]
+    if not payloads:
+        _fail(f"run {run.id} has no open gate")
+    return payloads[0], resolve_schema(spec.module, payloads[0]["schema"])
+
+
+def _prompt_answer(schema: type[BaseModel]) -> dict[str, Any]:
+    values: dict[str, Any] = {}
+    for name, field in schema.model_fields.items():
+        choices = getattr(field.annotation, "__args__", None)
+        label = f"{name} ({'/'.join(map(str, choices))})" if choices else name
+        default = None if field.is_required() else field.default
+        values[name] = typer.prompt(label, default=default)
+    return values
+
+
+@app.command(
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+    add_help_option=False,
+)
+def run(ctx: typer.Context, flow: str) -> None:
+    """Start a run of a flow. Flow arguments follow the flow name (see `run <flow> --help`)."""
+    config = _config()
+    try:
+        spec = find_flow(config, flow)
+        command = args_command(spec.args_model, lambda args: _start(config, spec, args))
+    except FlowError as exc:
+        _fail(str(exc))
+    command.main(ctx.args, prog_name=f"flow-factory run {flow}", standalone_mode=True)
+
+
+def _start(config: Config, spec, args: BaseModel) -> None:
+    run_id, outcome = engine.start_run(config, spec, args, sys.stdout)
+    try:
+        _report(config, run_id, outcome)
+    except typer.Exit as exc:
+        sys.exit(exc.exit_code)
+    sys.exit(0)
+
+
+@app.command()
+def status() -> None:
+    """List all runs and their status."""
+    config = _config()
+    runs = db.list_runs(db.open_db(engine.db_path(config)))
+    typer.echo(f"{'RUN':<36} {'FLOW':<20} {'STATUS':<8} UPDATED")
+    for r in runs:
+        typer.echo(f"{r.id:<36} {r.flow:<20} {_status(r):<8} {_when(r.updated_at)}")
+
+
+@app.command()
+def show(run_id: str) -> None:
+    """Show the steps, gate and artifacts of one run. Opens nothing."""
+    config = _config()
+    run = _run_row(config, run_id)
+    current = _status(run)
+    typer.echo(f"run      {run.id}")
+    typer.echo(f"flow     {run.flow} ({run.flow_dir})")
+    typer.echo(f"status   {current}")
+    typer.echo(f"created  {_when(run.created_at)}")
+    if run.error:
+        typer.echo(f"error    {run.error}")
+    typer.echo("steps:")
+    for s in db.list_steps(db.open_db(engine.db_path(config)), run.id):
+        took = "" if s.ended_at is None else f"{s.ended_at - s.started_at:.1f}s"
+        typer.echo(f"  {s.seq:>3}  {s.node:<20} {took:>8}  {s.status}")
+    if current == "waiting":
+        with _clean_errors():
+            payload, _ = _waiting_gate(config, run)
+        _print_gate(config, run.id, payload)
+
+
+@app.command()
+def respond(
+    run_id: str,
+    set_: Annotated[
+        list[str] | None, typer.Option("--set", help="Answer a field: --set name=value")
+    ] = None,
+    force: ForceOption = False,
+) -> None:
+    """Answer the gate a run is waiting on, then continue it in this terminal."""
+    config = _config()
+    run = _run_row(config, run_id)
+    current = _status(run)
+    if current != "waiting":
+        _fail(f"run {run_id} is {current}, not waiting")
+    _check_hash(run, force)
+    with _clean_errors():
+        payload, schema = _waiting_gate(config, run)
+        try:
+            values = parse_set_args(set_, schema) if set_ else _prompt_answer(schema)
+            answer = validate_answer(schema, values)
+        except AnswerError as exc:
+            _fail(str(exc))
+        outcome = engine.continue_run(
+            config, run_id, sys.stdout, answer.model_dump(), expected=("waiting", run.pid)
+        )
+    _report(config, run_id, outcome)
+
+
+@app.command()
+def resume(
+    run_id: str,
+    force: ForceOption = False,
+) -> None:
+    """Continue a dead or failed run from its last checkpoint."""
+    config = _config()
+    run = _run_row(config, run_id)
+    current = _status(run)
+    if current == "running":
+        _fail(f"run {run_id} is still running (pid {run.pid})")
+    if current == "waiting":
+        _fail(f"run {run_id} is waiting at a gate; answer it with: flow-factory respond {run_id}")
+    if current == "done":
+        _fail(f"run {run_id} is already done")
+    _check_hash(run, force)
+    with _clean_errors():
+        outcome = engine.continue_run(config, run_id, sys.stdout, expected=(run.status, run.pid))
+    _report(config, run_id, outcome)
+
+
+@app.command()
+def graph(
+    flow: str,
+    open_page: Annotated[
+        bool, typer.Option("--open", help="Write a local HTML page and open it")
+    ] = False,
+) -> None:
+    """Print a flow's graph: an edge list and Mermaid text."""
+    config = _config()
+    try:
+        spec = find_flow(config, flow)
+    except FlowError as exc:
+        _fail(str(exc))
+    drawn = spec.build(FlowContext(None, None, None)).compile().get_graph()
+    mermaid = graph_view.mermaid_text(drawn)
+    typer.echo(graph_view.edge_list(drawn))
+    typer.echo()
+    typer.echo(mermaid)
+    if open_page:
+        page = config.home / "graphs" / f"{flow}.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(graph_view.html_page(mermaid, flow))
+        subprocess.run([graph_view.opener_command(config), str(page)], check=True)
+        typer.echo(page)
+
+
+def main() -> None:
+    app()
+
+
+if __name__ == "__main__":
+    main()
