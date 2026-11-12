@@ -1,0 +1,125 @@
+# ABOUTME: Parses Claude Code stream-json output: a call summary (session ids, result event, last
+# ABOUTME: usage), the checks that make a call fail, and a short human-readable trace.
+import json
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
+
+TRACE_WIDTH = 200
+
+
+class AgentError(Exception):
+    """An agent call failed: the CLI errored, gave no result, or its output was unusable."""
+
+
+@dataclass
+class CallSummary:
+    first_session_id: str | None
+    result: dict[str, Any] | None
+    last_assistant_usage: dict[str, Any] | None
+
+
+def parse(lines: Iterable[str]) -> list[dict[str, Any]]:
+    """One event per non-empty line; a line that is not JSON becomes a `raw` event."""
+    events = []
+    for line in lines:
+        text = line.strip()
+        if not text:
+            continue
+        try:
+            events.append(json.loads(text))
+        except json.JSONDecodeError:
+            events.append({"type": "raw", "text": text})
+    return events
+
+
+def summarize(events: list[dict[str, Any]]) -> CallSummary:
+    first = next((e["session_id"] for e in events if "session_id" in e), None)
+    result = next((e for e in reversed(events) if e.get("type") == "result"), None)
+    usage = next(
+        (
+            e["message"].get("usage")
+            for e in reversed(events)
+            if e.get("type") == "assistant" and "message" in e
+        ),
+        None,
+    )
+    return CallSummary(first_session_id=first, result=result, last_assistant_usage=usage)
+
+
+def check_result(summary: CallSummary, expected_session_id: str, new: bool) -> str:
+    """Raise AgentError if the call failed; return the session id the result reports."""
+    result = summary.result
+    if result is None:
+        raise AgentError("claude gave no result event")
+    if result.get("is_error"):
+        detail = result.get("result") or ""
+        raise AgentError(f"claude reported an error ({result.get('subtype')}): {detail}".strip())
+    if new and summary.first_session_id != expected_session_id:
+        raise AgentError(
+            f"claude used session {summary.first_session_id}, not the requested "
+            f"{expected_session_id}"
+        )
+    return result["session_id"]
+
+
+def format_trace(events: list[dict[str, Any]]) -> list[str]:
+    lines = []
+    for event in events:
+        kind = event.get("type")
+        if kind == "system" and event.get("subtype") == "init":
+            lines.append(f"[init] model {event.get('model')}, session {event.get('session_id')}")
+        elif kind == "system" and event.get("subtype") == "compact_boundary":
+            meta = event.get("compact_metadata", {})
+            lines.append(f"[compact] {meta.get('pre_tokens')} -> {meta.get('post_tokens')} tokens")
+        elif kind == "assistant":
+            lines += _assistant_lines(event["message"].get("content", []))
+        elif kind == "user":
+            lines += _tool_result_lines(event["message"].get("content", []))
+        elif kind == "result":
+            lines += _result_lines(event)
+        elif kind == "raw":
+            lines.append(f"raw: {event['text']}")
+    return lines
+
+
+def _assistant_lines(content: list[dict[str, Any]]) -> list[str]:
+    lines = []
+    for block in content:
+        if block.get("type") == "text" and block.get("text"):
+            lines.append(f"assistant: {block['text']}")
+        elif block.get("type") == "tool_use":
+            lines.append(_clip(f"tool: {block['name']} {json.dumps(block.get('input', {}))}"))
+    return lines
+
+
+def _tool_result_lines(content: Any) -> list[str]:
+    if not isinstance(content, list):
+        return []
+    lines = []
+    for block in content:
+        if not isinstance(block, dict) or block.get("type") != "tool_result":
+            continue
+        body = block.get("content", "")
+        if isinstance(body, list):
+            body = " ".join(b.get("text", "") for b in body if isinstance(b, dict))
+        first = str(body).splitlines()[0] if str(body) else ""
+        lines.append(_clip(f"  -> {first}"))
+    return lines
+
+
+def _result_lines(event: dict[str, Any]) -> list[str]:
+    denied = [d.get("tool_name", "?") for d in event.get("permission_denials") or []]
+    head = (
+        f"[result] {event.get('subtype')}, {event.get('num_turns')} turns, "
+        f"${event.get('total_cost_usd', 0):.4f}"
+    )
+    if denied:
+        head += f", denied: {', '.join(denied)}"
+    output = event.get("structured_output")
+    body = json.dumps(output) if output is not None else event.get("result", "")
+    return [head, f"output: {body}"]
+
+
+def _clip(text: str) -> str:
+    return text if len(text) <= TRACE_WIDTH else text[: TRACE_WIDTH - 3] + "..."
