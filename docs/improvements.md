@@ -15,8 +15,13 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
 ## Factory
 
 - **`docker` executor** (needed on WSL if sbx does not run there).
-- **Executor per role** beyond isolation profiles, e.g. a read-only reviewer sandbox, if
-  milestone 5 did not already cover it.
+- **Network rules per isolation profile** (e.g. `network_deny = [...]`, applied with
+  `sbx create --deny-network`, which can only narrow the global policy). Today every sandbox
+  follows the global sbx policy. A literal "no network" cannot work: the agent needs its API.
+- **Protect `.git/hooks` and `.git/config` in read-write sandboxes** by mounting them `:ro`
+  (sbx can mount a single file read-only; not tested). Host git already ignores hooks.
+- **Remove sandboxes that are no longer needed** (`flow-factory sandboxes --prune`): one exists
+  per (project, isolation profile) and they are never removed by the factory.
 - **Codex and opencode adapters.**
 - **`prune`**: `flow-factory prune --finished --older-than 30d` removes run folders and LangGraph
   threads of finished runs.

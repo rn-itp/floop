@@ -258,10 +258,12 @@ extra_args = []
   flow folder. `claude.settings` is a JSON file; `claude.permission_mode` defaults to `dontAsk`.
 - Claude mapping (spikes 1–10):
   - Always: `-p --output-format stream-json --verbose --model <m> --permission-mode <mode>`,
-    stdin from `/dev/null` (otherwise the CLI waits 3 s for stdin), stderr captured separately
-    (the CLI prints warnings there, e.g. login expiry). The prompt is the last argument, after
-    `--`: it may start with `-` (markdown frontmatter), and the variadic tool-list flags must not
-    swallow it. `--session-id <uuid>` for a new session, `--resume <id>` otherwise.
+    stderr captured separately (the CLI prints warnings there, e.g. login expiry). The prompt goes
+    on **stdin** (the call's `prompt.md` file), not in argv: Linux caps a single argument at
+    128 KiB and a reviewer prompt with a diff can be bigger; it may also start with `-`. A file as
+    stdin ends at once, so the CLI does not wait for more (with an open, empty stdin it waits
+    3 s). `/compact` works on stdin too. `--session-id <uuid>` for a new session, `--resume <id>`
+    otherwise.
   - `tools` → `--allowedTools` / `--disallowedTools` (`Bash(git diff:*)` and `Bash(git diff *)`
     both work). Claude Code auto-approves shell commands it classes as read-only (`ls`, …) even
     when they are not allowed, so `allow` is not a whitelist; what must never run goes in `deny`
@@ -357,9 +359,12 @@ extra_args = []
   run's unfinished calls `interrupted` and kills each leftover's **process group**. If the pid is
   alive it must be our agent, not a reused pid: a group leader whose command names `claude` and
   that started no earlier than the call (`ps -o etime=`). If the pid is gone, its group (the
-  agent's children) is killed anyway: a group id cannot be reused while the group exists. Not tested:
-  whether killing the host `sbx exec` process also stops the agent inside the sandbox (milestone
-  5).
+  agent's children) is killed anyway: a group id cannot be reused while the group exists.
+- Killing the host `sbx exec` process (TERM or KILL) does **not** stop the command inside the
+  sandbox. So the executor tags every `sbx exec` (`-e FF_TAG=<uuid>`) and kills, inside the
+  sandbox and as root, every process whose environment carries the tag (children inherit it).
+  The tag goes on the `calls` row (`kill_ref`), so the engine's claim kills a leftover agent
+  inside the sandbox too.
 - Ctrl-C during a call kills the agent's process group (it is not in the terminal's foreground
   group, so it never sees the SIGINT itself) and marks the call `interrupted`.
 - When a node reruns, the agent helper looks at the role's calls in that node and round, newest
@@ -401,11 +406,20 @@ class Executor(Protocol):
     agent_home: Path            # $HOME as the agent sees it
     def ensure_ready(self) -> None: ...
     def run(self, argv, cwd, env=None, stdin=None, timeout=None) -> Completed: ...
-    def spawn(self, argv, cwd, stderr_path, env=None) -> Popen: ...
+    def spawn(self, argv, cwd, stderr_path, env=None, stdin_path=None) -> Popen: ...
+    def kill(self, proc) -> None: ...          # a spawned command and all it started
+    def kill_ref(self, proc) -> dict | None: ...  # what kill_leftover() needs after a crash
+    def stage(self, folder, name) -> Path: ...    # per-call files, outside the workspace
 ```
 
-- `run` captures output (tests, git). `spawn` is the streaming form for agent calls: stdin
-  empty, stdout a text pipe read line by line, stderr to a file, own process group.
+- An executor is bound to a **workspace**: the host folder it mounts. Commands run in it or
+  below (`cwd` outside it is an error). Flows pass it: `ctx.executor(isolation, workspace)`,
+  `ctx.agent.run(..., workspace=)` (default: `cwd`). implement-review uses the project, because
+  a worktree needs the project's `.git`. A workspace that is `/`, `$HOME`, or contains the factory
+  home is refused.
+- `run` captures output (tests, git). `spawn` is the streaming form for agent calls: stdin from
+  a file (or empty), stdout a text pipe read line by line, stderr to a file, own process group.
+- `ctx.executor()` calls `ensure_ready()`, like the agent runner does before each call.
 - `run` always has a timeout (seconds; `None` means the executor's default from
   `command_timeout_min` in `config.toml`, 10 min when unset). A flow can pass its own per command
   but cannot switch it off. The command runs in its own process group, and on timeout the whole
@@ -413,11 +427,26 @@ class Executor(Protocol):
   pipe); the step fails with `<cmd> timed out after N min` and the run can be resumed. `spawn`
   (agent calls) has no timeout.
 - `local`: plain subprocess with the host env. No isolation. For debugging the factory.
-- `sbx`: `sbx exec -i -w <cwd> -e K=V <name> argv…`. Docker Sandboxes microVM; mounts the
-  project; network policy. Exit codes pass through; sbx's own failures are 125 (no such sandbox,
-  could not run) and 127 (command not found), and 125 is reported as an executor error.
-  `sbx exec` starts a stopped sandbox by itself (about 1.4 s; 0.1 s when running; `sbx create`
-  about 30 s), so `ensure_ready` only creates a missing sandbox (spike 12).
+- `sbx`: `sbx exec -w <cwd> -e FF_TAG=<uuid> [-e K=V] [-i] <name> argv…`. Docker Sandboxes
+  microVM (Debian, user `agent` with passwordless sudo, inside the VM only); mounts the
+  workspace; the global sbx network policy applies. Exit codes pass through; sbx's own failures
+  are 125 (no such sandbox, could not run) and 127 (command not found), and 125 is reported as an
+  executor error. `sbx exec` starts a stopped sandbox by itself (about 1.4 s; 0.1 s when
+  running), so `ensure_ready` only creates a missing sandbox (spike 12).
+- Sandbox name: `ff-<workspace folder name>-<sha256(path)[:8]>-<isolation name>`. `ensure_ready`
+  checks the global `anthropic` secret, then runs `sbx create --skills off [-t <template>]
+  claude <workspace>` if the sandbox is missing (`--skills off`: otherwise sbx mounts its shared
+  skills store into the agent's `~/.claude/skills`). An existing sandbox must have exactly the
+  mounts we would create (`sbx ls --json`), otherwise the run fails telling you to `sbx rm` it.
+  Ready sandboxes are cached per process.
+- **Template**: the claude image has no Java. `just sbx-template` builds a local template
+  (`flow-factory-java:latest`): the claude kit + JDK 25 + Maven + Java's CA store (without
+  `update-ca-certificates -f` Maven cannot download through the sbx proxy) + your git identity
+  (commits happen in the sandbox) + a Maven cache warmed on `demo/`. A sandbox from it is created
+  in about 10 s (the bare kit: minutes, it is pulled first); installing JDK + Maven per sandbox
+  took 3:45. Rebuild the template to update them.
+- `stage` for sbx: `sbx cp` the call's generated config folder to
+  `/home/agent/ff-call/<run>-<call>/`, a fresh folder per call.
 - sbx login: one global `anthropic` service secret (`sbx secret`) serves all sandboxes. Inside, the
   token is a placeholder that the sbx proxy swaps for the real one, so agents cannot read it. No
   `/login` per sandbox; `ensure_ready` checks that the secret exists (spike 10).
@@ -444,14 +473,19 @@ class Executor(Protocol):
   min_executor = "sbx"    # refuse anything that resolves to "local" (top level, before the tables)
 
   [isolation.workspace-readwrite]
-  executor = "sbx"        # on WSL: "docker"
-  network  = "balanced"
+  executor = "sbx"        # on WSL: "docker" (later)
+  template = "flow-factory-java:latest"
 
   [isolation.workspace-readonly]
   executor = "sbx"
   mount    = "readonly"
-  network  = "none"
+  template = "flow-factory-java:latest"
   ```
+
+- Keys: `executor` (`local` | `sbx`), `mount` (`readwrite`, default, | `readonly`; sbx only:
+  `local` cannot make anything read-only, so `readonly` on `local` is a config error), `template`
+  (sbx only). Network rules per profile are not there yet (improvements.md); every sandbox
+  follows the global sbx policy.
 
 - `mount = "readonly"` in sbx: the primary workspace cannot be `:ro`, so the sandbox gets an empty
   read-write scratch folder as its primary workspace and the project as an extra `:ro` mount at the
@@ -459,12 +493,13 @@ class Executor(Protocol):
   make a single file `:ro` inside a read-write workspace, which could protect `.git/hooks` and
   `.git/config` in read-write sandboxes.
 
-- Milestone 2 implements only `executor = "local"`; any other value is a config error (exit 2).
-  An isolation table with an unknown key is an error too, so a typo can never silently drop
-  isolation.
+- Any other executor is a config error (exit 2). An isolation table with an unknown key is an
+  error too, so a typo can never silently drop isolation.
 - One sandbox per **(project, isolation profile)**, created when first needed and reused.
   Not per call (too slow).
-- Unknown isolation name, or an executor below `min_executor` → the run refuses to start.
+- Unknown isolation name, or an executor below `min_executor` (`local` < `sbx`) → the run
+  refuses to start: every agent profile is checked at start. A deterministic step's isolation
+  name is only known when the step asks for it, so that step fails instead.
 
 ## 9. Configuration
 
@@ -473,6 +508,7 @@ class Executor(Protocol):
 - `command_timeout_min = <minutes>` (optional, default 10): see §8.
 - `compact_above_tokens` (default 150 000) and `compact_before_gate_above_tokens` (default
   50 000): see §7 Compaction.
+- `min_executor` (default `local`) and `[isolation.<name>]` tables: see §8.
 - `model_override = "<model>"` (optional) makes every agent call use that model instead of its
   profile's. Tests set it to `haiku`; real runs leave it out.
 - Everything in the factory home (`config.toml`, `factory.db`, `runs/`). Nothing security-related
@@ -586,13 +622,17 @@ Your global rules apply: TDD, unit + integration + e2e, **no mocks or test doubl
   `claude -p` on **Haiku** with small, tightly worded prompts. Checkpointing, interrupt/resume,
   kill-and-resume, session resume. Keep them as cheap as possible.
 - **E2E (`-m e2e`)**: `flow-factory run implement-review` against a tiny scratch repo on Haiku
-  (sbx from milestone 5), to the gate, then `respond`.
-- **Slow (`-m slow`, `just e2e-tests`)**: the Haiku durability e2e tests (kill -9 / Ctrl-C during
-  a call, then `resume`), about a minute each.
-- **Demo (`-m demo`, `just e2e-demo`)**: implement-review on a fresh copy of `demo/` on Haiku: to
-  the gate, reject with a note, approve.
-- Slow and demo tests are excluded from the default run (`addopts` has
-  `-m "not demo and not slow"`).
+  (local executor), to the gate, then `respond`.
+- **Slow (`-m slow`)**: the Haiku durability e2e tests (kill -9 / Ctrl-C during a call, then
+  `resume`), about a minute each.
+- **Sbx (`-m sbx`)**: real Docker Sandboxes from the `flow-factory-java` template
+  (`FF_TEST_SBX_TEMPLATE` overrides it): the executor, an agent that cannot read outside its
+  project, kill -9 + resume killing the agent inside the sandbox. Tests only remove sandboxes
+  that mount their own temp folders. `just e2e-tests` runs slow + sbx (about 3 min).
+- **Demo (`-m demo`, `just e2e-demo`)**: implement-review on a fresh copy of `demo/` in sbx on
+  Haiku: to the gate, reject with a note, approve.
+- Slow, sbx and demo tests are excluded from the default run (`addopts` has
+  `-m "not demo and not slow and not sbx"`).
 - Scenarios like "revise twice, then approve" are covered by unit tests on the route functions and
   the ledger, not by a scripted fake agent.
 
