@@ -33,6 +33,7 @@ from flow_factory.agents.stream import (
 )
 from flow_factory.config import Config
 from flow_factory.executor import Executor, ExecutorError, executor_for
+from flow_factory.run_status import parse_etime
 
 __all__ = [
     "AgentError",
@@ -41,6 +42,7 @@ __all__ = [
     "Session",
     "call_stem",
     "check_agents",
+    "session_to_continue",
     "should_compact",
 ]
 COMPACT_MODES = ("never", "always", "auto")
@@ -89,6 +91,18 @@ class _CallOutcome:
     transcript: str
     context_tokens: int | None
     compacted: tuple[int, int] | None
+
+
+def session_to_continue(calls: list) -> str | None:
+    """The session to continue after an interruption, from one role's calls in this node and
+    round (oldest first): the newest interrupted call that did real work. Continuations killed
+    before doing anything are skipped; a finished call means there is nothing to continue."""
+    for call in reversed(calls):
+        if call.status != "interrupted":
+            return None
+        if call.last_event not in (None, "started"):
+            return call.session_id
+    return None
 
 
 def should_compact(mode: str, tokens: int | None, threshold: int) -> bool:
@@ -152,9 +166,10 @@ class AgentRunner:
         schema = None if output_schema is None else output_schema.model_json_schema()
         # This node's previous attempt was cut off mid-call (kill -9, Ctrl-C): continue that
         # session instead of starting the task over. A call that never got going starts over.
-        prior = db.latest_call(self._db(), self.run_id, node, round, role, "call")
-        if prior is not None and prior.status == "interrupted" and prior.last_event_at is not None:
-            session, prompt = Session.resume(prior.session_id), INTERRUPTED_PROMPT
+        earlier = db.calls_for(self._db(), self.run_id, node, round, role, "call")
+        unfinished = session_to_continue(earlier)
+        if unfinished is not None:
+            session, prompt = Session.resume(unfinished), INTERRUPTED_PROMPT
 
         started = time.monotonic()
         cost = 0.0
@@ -182,7 +197,9 @@ class AgentRunner:
                     raise AgentError(f"output did not match {output_schema.__name__}: {error}")
         session_id = call.session_id
         if should_compact(compact, call.context_tokens, self.config.compact_above_tokens):
-            session_id = self._compact(executor, profile, node, round, role, cwd, session_id)
+            session_id = self._compact_or_keep(
+                executor, profile, node, round, role, cwd, session_id
+            )
         return AgentResult(
             output=output,
             session_id=session_id,
@@ -202,7 +219,7 @@ class AgentRunner:
         if tokens is None or tokens < self.config.compact_before_gate_above_tokens:
             return session_id
         profile, executor = self._prepare(role)
-        return self._compact(executor, profile, node, round, role, cwd, session_id)
+        return self._compact_or_keep(executor, profile, node, round, role, cwd, session_id)
 
     def _prepare(self, role: str) -> tuple[Profile, Executor]:
         # Checked again here: a profile may have changed since the run started.
@@ -238,6 +255,15 @@ class AgentRunner:
             raise AgentError(f"/compact of session {session_id} did not compact it")
         return call.session_id
 
+    def _compact_or_keep(self, *args) -> str:
+        """Compaction is an optimisation: when it fails, keep the uncompacted session (the
+        compaction row records the failure) instead of failing the node and losing its work."""
+        session_id = args[-1]
+        try:
+            return self._compact(*args)
+        except AgentError:
+            return session_id
+
     def _call(
         self,
         executor: Executor,
@@ -269,9 +295,9 @@ class AgentRunner:
             )
             argv = claude_argv(profile, files, prompt, session_id, resumed, schema)
             with executor.spawn(argv, cwd, stderr_path) as proc:
-                db.call_pid(conn, self.run_id, seq, proc.pid)
                 lines = []
                 try:
+                    db.call_pid(conn, self.run_id, seq, proc.pid)
                     with transcript.open("w") as out:
                         for line in proc.stdout:
                             out.write(line)
@@ -337,12 +363,27 @@ class AgentRunner:
         return self._local.conn
 
 
-def kill_leftover_agent(pid: int) -> bool:
-    """Kill the process group of an agent call left over from a crashed run. Only a live process
-    whose command names claude is killed (the pid may have been reused). True if killed."""
-    ps = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
-    if ps.returncode != 0 or "claude" not in ps.stdout:
-        return False
+def kill_leftover_agent(pid: int, started_at: float) -> bool:
+    """Kill the process group of an agent call (started at `started_at`) left over from a
+    crashed run. True if something was killed.
+
+    If `pid` is gone, its group may still hold the agent's children; a group id cannot be
+    reused while the group exists, so killing it is safe. If `pid` is alive, it must be our
+    agent and not a reused pid: a group leader whose command names claude, started no earlier
+    than the call."""
+    ps = subprocess.run(
+        ["ps", "-o", "etime=,command=", "-p", str(pid)], capture_output=True, text=True
+    )
+    if ps.returncode == 0 and ps.stdout.strip():
+        etime, _, command = ps.stdout.strip().partition(" ")
+        started = time.time() - parse_etime(etime)
+        try:
+            leader = os.getpgid(pid) == pid
+        except ProcessLookupError:
+            return False
+        # `ps` reports whole seconds, so allow two seconds of slack.
+        if "claude" not in command or not leader or started < started_at - 2:
+            return False
     try:
         os.killpg(pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):

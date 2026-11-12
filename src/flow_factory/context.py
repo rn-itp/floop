@@ -48,13 +48,15 @@ class FlowContext:
             # A node rerun after a crash writes the same file again; identical content is fine.
             data = content.encode() if isinstance(content, str) else content
             if (folder / name).read_bytes() != data:
-                # No checkpoint ever referenced what a killed attempt wrote.
-                if not self._previous_attempt_killed():
+                # No checkpoint ever referenced what a killed attempt of this node wrote.
+                if not self._written_by_killed_attempt(folder / name):
                     raise ArtifactExistsError(f"artifact {name!r} already exists") from exc
                 (folder / name).write_bytes(data)
         return f"{ARTIFACTS_DIR}/{name}"
 
-    def _previous_attempt_killed(self) -> bool:
+    def _written_by_killed_attempt(self, path: Path) -> bool:
+        """True if this node's previous attempt was killed and the file was written during it
+        (not by another node, earlier, whose write a checkpoint does reference)."""
         if self.config is None:
             return False
         try:
@@ -63,9 +65,12 @@ class FlowContext:
             return False
         conn = db.open_db(self.config.home / "factory.db")
         try:
-            return db.last_finished_step_status(conn, self.run_id, node) == "killed"
+            previous = db.last_finished_step(conn, self.run_id, node)
         finally:
             conn.close()
+        if previous is None or previous[0] != "killed":
+            return False
+        return path.stat().st_mtime >= previous[1]
 
     def artifact_path(self, rel: str) -> Path:
         if self.run_dir is None:

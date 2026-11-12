@@ -33,17 +33,19 @@ def start_group(tmp_path, script_name: str):
 
 
 def test_kills_a_leftover_claude_group(tmp_path):
+    started_at = time.time() - 1
     leader, child = start_group(tmp_path, "claude-agent.sh")
-    assert kill_leftover_agent(leader.pid)
+    assert kill_leftover_agent(leader.pid, started_at)
     leader.wait(timeout=5)
     time.sleep(0.2)
     assert gone(child)
 
 
 def test_leaves_other_processes_alone(tmp_path):
+    started_at = time.time() - 1
     leader, child = start_group(tmp_path, "something-else.sh")
     try:
-        assert not kill_leftover_agent(leader.pid)
+        assert not kill_leftover_agent(leader.pid, started_at)
         assert leader.poll() is None and not gone(child)
     finally:
         os.killpg(leader.pid, signal.SIGKILL)
@@ -53,4 +55,26 @@ def test_leaves_other_processes_alone(tmp_path):
 def test_dead_pid_is_ignored(tmp_path):
     done = subprocess.run(["true"])
     assert done.returncode == 0
-    assert not kill_leftover_agent(999_999)
+    assert not kill_leftover_agent(999_999, time.time())
+
+
+def test_claude_process_older_than_the_call_is_left_alone(tmp_path):
+    # The pid was reused: this process started before the call it is supposed to be.
+    leader, child = start_group(tmp_path, "claude-agent.sh")
+    try:
+        assert not kill_leftover_agent(leader.pid, time.time() + 60)
+        assert leader.poll() is None and not gone(child)
+    finally:
+        os.killpg(leader.pid, signal.SIGKILL)
+        leader.wait()
+
+
+def test_survivors_are_killed_when_claude_itself_is_gone(tmp_path):
+    started_at = time.time() - 1
+    leader, child = start_group(tmp_path, "claude-agent.sh")
+    os.kill(leader.pid, signal.SIGKILL)
+    leader.wait()
+    assert not gone(child)
+    assert kill_leftover_agent(leader.pid, started_at)
+    time.sleep(0.2)
+    assert gone(child)

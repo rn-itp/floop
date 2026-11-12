@@ -96,7 +96,8 @@ this file when a decision changes; do not leave stale decisions in place.
   attempt was **killed** (its step is marked `killed`), the rerun overwrites the artifact: no
   checkpoint ever referenced the half-finished write. Otherwise identical content is a no-op and
   different content is an error (`ArtifactExistsError`). "Previous attempt" is the node's latest
-  step row that is no longer running. Ctrl-C counts as a kill: the engine marks the open steps
+  step row that is no longer running, and only files written during it (modified at or after its
+  start) may be overwritten: an artifact another node wrote earlier stays write-once. Ctrl-C counts as a kill: the engine marks the open steps
   `killed`, the run `failed` ("interrupted (Ctrl-C); continue with: flow-factory resume <run>").
 - Artifact paths are stored **relative to the run folder** (so moving `~/.flow-factory` or a
   different username on WSL does not break them).
@@ -330,6 +331,9 @@ extra_args = []
   implement-review: a `compact` node before `render`).
 - A compaction is its own `calls` row (`kind = compact`, prompt `/compact`); it fails if the
   stream has no `compact_boundary` event. The returned session id goes into the checkpoint.
+  Compaction is best-effort: a failed one keeps the uncompacted session instead of failing the
+  node (the row records the failure). A run killed during the compaction that follows a
+  `compact="auto"` call reruns that call on resume (its row is `done`, not interrupted).
 - Claude: `claude -p "/compact" --resume <id>` works headless and keeps the session id (spike 4).
   Its outcome is in the `system/compact_boundary` event (`compact_metadata.pre_tokens` /
   `post_tokens`); its `result.usage` is all zeros.
@@ -350,18 +354,23 @@ extra_args = []
 - The agent process runs in its own process group, and its pid goes on the `calls` row. A killed
   flow process leaves its children running (spike 16), and so does the agent's own shell child
   when only `claude` is killed. So when `resume` or `respond` claims a run, the engine marks the
-  run's unfinished calls `interrupted` and kills each leftover's **process group**, but only if
-  the pid is alive and its command names `claude` (the pid may have been reused). Not tested:
+  run's unfinished calls `interrupted` and kills each leftover's **process group**. If the pid is
+  alive it must be our agent, not a reused pid: a group leader whose command names `claude` and
+  that started no earlier than the call (`ps -o etime=`). If the pid is gone, its group (the
+  agent's children) is killed anyway: a group id cannot be reused while the group exists. Not tested:
   whether killing the host `sbx exec` process also stops the agent inside the sandbox (milestone
   5).
 - Ctrl-C during a call kills the agent's process group (it is not in the terminal's foreground
   group, so it never sees the SIGINT itself) and marks the call `interrupted`.
-- When a node reruns and the latest `call` row for its (node, round, role) is `interrupted` and
-  had any activity, the agent helper **continues that session** (`--resume`, spike: a session
+- When a node reruns, the agent helper looks at the role's calls in that node and round, newest
+  first, skipping interrupted continuations that never did anything (no event besides `init`);
+  if it reaches an interrupted call that did real work, it **continues that session** (`--resume`, spike: a session
   killed mid-call resumes with its id and context) with "You were interrupted before you
   finished. Check the current state of your work (for example `git status`), then finish the task
-  from your earlier instructions." instead of the flow's prompt. A call that never produced an
-  event starts over.
+  from your earlier instructions." instead of the flow's prompt. A finished call, or none with
+  real work, means the flow's call starts normally. Limit: the rule assumes one call of a role
+  per node and round; a node that calls the same role twice in one round should pass different
+  `round` labels.
 - The worktree is never reset automatically. Leftover edits are kept and the agent is told.
 - Deterministic nodes are safe to rerun (a commit step first checks whether its commit exists;
   a killed step may rewrite its artifacts, §4).

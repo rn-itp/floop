@@ -126,7 +126,7 @@ def _drive(
     # Agent calls of a crashed process: their process group may still be working.
     for call in db.close_open_calls(conn, run_id):
         if call.pid is not None:
-            kill_leftover_agent(call.pid)
+            kill_leftover_agent(call.pid, call.started_at)
     stop = threading.Event()
     beat = threading.Thread(target=_heartbeat_loop, args=(config, run_id, stop), daemon=True)
     beat.start()

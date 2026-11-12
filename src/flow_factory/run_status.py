@@ -44,3 +44,12 @@ def _age(seconds: float) -> str:
     if seconds < 3600:
         return f"{int(seconds // 60)}m"
     return f"{int(seconds // 3600)}h"
+
+
+def parse_etime(etime: str) -> int:
+    """Seconds from `ps -o etime=` (`[[dd-]hh:]mm:ss`, the same on macOS and Linux)."""
+    days, _, clock = etime.strip().rpartition("-")
+    seconds = 0
+    for part in clock.split(":"):
+        seconds = seconds * 60 + int(part)
+    return seconds + int(days or 0) * 86400

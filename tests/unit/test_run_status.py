@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from flow_factory.run_status import activity_text, display_status, pid_alive
+from flow_factory.run_status import activity_text, display_status, parse_etime, pid_alive
 
 pytestmark = pytest.mark.unit
 
@@ -53,3 +53,11 @@ def test_activity_text(age, text):
 
 def test_activity_text_without_round_or_events():
     assert activity_text("ask", None, None, None, 5.0) == "ask, no activity yet"
+
+
+@pytest.mark.parametrize(
+    ("etime", "seconds"),
+    [("00:05", 5), ("12:34", 754), ("01:02:03", 3723), ("2-01:02:03", 2 * 86400 + 3723)],
+)
+def test_parse_etime(etime, seconds):
+    assert parse_etime(etime) == seconds

@@ -229,14 +229,16 @@ def list_steps(conn: sqlite3.Connection, run_id: str) -> list[StepRow]:
     return [StepRow(*r) for r in rows]
 
 
-def last_finished_step_status(conn: sqlite3.Connection, run_id: str, node: str) -> str | None:
-    """Status of the node's latest step row that is not still running, or None."""
+def last_finished_step(
+    conn: sqlite3.Connection, run_id: str, node: str
+) -> tuple[str, float] | None:
+    """(status, started_at) of the node's latest step row that is not still running."""
     row = conn.execute(
-        "SELECT status FROM steps WHERE run_id = ? AND node = ? AND status != 'running' "
-        "ORDER BY seq DESC LIMIT 1",
+        "SELECT status, started_at FROM steps WHERE run_id = ? AND node = ? AND "
+        "status != 'running' ORDER BY seq DESC LIMIT 1",
         (run_id, node),
     ).fetchone()
-    return row[0] if row else None
+    return (row[0], row[1]) if row else None
 
 
 def close_open_steps(conn: sqlite3.Connection, run_id: str, status: str) -> None:
@@ -338,15 +340,16 @@ def close_open_calls(conn: sqlite3.Connection, run_id: str) -> list[CallRow]:
     return open_calls
 
 
-def latest_call(
+def calls_for(
     conn: sqlite3.Connection, run_id: str, node: str, round: int | None, role: str, kind: str
-) -> CallRow | None:
-    row = conn.execute(
+) -> list[CallRow]:
+    """The run's calls of one role in one node and round, oldest first."""
+    rows = conn.execute(
         f"SELECT {_CALL_COLUMNS} FROM calls WHERE run_id = ? AND node = ? AND round IS ? AND "
-        "role = ? AND kind = ? ORDER BY seq DESC LIMIT 1",
+        "role = ? AND kind = ? ORDER BY seq",
         (run_id, node, round, role, kind),
-    ).fetchone()
-    return _call_from_row(row) if row else None
+    ).fetchall()
+    return [_call_from_row(r) for r in rows]
 
 
 def session_context_tokens(conn: sqlite3.Connection, run_id: str, session_id: str) -> int | None:

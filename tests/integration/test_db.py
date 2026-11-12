@@ -195,7 +195,8 @@ def test_open_db_adds_activity_columns_to_an_older_calls_table(tmp_path):
     )
     old.close()
     conn = db.open_db(path)
-    assert db.get_call(conn, "r", 1).last_event is None
+    call = db.get_call(conn, "r", 1)
+    assert (call.last_event, call.kind, call.context_tokens) == (None, "call", None)
     db.call_activity(conn, "r", 1, 5.0, "finished")
     assert db.get_call(conn, "r", 1).last_event == "finished"
 
