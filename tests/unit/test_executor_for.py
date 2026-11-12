@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from flow_factory.config import Config, IsolationProfile
+from flow_factory.context import FlowContext
 from flow_factory.executor import ExecutorError, LocalExecutor, executor_for
 
 pytestmark = pytest.mark.unit
@@ -26,3 +27,15 @@ def test_local_profile_gives_local_executor():
 def test_unknown_isolation_name_refused():
     with pytest.raises(ExecutorError, match="'ro'.*rw"):
         executor_for(config_with(rw="local"), "ro")
+
+
+def test_flow_context_executor_uses_config():
+    ctx = FlowContext(None, None, None, config=config_with(rw="local"))
+    assert isinstance(ctx.executor("rw"), LocalExecutor)
+    with pytest.raises(ExecutorError, match="ro"):
+        ctx.executor("ro")
+
+
+def test_flow_context_executor_needs_a_run():
+    with pytest.raises(ValueError, match="during a run"):
+        FlowContext(None, None, None).executor("rw")
