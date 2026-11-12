@@ -201,8 +201,9 @@ def show(
         took = "" if c.ended_at is None else f"{c.ended_at - c.started_at:.1f}s"
         cost = "" if c.cost_usd is None else f"${c.cost_usd:.4f}"
         label = "-" if c.round is None else f"r{c.round}"
+        role = c.role if c.kind == "call" else f"{c.role} [{c.kind}]"
         typer.echo(
-            f"  {c.seq:>3}  {c.node:<20} {c.role:<14} {c.status:<8} {label:<4} {took:>8} "
+            f"  {c.seq:>3}  {c.node:<20} {role:<22} {c.status:<11} {label:<4} {took:>8} "
             f"{cost:>8}  {c.session_id}"
         )
     if current == "waiting":

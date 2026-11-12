@@ -10,18 +10,18 @@ pytestmark = pytest.mark.unit
 routes = flow_module("routes")
 
 
-def test_blocked_implementer_goes_straight_to_render():
-    assert routes.after_implement({"blocked": "Which date format?"}) == "render"
+def test_blocked_implementer_goes_straight_to_the_gate():
+    assert routes.after_implement({"blocked": "Which date format?"}) == "compact"
     assert routes.after_implement({"blocked": None}) == "verify"
 
 
-def test_approve_goes_to_render():
-    assert routes.after_review({"verdict": "approve", "rounds_since_reset": 1}, 3) == "render"
+def test_approve_goes_to_the_gate():
+    assert routes.after_review({"verdict": "approve", "rounds_since_reset": 1}, 3) == "compact"
 
 
 def test_revise_loops_until_the_round_limit():
     assert routes.after_review({"verdict": "revise", "rounds_since_reset": 2}, 3) == "implement"
-    assert routes.after_review({"verdict": "revise", "rounds_since_reset": 3}, 3) == "render"
+    assert routes.after_review({"verdict": "revise", "rounds_since_reset": 3}, 3) == "compact"
 
 
 def test_human_answers():

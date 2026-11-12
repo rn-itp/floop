@@ -122,6 +122,7 @@ def build(ctx: FlowContext) -> StateGraph:
             Session.new() if session_id is None else Session.resume(session_id),
             ImplementerOutput,
             round=round_,
+            compact="auto",
         )
         out: ImplementerOutput = result.output
         return {
@@ -202,6 +203,14 @@ def build(ctx: FlowContext) -> StateGraph:
             ],
         }
 
+    def compact(state: State) -> State:
+        # The human may answer hours later, when the prompt cache is cold: a big implementer
+        # session is compacted now, and the next round resumes the compacted one.
+        session = ctx.agent.compact_before_gate(
+            "implementer", state["implementer_session"], Path(state["worktree"]), state["round"]
+        )
+        return {"implementer_session": session}
+
     def render(state: State) -> State:
         page = render_review({**state, "key": args.key})
         return {"review": ctx.write_artifact(f"review-r{state['round']}.md", page)}
@@ -238,6 +247,7 @@ def build(ctx: FlowContext) -> StateGraph:
         ("commit", commit),
         ("review", review),
         ("update_ledger", update_ledger),
+        ("compact", compact),
         ("render", render),
         ("human_check", human_check),
         ("finish", finish),
@@ -245,15 +255,16 @@ def build(ctx: FlowContext) -> StateGraph:
         graph.add_node(name, node)
     graph.add_edge(START, "setup")
     graph.add_edge("setup", "implement")
-    graph.add_conditional_edges("implement", routes.after_implement, ["render", "verify"])
+    graph.add_conditional_edges("implement", routes.after_implement, ["compact", "verify"])
     graph.add_edge("verify", "commit")
     graph.add_edge("commit", "review")
     graph.add_edge("review", "update_ledger")
     graph.add_conditional_edges(
         "update_ledger",
         lambda state: routes.after_review(state, max_rounds),
-        ["render", "implement"],
+        ["compact", "implement"],
     )
+    graph.add_edge("compact", "render")
     graph.add_edge("render", "human_check")
     graph.add_conditional_edges("human_check", routes.after_human, ["implement", "finish", END])
     graph.add_edge("finish", END)

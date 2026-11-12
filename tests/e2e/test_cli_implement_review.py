@@ -36,7 +36,8 @@ def project(tmp_path):
 
 def test_graph_lists_the_loop(ff):
     edges = ff("graph", "implement-review").stdout
-    assert "update_ledger -> implement | render" in edges
+    assert "update_ledger -> compact | implement" in edges
+    assert "compact -> render" in edges
     assert "human_check -> __end__ | finish | implement" in edges
 
 
