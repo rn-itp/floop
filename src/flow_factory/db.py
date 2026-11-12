@@ -1,5 +1,6 @@
-# ABOUTME: The factory database (factory.db): one row per run and one row per executed step.
+# ABOUTME: The factory database (factory.db): one row per run, per executed step and per agent call.
 # ABOUTME: LangGraph's checkpoint tables live in the same file, created by its SqliteSaver.
+import json
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -28,6 +29,25 @@ CREATE TABLE IF NOT EXISTS steps (
     status TEXT NOT NULL,
     PRIMARY KEY (run_id, seq)
 );
+CREATE TABLE IF NOT EXISTS calls (
+    run_id TEXT NOT NULL REFERENCES runs(id),
+    seq INTEGER NOT NULL,
+    node TEXT NOT NULL,
+    round INTEGER,
+    role TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    resumed INTEGER NOT NULL,
+    pid INTEGER,
+    started_at REAL NOT NULL,
+    ended_at REAL,
+    status TEXT NOT NULL,
+    exit_code INTEGER,
+    cost_usd REAL,
+    num_turns INTEGER,
+    permission_denials TEXT,
+    error TEXT,
+    PRIMARY KEY (run_id, seq)
+);
 """
 
 
@@ -54,6 +74,26 @@ class StepRow:
     started_at: float
     ended_at: float | None
     status: str
+
+
+@dataclass
+class CallRow:
+    run_id: str
+    seq: int
+    node: str
+    round: int | None
+    role: str
+    session_id: str
+    resumed: bool
+    pid: int | None
+    started_at: float
+    ended_at: float | None
+    status: str
+    exit_code: int | None
+    cost_usd: float | None
+    num_turns: int | None
+    permission_denials: list | None
+    error: str | None
 
 
 def open_db(path: Path) -> sqlite3.Connection:
@@ -168,3 +208,87 @@ def close_open_steps(conn: sqlite3.Connection, run_id: str, status: str) -> None
         "UPDATE steps SET ended_at = ?, status = ? WHERE run_id = ? AND status = 'running'",
         (time.time(), status, run_id),
     )
+
+
+_CALL_COLUMNS = (
+    "run_id, seq, node, round, role, session_id, resumed, pid, started_at, ended_at, status, "
+    "exit_code, cost_usd, num_turns, permission_denials, error"
+)
+
+
+def _call_from_row(row: tuple) -> CallRow:
+    values = list(row)
+    values[6] = bool(values[6])
+    values[14] = None if values[14] is None else json.loads(values[14])
+    return CallRow(*values)
+
+
+def call_started(
+    conn: sqlite3.Connection,
+    run_id: str,
+    node: str,
+    round: int | None,
+    role: str,
+    session_id: str,
+    resumed: bool,
+) -> int:
+    """Record an agent call before its process starts; returns its seq within the run."""
+    (last,) = conn.execute(
+        "SELECT COALESCE(MAX(seq), 0) FROM calls WHERE run_id = ?", (run_id,)
+    ).fetchone()
+    conn.execute(
+        "INSERT INTO calls (run_id, seq, node, round, role, session_id, resumed, started_at, "
+        "status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running')",
+        (run_id, last + 1, node, round, role, session_id, int(resumed), time.time()),
+    )
+    return last + 1
+
+
+def call_pid(conn: sqlite3.Connection, run_id: str, seq: int, pid: int) -> None:
+    conn.execute("UPDATE calls SET pid = ? WHERE run_id = ? AND seq = ?", (pid, run_id, seq))
+
+
+def call_ended(
+    conn: sqlite3.Connection,
+    run_id: str,
+    seq: int,
+    status: str,
+    exit_code: int | None,
+    session_id: str | None,
+    cost_usd: float | None,
+    num_turns: int | None,
+    permission_denials: list | None,
+    error: str | None,
+) -> None:
+    """Close a call. A None session_id keeps the one recorded at the start."""
+    conn.execute(
+        "UPDATE calls SET ended_at = ?, status = ?, exit_code = ?, "
+        "session_id = COALESCE(?, session_id), cost_usd = ?, num_turns = ?, "
+        "permission_denials = ?, error = ? WHERE run_id = ? AND seq = ?",
+        (
+            time.time(),
+            status,
+            exit_code,
+            session_id,
+            cost_usd,
+            num_turns,
+            None if permission_denials is None else json.dumps(permission_denials),
+            error,
+            run_id,
+            seq,
+        ),
+    )
+
+
+def get_call(conn: sqlite3.Connection, run_id: str, seq: int) -> CallRow | None:
+    row = conn.execute(
+        f"SELECT {_CALL_COLUMNS} FROM calls WHERE run_id = ? AND seq = ?", (run_id, seq)
+    ).fetchone()
+    return _call_from_row(row) if row else None
+
+
+def list_calls(conn: sqlite3.Connection, run_id: str) -> list[CallRow]:
+    rows = conn.execute(
+        f"SELECT {_CALL_COLUMNS} FROM calls WHERE run_id = ? ORDER BY seq", (run_id,)
+    ).fetchall()
+    return [_call_from_row(r) for r in rows]
