@@ -25,7 +25,11 @@ e2e:
 e2e-demo:
     uv run pytest -m demo
 
-# All tests (without the demo tests)
+# The slow Haiku e2e tests (durability; ~2 min; not in `test`)
+e2e-tests:
+    uv run pytest -m slow
+
+# All tests (without the slow and demo tests)
 test:
     uv run pytest
 

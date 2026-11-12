@@ -29,12 +29,13 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# The demo tests cost real money and minutes; they only run with `-m demo` (`just e2e-demo`).
-addopts = ["--strict-markers", "-m", "not demo"]
+# The slow and demo tests take minutes; they only run with `just e2e-tests` / `just e2e-demo`.
+addopts = ["--strict-markers", "-m", "not demo and not slow"]
 markers = [
     "unit: pure logic, no LLM, no subprocess",
     "integration: real LangGraph, SQLite, files",
     "e2e: the flow-factory CLI as a subprocess",
+    "slow: Haiku e2e tests that take about a minute each (`just e2e-tests`)",
     "demo: implement-review on a copy of the demo project (slow, costs money)",
 ]
 filterwarnings = ["error"]

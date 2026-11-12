@@ -587,9 +587,12 @@ Your global rules apply: TDD, unit + integration + e2e, **no mocks or test doubl
   kill-and-resume, session resume. Keep them as cheap as possible.
 - **E2E (`-m e2e`)**: `flow-factory run implement-review` against a tiny scratch repo on Haiku
   (sbx from milestone 5), to the gate, then `respond`.
+- **Slow (`-m slow`, `just e2e-tests`)**: the Haiku durability e2e tests (kill -9 / Ctrl-C during
+  a call, then `resume`), about a minute each.
 - **Demo (`-m demo`, `just e2e-demo`)**: implement-review on a fresh copy of `demo/` on Haiku: to
-  the gate, reject with a note, approve. Slow and costs money, so it is excluded from the default
-  run (`addopts` has `-m "not demo"`).
+  the gate, reject with a note, approve.
+- Slow and demo tests are excluded from the default run (`addopts` has
+  `-m "not demo and not slow"`).
 - Scenarios like "revise twice, then approve" are covered by unit tests on the route functions and
   the ledger, not by a scripted fake agent.
 
