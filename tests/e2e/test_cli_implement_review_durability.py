@@ -12,7 +12,7 @@ from flow_factory import db
 
 from ..conftest import REPO
 
-pytestmark = pytest.mark.e2e
+pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
 PLAN = "# Plan\n\nCreate a file `hello.txt` in the repository root containing exactly: hello\n"
 NOTE = (

@@ -30,6 +30,7 @@ start a milestone before the previous one's "done when" checks pass.
 
 - `uv sync`: install (Python 3.12, pinned deps from `uv.lock`)
 - `just test-unit`, `just test-integration`, `just e2e`, `just test` (all)
+- `just e2e-tests`: the slow Haiku e2e tests (durability, ~2 min; not part of `just test`)
 - `just e2e-demo`: implement-review on a copy of the demo project (Haiku, ~1.5 min, costs money;
   not part of `just test`)
 - `just lint`: `ruff check` + `ruff format --check`

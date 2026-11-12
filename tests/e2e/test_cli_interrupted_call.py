@@ -13,7 +13,7 @@ from flow_factory import db
 
 from ..conftest import REPO
 
-pytestmark = pytest.mark.e2e
+pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
 PROMPT = (
     "Run the shell command `sleep 15` with the Bash tool and wait for it. "
