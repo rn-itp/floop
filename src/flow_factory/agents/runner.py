@@ -11,7 +11,13 @@ from pydantic import BaseModel, ValidationError
 
 from flow_factory import db
 from flow_factory.agents.claude import check_profile, claude_argv, write_call_config
-from flow_factory.agents.profile import Profile, ProfileError, load_profile, render_prompt
+from flow_factory.agents.profile import (
+    Profile,
+    ProfileError,
+    load_profile,
+    profile_path,
+    render_prompt,
+)
 from flow_factory.agents.stream import AgentError, check_result, parse, summarize
 from flow_factory.config import Config
 from flow_factory.executor import Executor, ExecutorError, executor_for
@@ -81,11 +87,12 @@ class AgentRunner:
     ) -> AgentResult:
         node = _current_node()
         profile = load_profile(self.flow_dir, role)
-        check_profile(profile, self.flow_dir)
+        where = profile_path(self.flow_dir, role)
         try:
+            check_profile(profile, self.flow_dir)
             executor = executor_for(self.config, profile.isolation)
-        except ExecutorError as exc:
-            raise ProfileError(f"role {role!r}: {exc}") from exc
+        except (ProfileError, ExecutorError) as exc:
+            raise ProfileError(f"{where}: {exc}") from exc
         prompt = render_prompt((self.flow_dir / profile.prompt).read_text(), inputs)
         schema = None if output_schema is None else output_schema.model_json_schema()
         executor.ensure_ready()

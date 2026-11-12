@@ -1,0 +1,3 @@
+prompt    = "prompts/echo.md"
+model     = "haiku"
+isolation = "local"
