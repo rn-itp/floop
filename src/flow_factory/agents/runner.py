@@ -27,6 +27,7 @@ from flow_factory.agents.stream import (
     AgentError,
     activity_label,
     check_result,
+    context_tokens,
     parse,
     summarize,
 )
@@ -37,6 +38,10 @@ __all__ = ["AgentError", "AgentResult", "AgentRunner", "Session", "call_stem", "
 
 CALLS_DIR = "calls"
 STDERR_TAIL = 2000
+INTERRUPTED_PROMPT = (
+    "You were interrupted before you finished. Check the current state of your work (for "
+    "example `git status`), then finish the task from your earlier instructions."
+)
 RETRY_PROMPT = (
     "Your output did not match the schema: {error}\nReply again with output that matches it."
 )
@@ -125,6 +130,11 @@ class AgentRunner:
             raise ProfileError(f"{self.flow_dir / profile.prompt}: {exc}") from exc
         schema = None if output_schema is None else output_schema.model_json_schema()
         executor.ensure_ready()
+        # This node's previous attempt was cut off mid-call (kill -9, Ctrl-C): continue that
+        # session instead of starting the task over. A call that never got going starts over.
+        prior = db.latest_call(self._db(), self.run_id, node, round, role, "call")
+        if prior is not None and prior.status == "interrupted" and prior.last_event_at is not None:
+            session, prompt = Session.resume(prior.session_id), INTERRUPTED_PROMPT
 
         started = time.monotonic()
         cost = 0.0
@@ -202,15 +212,25 @@ class AgentRunner:
                                 label = activity_label(event)
                                 if label is not None:
                                     _record_activity(conn, self.run_id, seq, label)
-                except Exception:
-                    # Don't leave the agent running (Popen's exit would wait for it).
-                    os.killpg(proc.pid, signal.SIGTERM)
+                except BaseException:
+                    # Don't leave the agent running (Popen's exit would wait for it), also on
+                    # Ctrl-C: the agent's own process group never sees the terminal's SIGINT.
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
                     raise
             exit_code = proc.returncode
             summary = summarize(parse(lines))
             if exit_code != 0:
                 raise AgentError(f"claude exited {exit_code}: {_tail(stderr_path)}")
             final_session = check_result(summary, session_id, new=not resumed)
+        except KeyboardInterrupt:
+            # Resumable: the next attempt of this node continues the session.
+            db.call_ended(
+                conn, self.run_id, seq, "interrupted", exit_code, None, None, None, None, None
+            )
+            raise
         except Exception as exc:
             db.call_ended(
                 conn, self.run_id, seq, "failed", exit_code, None, None, None, None, str(exc)
@@ -230,6 +250,7 @@ class AgentRunner:
             result.get("num_turns"),
             result.get("permission_denials") or [],
             None,
+            context_tokens=context_tokens(summary),
         )
         return _CallOutcome(
             result=result,

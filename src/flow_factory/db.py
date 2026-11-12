@@ -338,6 +338,17 @@ def close_open_calls(conn: sqlite3.Connection, run_id: str) -> list[CallRow]:
     return open_calls
 
 
+def latest_call(
+    conn: sqlite3.Connection, run_id: str, node: str, round: int | None, role: str, kind: str
+) -> CallRow | None:
+    row = conn.execute(
+        f"SELECT {_CALL_COLUMNS} FROM calls WHERE run_id = ? AND node = ? AND round IS ? AND "
+        "role = ? AND kind = ? ORDER BY seq DESC LIMIT 1",
+        (run_id, node, round, role, kind),
+    ).fetchone()
+    return _call_from_row(row) if row else None
+
+
 def get_call(conn: sqlite3.Connection, run_id: str, seq: int) -> CallRow | None:
     row = conn.execute(
         f"SELECT {_CALL_COLUMNS} FROM calls WHERE run_id = ? AND seq = ?", (run_id, seq)

@@ -48,6 +48,19 @@ def summarize(events: list[dict[str, Any]]) -> CallSummary:
     return CallSummary(first_session_id=first, result=result, last_assistant_usage=usage)
 
 
+def context_tokens(summary: CallSummary) -> int | None:
+    """The session's context size after the call: the last assistant event's input tokens
+    (result.usage adds up all turns and only fits cost, spike 5)."""
+    usage = summary.last_assistant_usage
+    if not usage:
+        return None
+    return (
+        usage.get("input_tokens", 0)
+        + usage.get("cache_read_input_tokens", 0)
+        + usage.get("cache_creation_input_tokens", 0)
+    )
+
+
 def check_result(summary: CallSummary, expected_session_id: str, new: bool) -> str:
     """Raise AgentError if the call failed; return the session id the result reports."""
     result = summary.result
