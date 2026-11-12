@@ -89,9 +89,13 @@ class LocalExecutor:
             try:
                 stdout, stderr = proc.communicate(stdin, timeout=limit)
             except subprocess.TimeoutExpired as exc:
-                os.killpg(proc.pid, signal.SIGKILL)
-                proc.communicate()
+                _kill_group(proc)
                 raise ExecutorTimeout(f"{argv[0]} timed out after {limit / 60:g} min") from exc
+            except BaseException:
+                # Ctrl-C: the group is not in the terminal's foreground group, so it never got
+                # the SIGINT itself.
+                _kill_group(proc)
+                raise
         return Completed(proc.returncode, stdout, stderr)
 
     def spawn(
@@ -116,6 +120,26 @@ class LocalExecutor:
     @staticmethod
     def _env(extra: Mapping[str, str] | None) -> dict[str, str]:
         return {**os.environ, **(extra or {})}
+
+
+KILL_DRAIN_S = 5.0
+
+
+def _kill_group(proc: subprocess.Popen[str]) -> None:
+    """Kill the command's process group and reap the leader. A process that left the group
+    (setsid) may still hold the output pipes; those are closed instead of waited on."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        # Gone already, or only the zombie leader is left (macOS refuses killpg then).
+        pass
+    try:
+        proc.communicate(timeout=KILL_DRAIN_S)
+    except subprocess.TimeoutExpired:
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                pipe.close()
+        proc.wait()
 
 
 def executor_for(config: Config, isolation: str) -> Executor:

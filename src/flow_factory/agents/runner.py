@@ -2,6 +2,7 @@
 # ABOUTME: the process starts, the raw .jsonl transcript, schema validation with one retry.
 import os
 import signal
+import sqlite3
 import threading
 import time
 import uuid
@@ -199,7 +200,7 @@ class AgentRunner:
                             for event in parse([line]):
                                 label = activity_label(event)
                                 if label is not None:
-                                    db.call_activity(conn, self.run_id, seq, time.time(), label)
+                                    _record_activity(conn, self.run_id, seq, label)
                 except Exception:
                     # Don't leave the agent running (Popen's exit would wait for it).
                     os.killpg(proc.pid, signal.SIGTERM)
@@ -239,6 +240,14 @@ class AgentRunner:
         if not hasattr(self._local, "conn"):
             self._local.conn = db.open_db(self.config.home / "factory.db")
         return self._local.conn
+
+
+def _record_activity(conn, run_id: str, seq: int, label: str) -> None:
+    """Activity is only for display: a failed write must never fail the agent call."""
+    try:
+        db.call_activity(conn, run_id, seq, time.time(), label)
+    except sqlite3.Error:
+        pass
 
 
 def _current_node() -> str:

@@ -111,7 +111,12 @@ def open_db(path: Path) -> sqlite3.Connection:
     for table, column, kind in ADDED_COLUMNS:
         existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
         if column not in existing:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            except sqlite3.OperationalError as exc:
+                # Another process added it between our check and the ALTER.
+                if "duplicate column" not in str(exc):
+                    raise
     return conn
 
 

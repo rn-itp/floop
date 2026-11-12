@@ -63,12 +63,15 @@ def _status(run: db.RunRow) -> str:
     return display_status(run.status, alive, age)
 
 
-def _activity(conn, run_id: str) -> str:
-    """The last activity of the run's agent call if that call never finished, else ""."""
-    calls = db.list_calls(conn, run_id)
-    if not calls or calls[-1].status != "running":
+def _activity(conn, run_id: str, status: str) -> str:
+    """The last activity of the run's newest unfinished agent call, for a running or dead run.
+    A waiting, done or failed run shows none, even if a call row was left open by a crash."""
+    if status not in ("running", "dead"):
         return ""
-    c = calls[-1]
+    open_calls = [c for c in db.list_calls(conn, run_id) if c.status == "running"]
+    if not open_calls:
+        return ""
+    c = open_calls[-1]
     return activity_text(c.node, c.round, c.last_event_at, c.last_event, time.time())
 
 
@@ -159,8 +162,9 @@ def status() -> None:
     runs = db.list_runs(conn)
     typer.echo(f"{'RUN':<44} {'FLOW':<18} {'STATUS':<8} {'UPDATED':<19}  ACTIVITY")
     for r in runs:
-        line = f"{r.id:<44} {r.flow:<18} {_status(r):<8} {_when(r.updated_at):<19}"
-        activity = _activity(conn, r.id)
+        current = _status(r)
+        line = f"{r.id:<44} {r.flow:<18} {current:<8} {_when(r.updated_at):<19}"
+        activity = _activity(conn, r.id, current)
         typer.echo(f"{line}  {activity}" if activity else line)
 
 
@@ -181,7 +185,7 @@ def show(
     typer.echo(f"run      {run.id}")
     typer.echo(f"flow     {run.flow} ({run.flow_dir})")
     typer.echo(f"status   {current}")
-    activity = _activity(db.open_db(engine.db_path(config)), run.id)
+    activity = _activity(db.open_db(engine.db_path(config)), run.id, current)
     if activity:
         typer.echo(f"activity {activity}")
     typer.echo(f"created  {_when(run.created_at)}")

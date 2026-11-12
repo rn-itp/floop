@@ -26,9 +26,9 @@ class Config:
     opener: str | None
     isolation: dict[str, IsolationProfile] = field(default_factory=dict)
     model_override: str | None = None
+    """When set, every agent call uses this model instead of its profile's (tests use Haiku)."""
     command_timeout_min: float = DEFAULT_COMMAND_TIMEOUT_MIN
     """Default timeout for commands run through an executor (not for agent calls)."""
-    """When set, every agent call uses this model instead of its profile's (tests use Haiku)."""
 
 
 def factory_home() -> Path:
