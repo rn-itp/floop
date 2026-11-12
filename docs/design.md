@@ -138,7 +138,7 @@ No background service in v1. Each command runs in the foreground and exits.
 | Command | What |
 |---|---|
 | `flow-factory run <flow> [flow args…]` | starts a run, streams one log line per step, exits at a gate or the end |
-| `flow-factory status` | all runs: running / waiting / done / failed / dead |
+| `flow-factory status` | all runs: running / waiting / done / failed / dead, plus the last activity of an agent call that has not finished |
 | `flow-factory show <run>` | the steps the run went through (node, times, status), the agent calls (node, role, status, round, duration, cost, session id), current gate message, registered artifact paths. Opens nothing |
 | `flow-factory show <run> --call N` | the trace of one agent call (from its stream-json file) |
 | `flow-factory respond <run> [--set k=v…]` | answers the waiting gate, then continues the run in this terminal |
@@ -158,6 +158,13 @@ No background service in v1. Each command runs in the foreground and exits.
   `stream_mode="tasks"` events. It feeds the per-step log line and `show`.
 - LangGraph's recursion limit is set to 10 000 supersteps: flows bound their own loops, and the
   default of 25 is too low for a review loop.
+- Agent activity: the runner writes each stream event that has a label (`started`, `thinking`,
+  `writing`, `Bash: mvn -B -q test`, `Edit: LibraryCli.java`, `finished`) with its time onto the
+  call's row. `status` and `show` print `implement r2, 12s ago: Bash: mvn test` while the run's
+  last call has not finished, including for a dead run. This answers "is it stuck or working?"
+  without a timeout: **agent calls have no wall-clock timeout** (they are bound later by budget
+  and turns, see `improvements.md`).
+- `run` flushes every log line, so piped output (`| tee`) shows progress as it happens.
 - Crash detection: a running process writes its pid and a heartbeat to SQLite (every 5 s).
   `status` marks a run **dead** if the pid is gone or the heartbeat is older than 30 s. Nothing is
   deleted automatically.
@@ -371,6 +378,12 @@ class Executor(Protocol):
 
 - `run` captures output (tests, git). `spawn` is the streaming form for agent calls: stdin
   empty, stdout a text pipe read line by line, stderr to a file, own process group.
+- `run` always has a timeout (seconds; `None` means the executor's default from
+  `command_timeout_min` in `config.toml`, 10 min when unset). A flow can pass its own per command
+  but cannot switch it off. The command runs in its own process group, and on timeout the whole
+  group is killed (Maven forks a JVM that would otherwise keep running and holding the output
+  pipe); the step fails with `<cmd> timed out after N min` and the run can be resumed. `spawn`
+  (agent calls) has no timeout.
 - `local`: plain subprocess with the host env. No isolation. For debugging the factory.
 - `sbx`: `sbx exec -i -w <cwd> -e K=V <name> argv…`. Docker Sandboxes microVM; mounts the
   project; network policy. Exit codes pass through; sbx's own failures are 125 (no such sandbox,
@@ -429,6 +442,7 @@ class Executor(Protocol):
 
 - The factory home is `~/.flow-factory/`, or `$FLOW_FACTORY_HOME` when set (tests use this to get a
   throwaway home). `flow_paths` entries may use `~` or be relative to the home.
+- `command_timeout_min = <minutes>` (optional, default 10): see §8.
 - `model_override = "<model>"` (optional) makes every agent call use that model instead of its
   profile's. Tests set it to `haiku`; real runs leave it out.
 - Everything in the factory home (`config.toml`, `factory.db`, `runs/`). Nothing security-related
@@ -470,7 +484,8 @@ setup (deterministic): branch + worktree, copy plan into run dir, empty findings
 human check: approve → done | reject + note → implement | abort → stop
 ```
 
-- Args: `--project`, `--plan`, `--key`, `--test-cmd` (default `mvn -B -q test`), `--base`
+- Args: `--project`, `--plan`, `--key`, `--test-cmd` (default `mvn -B -q test`),
+  `--test-timeout-min` (default 15), `--base`
   (default `main`), `--max-rounds` (default 3).
 - Max 3 rounds. After a human reject the round counter continues but the limit resets (3 more
   rounds).
@@ -483,7 +498,8 @@ human check: approve → done | reject + note → implement | abort → stop
   checkout).
 - Diffs use `--no-ext-diff --no-textconv`, so repo config cannot run code through diff drivers.
 - verify runs `sh -c <test-cmd>` through the executor and writes `test-rN.txt` (output and exit
-  code); a failing test run still goes to review. commit stages everything (`git add -A`, so
+  code); a failing test run still goes to review. `--test-timeout-min` (default 15) bounds it; a
+  timeout fails the step. commit stages everything (`git add -A`, so
   build output that is not gitignored gets committed too) and commits `<KEY>: round N`; no
   changes → no commit; a rerun finds an existing commit with that message.
 - The implementer gets the plan only in its first (new) session. The reviewer gets the plan, the
