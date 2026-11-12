@@ -74,7 +74,7 @@ def test_profile_at_min_executor_allowed():
     assert resolve_isolation(config, "ro").executor == "sbx"
 
 
-@pytest.mark.parametrize("workspace", ["/", str(Path.home()), "/ff/.."])
+@pytest.mark.parametrize("workspace", ["/", str(Path.home()), "/ff/..", str(Path.home().parent)])
 def test_workspace_that_exposes_too_much_refused(workspace):
     with pytest.raises(ExecutorError, match="workspace"):
         check_workspace(config_with(), Path(workspace))

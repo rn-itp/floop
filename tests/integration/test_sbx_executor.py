@@ -134,7 +134,10 @@ def test_stage_copies_a_folder_outside_the_workspace(rw, project, root):
     (folder / "settings.json").write_text("{}")
     (folder / "plugin" / "SKILL.md").write_text("skill")
     staged = rw.stage(folder, "run-001-call")
-    assert staged == Path("/home/agent/ff-call/run-001-call")
+    assert staged.parent == Path("/home/agent/ff-call")
+    assert staged.name.startswith("run-001-call-")
+    # Never a folder an agent could have created ahead of time.
+    assert rw.stage(folder, "run-001-call") != staged
     done = rw.run(
         ["cat", str(staged / "settings.json"), str(staged / "plugin" / "SKILL.md")], project
     )
@@ -160,18 +163,24 @@ def test_readonly_profile_can_read_but_not_write(config, project):
 
 def test_existing_sandbox_with_other_mounts_refused(config, project, rw):
     sbx._READY.clear()
-    # Same name as the readwrite sandbox, but this profile would mount the project read-only.
+    # A sandbox of this name exists, but this profile would mount the project read-only.
     wrong = sbx.SbxExecutor(
         config, "rw", IsolationProfile(executor="sbx", mount="readonly"), project
     )
+    wrong.name = rw.name
     with pytest.raises(ExecutorError, match=f"exists with other mounts.*sbx rm {rw.name}"):
         wrong.ensure_ready()
 
 
 def test_sbx_failure_is_an_executor_error(rw, project):
-    rw.name = "ff-no-such-sandbox-x"
+    name, rw.name = rw.name, "ff-no-such-sandbox-x"
     try:
         with pytest.raises(ExecutorError, match="could not run true in ff-no-such-sandbox-x"):
             rw.run(["true"], cwd=project)
     finally:
-        rw.name = sbx.sandbox_name(project, "rw")
+        rw.name = name
+
+
+def test_a_failing_kill_reports_false_instead_of_raising():
+    # It runs while another error or Ctrl-C is on its way up; it must not replace it.
+    assert sbx.kill_tagged("ff-no-such-sandbox-x", "t") is False

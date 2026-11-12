@@ -325,6 +325,9 @@ class AgentRunner:
                     # Ctrl-C: the agent's own process group never sees the terminal's SIGINT.
                     executor.kill(proc)
                     raise
+            # What the agent left running in the background (a server, a watcher) must not
+            # outlive its call: in a reused sandbox it would reach into the next calls.
+            executor.kill(proc)
             exit_code = proc.returncode
             summary = summarize(parse(lines))
             if exit_code != 0:

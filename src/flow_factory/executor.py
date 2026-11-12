@@ -236,7 +236,8 @@ def check_workspace(config: Config, workspace: Path) -> None:
     if not workspace.is_absolute():
         raise ExecutorError(f"workspace {workspace} must be an absolute path")
     resolved = workspace.resolve()
-    if resolved == Path("/").resolve() or resolved == Path.home().resolve():
+    # The home folder or anything above it (/, /Users) would expose every file of the user.
+    if Path.home().resolve().is_relative_to(resolved):
         raise ExecutorError(f"workspace {workspace} exposes too much; use a project folder")
     if config.home.resolve().is_relative_to(resolved):
         raise ExecutorError(f"workspace {workspace} contains the factory home {config.home}")

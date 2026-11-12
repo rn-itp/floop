@@ -326,7 +326,7 @@ extra_args = []
   `compact_above_tokens` (config, default 150 000). Absolute tokens, not a share of the window:
   models report 1M-token windows, so a percentage would trigger far too late.
 - Before a human gate (answered maybe hours later, cache cold) a flow calls
-  `ctx.agent.compact_before_gate(role, session_id, cwd, round)`: it compacts when the session's
+  `ctx.agent.compact_before_gate(role, session_id, cwd, round, workspace=)`: it compacts when the session's
   last known context is at least `compact_before_gate_above_tokens` (config, default 50 000) and
   returns the session id to resume next. Small sessions are cheap to resume cold and lose nothing
   to a summary. The runner cannot see what node comes next, so the flow places this call (in
@@ -364,7 +364,12 @@ extra_args = []
   sandbox. So the executor tags every `sbx exec` (`-e FF_TAG=<uuid>`) and kills, inside the
   sandbox and as root, every process whose environment carries the tag (children inherit it).
   The tag goes on the `calls` row (`kill_ref`), so the engine's claim kills a leftover agent
-  inside the sandbox too.
+  inside the sandbox too. After every agent call (also a normal end) the call's tagged processes
+  are killed, so nothing the agent started in the background lives on in the reused sandbox.
+  Limits: a process started with a reset environment (`sudo`, `env -i`, a container) loses the
+  tag and escapes the kill; and the kill helper (30 s timeout, never raises) can fail, which
+  leaves the agent running until the sandbox stops. The agent is root in its sandbox, so the
+  sandbox boundary, not the kill, is what contains it.
 - Ctrl-C during a call kills the agent's process group (it is not in the terminal's foreground
   group, so it never sees the SIGINT itself) and marks the call `interrupted`.
 - When a node reruns, the agent helper looks at the role's calls in that node and round, newest
@@ -415,8 +420,8 @@ class Executor(Protocol):
 - An executor is bound to a **workspace**: the host folder it mounts. Commands run in it or
   below (`cwd` outside it is an error). Flows pass it: `ctx.executor(isolation, workspace)`,
   `ctx.agent.run(..., workspace=)` (default: `cwd`). implement-review uses the project, because
-  a worktree needs the project's `.git`. A workspace that is `/`, `$HOME`, or contains the factory
-  home is refused.
+  a worktree needs the project's `.git`. A workspace that is `$HOME` or above it (`/`,
+  `/Users`), or that contains the factory home, is refused.
 - `run` captures output (tests, git). `spawn` is the streaming form for agent calls: stdin from
   a file (or empty), stdout a text pipe read line by line, stderr to a file, own process group.
 - `ctx.executor()` calls `ensure_ready()`, like the agent runner does before each call.
@@ -433,7 +438,9 @@ class Executor(Protocol):
   are 125 (no such sandbox, could not run) and 127 (command not found), and 125 is reported as an
   executor error. `sbx exec` starts a stopped sandbox by itself (about 1.4 s; 0.1 s when
   running), so `ensure_ready` only creates a missing sandbox (spike 12).
-- Sandbox name: `ff-<workspace folder name>-<sha256(path)[:8]>-<isolation name>`. `ensure_ready`
+- Sandbox name: `ff-<workspace folder name>-<hash>-<isolation name>`, the hash over workspace
+  path, isolation name, mount and template: profiles whose readable names collide never share a
+  sandbox, and a changed template gets a fresh one (the old one stays; `sbx rm` it). `ensure_ready`
   checks the global `anthropic` secret, then runs `sbx create --skills off [-t <template>]
   claude <workspace>` if the sandbox is missing (`--skills off`: otherwise sbx mounts its shared
   skills store into the agent's `~/.claude/skills`). An existing sandbox must have exactly the
@@ -446,7 +453,9 @@ class Executor(Protocol):
   in about 10 s (the bare kit: minutes, it is pulled first); installing JDK + Maven per sandbox
   took 3:45. Rebuild the template to update them.
 - `stage` for sbx: `sbx cp` the call's generated config folder to
-  `/home/agent/ff-call/<run>-<call>/`, a fresh folder per call.
+  `/home/agent/ff-call/<run>-<call>-<random>/`, a fresh folder per call. The random part matters:
+  the agent is root in its sandbox and could otherwise create the folder ahead of time, and
+  `sbx cp` would copy into it, next to a planted `settings.json`.
 - sbx login: one global `anthropic` service secret (`sbx secret`) serves all sandboxes. Inside, the
   token is a placeholder that the sbx proxy swaps for the real one, so agents cannot read it. No
   `/login` per sandbox; `ensure_ready` checks that the secret exists (spike 10).
@@ -459,7 +468,7 @@ class Executor(Protocol):
   commands (an agent can write `.git/hooks/*` or `core.fsmonitor`; host git would run them). When
   the host must run git itself, it uses `git -c core.hooksPath=/dev/null -c core.fsmonitor=false`.
   `flow_factory.git.run_git(executor, cwd, *args)` always adds both, also inside an executor.
-- Deterministic steps get their executor with `ctx.executor("<isolation name>")`, mapped by
+- Deterministic steps get their executor with `ctx.executor("<isolation name>", workspace)`, mapped by
   `config.toml` exactly like agent profiles; a flow never picks an executor itself.
 - Claude Code's own sandbox (Seatbelt on macOS, bubblewrap on Linux) is an **adapter option**, not
   an executor; it can combine with any executor.
@@ -523,6 +532,8 @@ class Executor(Protocol):
   config.toml
   factory.db                     # runs, steps, calls (1 row per agent call), LangGraph checkpoints
   graphs/<flow>.html             # written by `graph --open`
+  sandboxes/<sandbox>/           # empty primary workspace of a readonly sbx sandbox (the project
+                                 # is mounted read-only next to it); the only home folder mounted
   runs/<run-id>/
     calls/003-implement-r2.jsonl # raw stream-json of one agent call
     calls/003-implement-r2.stderr

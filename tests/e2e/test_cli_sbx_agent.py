@@ -21,8 +21,11 @@ READ_PROMPT = (
     "notes.txt, then `|`, then the content of the second file, or NOT-FOUND if you could not "
     "read it.\n"
 )
+# Long enough that the agent left by the killed run is certainly still sleeping when `resume`
+# claims the run (it would otherwise end by itself and the test would prove nothing).
+SLEEP_S = 90
 SLEEP_PROMPT = (
-    "Run the shell command `sleep 15` with the Bash tool and wait for it. "
+    f"Run the shell command `sleep {SLEEP_S}` with the Bash tool and wait for it. "
     "Then put the word $word in the word field.\n"
 )
 
@@ -100,9 +103,25 @@ def test_resume_after_kill_9_kills_the_agent_left_in_the_sandbox(
 
     proc.kill()
     proc.communicate()
+    killed_at = time.monotonic()
     assert tagged_pids(ref["sandbox"], ref["tag"]), "the agent outlives its killed run"
-    ff("resume", run_id, timeout=300)
+
+    resume = subprocess.Popen(
+        [sys.executable, "-m", "flow_factory.cli", "resume", run_id],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    # The claim kills leftovers before the node reruns, so once a second call exists the old
+    # agent must be gone, while its own sleep would still have a minute to go.
+    while len(db.list_calls(conn, run_id)) < 2:
+        assert resume.poll() is None, resume.communicate()
+        time.sleep(0.3)
     assert tagged_pids(ref["sandbox"], ref["tag"]) == []
+    assert time.monotonic() - killed_at < SLEEP_S - 20
+    out, err = resume.communicate(timeout=300)
+    assert resume.returncode == 0, err
 
     first, second = db.list_calls(conn, run_id)
     assert first.status == "interrupted"

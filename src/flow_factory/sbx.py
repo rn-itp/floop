@@ -25,8 +25,10 @@ TAG_VAR = "FF_TAG"
 # `sbx exec` exits 125 when it could not run the command (no such sandbox, sbx failure).
 SBX_FAILED = 125
 SBX_TIMEOUT_S = 300
-# Sandboxes known to be ready in this process; checking costs an `sbx ls` per call otherwise.
-_READY: set[str] = set()
+# A kill must never hang a Ctrl-C or a claim for long.
+KILL_TIMEOUT_S = 30
+# Sandboxes (name, mounts) known to be ready in this process; otherwise an `sbx ls` per call.
+_READY: set[tuple[str, tuple[str, ...]]] = set()
 
 # Kills every process whose environment carries the tag (children inherit it). Killing the host
 # `sbx exec` does not stop the command inside the sandbox. Two passes catch a fork mid-loop.
@@ -40,9 +42,12 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:24].strip("-")
 
 
-def sandbox_name(workspace: Path, isolation: str) -> str:
-    """One sandbox per (workspace, isolation profile): readable, and stable for a path."""
-    digest = hashlib.sha256(str(workspace).encode()).hexdigest()[:8]
+def sandbox_name(workspace: Path, isolation: str, profile: IsolationProfile) -> str:
+    """One sandbox per (workspace, isolation profile): readable, and stable for a path. The
+    hash covers everything the sandbox is made from, so two profiles whose readable parts
+    collide never share one, and a changed template or mount gets a fresh sandbox."""
+    made_from = "\0".join([str(workspace), isolation, profile.mount, profile.template or ""])
+    digest = hashlib.sha256(made_from.encode()).hexdigest()[:8]
     return f"ff-{_slug(workspace.name) or 'ws'}-{digest}-{_slug(isolation) or 'profile'}"
 
 
@@ -81,14 +86,32 @@ def exec_argv(
     return [*out, name, *argv]
 
 
-def kill_tagged(sandbox: str, tag: str) -> None:
-    """Kill, inside the sandbox, every process started by the `sbx exec` with this tag."""
-    subprocess.run(
-        ["sbx", "exec", "-u", "root", sandbox, "sh", "-c", _KILL_TAGGED, "sh", f"{TAG_VAR}={tag}"],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=SBX_TIMEOUT_S,
-    )
+def kill_tagged(sandbox: str, tag: str) -> bool:
+    """Kill, inside the sandbox, every process started by the `sbx exec` with this tag. Never
+    raises: it runs while another error (or Ctrl-C) is on its way up. False if it failed."""
+    try:
+        done = subprocess.run(
+            [
+                "sbx",
+                "exec",
+                "-u",
+                "root",
+                sandbox,
+                "sh",
+                "-c",
+                _KILL_TAGGED,
+                "sh",
+                f"{TAG_VAR}={tag}",
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=KILL_TIMEOUT_S,
+            # Not in the terminal's foreground group: a second Ctrl-C must not stop the kill.
+            start_new_session=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
 
 
 def _sbx(*args: str) -> subprocess.CompletedProcess[str]:
@@ -112,13 +135,14 @@ class SbxExecutor:
         # sbx mounts real paths: /var/folders/… on macOS is really /private/var/folders/….
         self.workspace = workspace.resolve()
         self.profile = profile
-        self.name = sandbox_name(workspace, isolation)
+        self.name = sandbox_name(self.workspace, isolation, profile)
         self.scratch = config.home.resolve() / "sandboxes" / self.name
         self.default_timeout_s = config.command_timeout_min * 60
         self._tags: dict[int, str] = {}
 
     def ensure_ready(self) -> None:
-        if self.name in _READY:
+        expected = expected_mounts(self.workspace, self.profile, self.scratch)
+        if (self.name, tuple(expected)) in _READY:
             return
         _check_login()
         found = _find(self.name)
@@ -137,13 +161,12 @@ class SbxExecutor:
                 raise ExecutorError(
                     f"sbx create {self.name} failed ({done.returncode}): {done.stderr.strip()}"
                 )
-        expected = expected_mounts(self.workspace, self.profile, self.scratch)
         if found.get("mounts") != expected:
             raise ExecutorError(
                 f"sandbox {self.name} exists with other mounts ({found.get('mounts')}, expected "
                 f"{expected}); remove it with: sbx rm {self.name}"
             )
-        _READY.add(self.name)
+        _READY.add((self.name, tuple(expected)))
 
     def run(
         self,
@@ -205,7 +228,9 @@ class SbxExecutor:
         return {"executor": "sbx", "sandbox": self.name, "tag": self._tags[proc.pid]}
 
     def stage(self, folder: Path, name: str) -> Path:
-        dest = STAGE_ROOT / name
+        # Unguessable: an agent (root in its sandbox) could otherwise create the folder ahead of
+        # time, and `sbx cp` would then copy into it, next to a planted settings.json.
+        dest = STAGE_ROOT / f"{name}-{uuid.uuid4().hex[:12]}"
         made = _sbx("exec", self.name, "mkdir", "-p", str(STAGE_ROOT))
         if made.returncode != 0:
             raise ExecutorError(f"cannot prepare {STAGE_ROOT} in {self.name}: {made.stderr}")
