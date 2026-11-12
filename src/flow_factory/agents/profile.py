@@ -1,0 +1,81 @@
+# ABOUTME: Agent role profiles (agents/<role>.toml in a flow folder) as a strict pydantic model,
+# ABOUTME: plus rendering a role's prompt template with the call's inputs.
+import string
+import tomllib
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+
+class ProfileError(Exception):
+    """A role profile is invalid, or the adapter cannot honour one of its settings."""
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Tools(_Strict):
+    allow: list[str] = Field(default_factory=list)
+    deny: list[str] = Field(default_factory=list)
+
+
+class Mcp(_Strict):
+    servers: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+
+class Skills(_Strict):
+    dirs: list[str] = Field(default_factory=list)
+
+
+class ClaudeOptions(_Strict):
+    permission_mode: str = "dontAsk"
+    settings: str = ""
+    extra_args: list[str] = Field(default_factory=list)
+
+
+class Profile(_Strict):
+    adapter: str = "claude"
+    prompt: str
+    model: str
+    isolation: str
+    tools: Tools = Field(default_factory=Tools)
+    mcp: Mcp = Field(default_factory=Mcp)
+    skills: Skills = Field(default_factory=Skills)
+    claude: ClaudeOptions = Field(default_factory=ClaudeOptions)
+
+
+def profile_path(flow_dir: Path, role: str) -> Path:
+    return flow_dir / "agents" / f"{role}.toml"
+
+
+def load_profile(flow_dir: Path, role: str) -> Profile:
+    path = profile_path(flow_dir, role)
+    if not path.is_file():
+        raise ProfileError(f"no profile for role {role!r} at {path}")
+    try:
+        profile = Profile.model_validate(tomllib.loads(path.read_text()))
+    except tomllib.TOMLDecodeError as exc:
+        raise ProfileError(f"{path} is not valid TOML: {exc}") from exc
+    except ValidationError as exc:
+        raise ProfileError(f"{path} is invalid:\n{exc}") from exc
+    if not (flow_dir / profile.prompt).is_file():
+        raise ProfileError(f"{path}: prompt file {profile.prompt} does not exist")
+    for skill in profile.skills.dirs:
+        if not (flow_dir / skill / "SKILL.md").is_file():
+            raise ProfileError(f"{path}: skill folder {skill} has no SKILL.md")
+    return profile
+
+
+def render_prompt(template: str, inputs: dict[str, str]) -> str:
+    """Fill `$name` / `${name}` placeholders. Missing and unused inputs are both errors."""
+    tmpl = string.Template(template)
+    names = set(tmpl.get_identifiers())
+    missing = sorted(names - set(inputs))
+    if missing:
+        raise ProfileError(f"prompt needs inputs that were not given: {', '.join(missing)}")
+    unused = sorted(set(inputs) - names)
+    if unused:
+        raise ProfileError(f"inputs not used by the prompt: {', '.join(unused)}")
+    return tmpl.substitute(inputs)

@@ -1,0 +1,103 @@
+# ABOUTME: Unit tests for agent profiles (agents/<role>.toml in a flow folder) and prompt
+# ABOUTME: rendering: required keys, defaults, unknown keys refused, missing files, inputs.
+from pathlib import Path
+
+import pytest
+
+from flow_factory.agents.profile import ProfileError, load_profile, render_prompt
+
+pytestmark = pytest.mark.unit
+
+MINIMAL = 'prompt = "prompts/echo.md"\nmodel = "haiku"\nisolation = "rw"\n'
+
+
+def flow_dir(tmp_path: Path, profile: str, role: str = "echo") -> Path:
+    (tmp_path / "agents").mkdir(exist_ok=True)
+    (tmp_path / "prompts").mkdir(exist_ok=True)
+    (tmp_path / "prompts" / "echo.md").write_text("Say $word.")
+    (tmp_path / "agents" / f"{role}.toml").write_text(profile)
+    return tmp_path
+
+
+def test_minimal_profile_has_defaults(tmp_path):
+    profile = load_profile(flow_dir(tmp_path, MINIMAL), "echo")
+    assert profile.adapter == "claude"
+    assert profile.model == "haiku"
+    assert profile.isolation == "rw"
+    assert profile.tools.allow == [] and profile.tools.deny == []
+    assert profile.mcp.servers == {}
+    assert profile.skills.dirs == []
+    assert profile.claude.permission_mode == "dontAsk"
+    assert profile.claude.settings == ""
+    assert profile.claude.extra_args == []
+
+
+def test_full_profile(tmp_path):
+    text = MINIMAL + (
+        '[tools]\nallow = ["Read", "Bash(git diff:*)"]\ndeny = ["Write"]\n'
+        '[mcp]\nservers = { echo = { command = "python3", args = ["s.py"] } }\n'
+        '[skills]\ndirs = ["skills/one"]\n'
+        '[claude]\npermission_mode = "plan"\nextra_args = ["--effort", "low"]\n'
+    )
+    folder = flow_dir(tmp_path, text)
+    (folder / "skills" / "one").mkdir(parents=True)
+    (folder / "skills" / "one" / "SKILL.md").write_text("x")
+    profile = load_profile(folder, "echo")
+    assert profile.tools.allow == ["Read", "Bash(git diff:*)"]
+    assert profile.mcp.servers == {"echo": {"command": "python3", "args": ["s.py"]}}
+    assert profile.skills.dirs == ["skills/one"]
+    assert profile.claude.permission_mode == "plan"
+
+
+def test_missing_profile_file_names_it(tmp_path):
+    with pytest.raises(ProfileError, match="nobody.toml"):
+        load_profile(flow_dir(tmp_path, MINIMAL), "nobody")
+
+
+def test_unknown_key_refused(tmp_path):
+    with pytest.raises(ProfileError, match="tols"):
+        load_profile(flow_dir(tmp_path, MINIMAL + "[tols]\nallow = []\n"), "echo")
+
+
+def test_unknown_nested_key_refused(tmp_path):
+    with pytest.raises(ProfileError, match="permision_mode"):
+        load_profile(flow_dir(tmp_path, MINIMAL + '[claude]\npermision_mode = "x"\n'), "echo")
+
+
+def test_missing_required_key_refused(tmp_path):
+    with pytest.raises(ProfileError, match="isolation"):
+        load_profile(flow_dir(tmp_path, 'prompt = "prompts/echo.md"\nmodel = "haiku"\n'), "echo")
+
+
+def test_invalid_toml_refused(tmp_path):
+    with pytest.raises(ProfileError, match="echo.toml"):
+        load_profile(flow_dir(tmp_path, "prompt = "), "echo")
+
+
+def test_missing_prompt_file_refused(tmp_path):
+    text = MINIMAL.replace("prompts/echo.md", "prompts/nope.md")
+    with pytest.raises(ProfileError, match="nope.md"):
+        load_profile(flow_dir(tmp_path, text), "echo")
+
+
+def test_skill_dir_without_skill_md_refused(tmp_path):
+    folder = flow_dir(tmp_path, MINIMAL + '[skills]\ndirs = ["skills/empty"]\n')
+    (folder / "skills" / "empty").mkdir(parents=True)
+    with pytest.raises(ProfileError, match="skills/empty"):
+        load_profile(folder, "echo")
+
+
+def test_render_prompt_substitutes_inputs():
+    assert render_prompt("Say $word, not ${other}. Cost: $$5", {"word": "a", "other": "b"}) == (
+        "Say a, not b. Cost: $5"
+    )
+
+
+def test_render_prompt_missing_input_refused():
+    with pytest.raises(ProfileError, match="word"):
+        render_prompt("Say $word.", {})
+
+
+def test_render_prompt_unused_input_refused():
+    with pytest.raises(ProfileError, match="wrd"):
+        render_prompt("Say $word.", {"word": "a", "wrd": "b"})
