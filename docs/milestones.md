@@ -57,6 +57,8 @@ Done when:
 - `kill -9` during an implement call, then `resume`, continues the same Claude session and the
   run completes without redoing finished rounds.
 - `auto` compaction runs before a gate and the next resume uses the compacted session.
+- A step killed after writing an artifact reruns on `resume` and overwrites that artifact with
+  different content; a step that was not killed still cannot overwrite one.
 
 ## 5. sbx executor + isolation profiles
 

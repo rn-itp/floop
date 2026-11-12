@@ -85,8 +85,11 @@ this file when a decision changes; do not leave stale decisions in place.
 - Artifacts are **write-once and versioned per round** (`ledger-r2.json`, `test-r2.txt`). A step
   never overwrites; it writes a new file. Reason: replaying or resuming an older checkpoint must see
   the content as it was.
-- A node that is rerun after a crash may write the same artifact again: identical content is a
-  no-op, different content is an error (`ArtifactExistsError`).
+- A node that is rerun after a crash may write the same artifact again. If that node's previous
+  attempt was **killed** (its step is marked `killed`), the rerun overwrites the artifact: no
+  checkpoint ever referenced the half-finished write. Otherwise identical content is a no-op and
+  different content is an error (`ArtifactExistsError`). (Milestone 1 has the no-op rule; the
+  overwrite-after-kill rule comes with milestone 4.)
 - Artifact paths are stored **relative to the run folder** (so moving `~/.flow-factory` or a
   different username on WSL does not break them).
 - Artifacts live on the host, outside the project mount, so agents cannot edit their own findings
