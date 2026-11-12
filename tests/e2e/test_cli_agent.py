@@ -38,7 +38,7 @@ def test_show_unknown_call_fails(ff, tmp_path):
     assert "error: run " in result.stderr and "99" in result.stderr
 
 
-def test_refused_profile_fails_the_run_without_a_call(ff, ff_home, tmp_path):
+def test_refused_profile_stops_the_run_before_it_starts(ff, ff_home, tmp_path):
     flows = tmp_path / "my-flows"
     shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
     profile = flows / "toy_agent" / "agents" / "echo.toml"
@@ -49,7 +49,8 @@ def test_refused_profile_fails_the_run_without_a_call(ff, ff_home, tmp_path):
     )
     result = ff("run", "toy-agent", "--cwd", str(tmp_path), check=False)
     assert result.returncode == 1
-    assert "Reed" in result.stderr
-    assert "echo.toml" in result.stderr
-    run_id = run_id_of(result)
-    assert ff("show", run_id).stdout.endswith("calls: none\n")
+    assert result.stderr.startswith("error: ")
+    assert "Reed" in result.stderr and "echo.toml" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert result.stdout == ""
+    assert len(ff("status").stdout.splitlines()) == 1  # header only: no run was created

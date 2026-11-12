@@ -187,8 +187,8 @@ result = ctx.agent.run(
   must be called inside a node: the node name for the `calls` row and file names comes from
   LangGraph (`get_config()["metadata"]["langgraph_node"]`).
 - The prompt is the profile's prompt file rendered with `string.Template` (`$name`, `${name}`,
-  `$$` for a literal `$`). A missing input and an unused input are both errors, so typos fail
-  loud. Inputs are strings.
+  `$$` for a literal `$`). A missing input, an unused input and a bare `$` (`$5`, `$(cmd)`) are
+  all errors naming the prompt file, so typos fail loud. Inputs are strings.
 - `round` means nothing to the factory; it only labels the row and the file name.
 
 - `output_schema` is optional. When given, the output is validated; on failure the adapter resumes
@@ -264,7 +264,9 @@ extra_args = []
     `--setting-sources project,local --settings <generated file>`, where the generated settings
     hold `claudeMdExcludes: [<agent home>/.claude/CLAUDE.md]` and `autoMemoryEnabled: false`.
     `--setting-sources` alone is not enough: the user CLAUDE.md loads together with the project
-    one. `claude.settings` from the profile is merged into that same generated file. Claude Code's
+    one. `claude.settings` from the profile is merged into that same generated file; the
+    factory's keys win, and `permissions.additionalDirectories` is dropped (extra folders are an
+    executor decision, like `--add-dir`). Claude Code's
     bundled skills and `@builtin` plugins always remain. `--bare` is not usable (API key only, no
     subscription login).
   - The `project` source also loads the target repo's `.claude/settings.json`, `.claude/skills/`
@@ -274,8 +276,10 @@ extra_args = []
     security boundary, and under sbx the agent's environment (its `~/.claude`, the installed
     skills and tools) is set up per sandbox, not taken from the host user.
 - **An adapter that cannot honour a profile setting refuses to run** instead of silently ignoring
-  it. The refusal happens before a `calls` row, a file or a process exists, and the error names
-  the profile file. The Claude adapter refuses:
+  it. Every profile in the flow's `agents/` folder is checked when a run starts, so the run
+  refuses to start (exit 1, one `error:` line naming the profile file) instead of failing at its
+  first agent call. Each call checks its profile again (a flow may change while a run is paused),
+  before a `calls` row, a file or a process exists. The Claude adapter refuses:
   - `adapter` other than `claude`;
   - a tool outside its vocabulary: `Bash Edit NotebookEdit Read Skill Task WebFetch WebSearch
     Write`, `Name(pattern)` of one of those, or `mcp__<server>[__<tool>]` for a server the profile
@@ -283,10 +287,16 @@ extra_args = []
     tool, so those are refused;
   - a `permission_mode` that is not one of the CLI's choices (`acceptEdits auto
     bypassPermissions manual dontAsk plan`);
-  - `extra_args` that set a flag the adapter manages (the output format, model, permission mode,
-    setting sources, settings, MCP config, tool lists, plugin dir, session flags, `--json-schema`,
-    `--add-dir`, `--dangerously-skip-permissions`, `-p`);
-  - an MCP server without `command` or `url`, a missing prompt, settings file or `SKILL.md`;
+  - any `extra_args` flag outside an allowlist (`--effort --append-system-prompt --system-prompt
+    --fallback-model --max-budget-usd --disable-slash-commands
+    --exclude-dynamic-system-prompt-sections`). Other flags can change the session, load plugins
+    (even remote ones with `--plugin-url`), add directories or undo the `~/.claude` exclusion.
+    Elements not starting with `-` are values; attached short flags such as `-rX` are refused;
+  - a prompt, settings file or skill folder outside the flow folder (absolute or `..`): the host
+    reads these and hands them to the agent, so a profile could otherwise leak any host file into
+    a sandbox;
+  - an MCP server without `command` or `url`, a missing prompt, settings file or `SKILL.md`, a
+    settings file that is not a JSON object, two skill folders with the same name;
   - an `isolation` name that `config.toml` does not define.
 - Generated per-call files (MCP JSON, settings, skills) are copied to a fresh location **outside
   the project folder** before every call (`sbx cp` for sbx), so an agent cannot edit the config its
@@ -312,8 +322,9 @@ extra_args = []
   `{run, node, round, session_id, started_at}` to a `calls` table (outside LangGraph state), and
   only then starts the CLI with `--session-id <uuid>`. So no window exists where a call runs
   without a row. For a resumed session the row is written before starting with `--resume <id>`.
-  The adapter checks the id on the first stream-json event (every event carries it) and stores the
-  id the `result` reports (spikes 1, 3).
+  After the call the adapter checks that a new session's first stream-json event carries the
+  requested id (every event carries it), and stores the id the `result` reports (spikes 1, 3).
+  The check runs after the process ends; a wrong id only means a CLI that ignored `--session-id`.
 - The agent process runs in its own process group, and its pid goes on the `calls` row. A killed
   flow process leaves its children running (spike 16), so before `resume` continues a session it
   kills a leftover agent process for that call. Not tested: whether killing the host `sbx exec`
@@ -378,6 +389,8 @@ class Executor(Protocol):
   `~/.flow-factory/config.toml` maps the name to a concrete executor per machine:
 
   ```toml
+  min_executor = "sbx"    # refuse anything that resolves to "local" (top level, before the tables)
+
   [isolation.workspace-readwrite]
   executor = "sbx"        # on WSL: "docker"
   network  = "balanced"
@@ -386,8 +399,6 @@ class Executor(Protocol):
   executor = "sbx"
   mount    = "readonly"
   network  = "none"
-
-  min_executor = "sbx"    # refuse anything that resolves to "local"
   ```
 
 - `mount = "readonly"` in sbx: the primary workspace cannot be `:ro`, so the sandbox gets an empty

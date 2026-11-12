@@ -12,6 +12,7 @@ import typer
 from pydantic import BaseModel
 
 from flow_factory import db, engine, graph_view
+from flow_factory.agents.profile import ProfileError
 from flow_factory.agents.runner import CALLS_DIR, call_stem
 from flow_factory.agents.stream import format_trace, parse
 from flow_factory.config import Config, ConfigError, factory_home, load_config
@@ -41,10 +42,11 @@ def _config() -> Config:
 @contextmanager
 def _clean_errors() -> Iterator[None]:
     """Turn expected failures (a broken or missing flow, a run taken by another process) into
-    one `error:` line and exit code 1 instead of a traceback."""
+    one `error:` line and exit code 1 instead of a traceback. A profile the agent adapter cannot
+    honour is one of them."""
     try:
         yield
-    except (FlowError, engine.RunClaimedError) as exc:
+    except (FlowError, ProfileError, engine.RunClaimedError) as exc:
         _fail(str(exc))
 
 
@@ -131,7 +133,8 @@ def run(ctx: typer.Context, flow: str) -> None:
 
 
 def _start(config: Config, spec, args: BaseModel) -> None:
-    run_id, outcome = engine.start_run(config, spec, args, sys.stdout)
+    with _clean_errors():
+        run_id, outcome = engine.start_run(config, spec, args, sys.stdout)
     try:
         _report(config, run_id, outcome)
     except typer.Exit as exc:

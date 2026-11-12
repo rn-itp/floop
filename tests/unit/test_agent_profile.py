@@ -12,7 +12,7 @@ MINIMAL = 'prompt = "prompts/echo.md"\nmodel = "haiku"\nisolation = "rw"\n'
 
 
 def flow_dir(tmp_path: Path, profile: str, role: str = "echo") -> Path:
-    (tmp_path / "agents").mkdir(exist_ok=True)
+    (tmp_path / "agents").mkdir(parents=True, exist_ok=True)
     (tmp_path / "prompts").mkdir(exist_ok=True)
     (tmp_path / "prompts" / "echo.md").write_text("Say $word.")
     (tmp_path / "agents" / f"{role}.toml").write_text(profile)
@@ -101,3 +101,29 @@ def test_render_prompt_missing_input_refused():
 def test_render_prompt_unused_input_refused():
     with pytest.raises(ProfileError, match="wrd"):
         render_prompt("Say $word.", {"word": "a", "wrd": "b"})
+
+
+@pytest.mark.parametrize("prompt", ["/etc/hosts", "../outside.md", "prompts/../../outside.md"])
+def test_prompt_outside_flow_folder_refused(tmp_path, prompt):
+    folder = tmp_path / "flow"
+    (tmp_path / "outside.md").write_text("x")
+    text = MINIMAL.replace("prompts/echo.md", prompt)
+    with pytest.raises(ProfileError, match="outside the flow folder"):
+        load_profile(flow_dir(folder, text), "echo")
+
+
+@pytest.mark.parametrize(
+    "field", ['[claude]\nsettings = "../s.json"\n', '[skills]\ndirs = ["../sk"]\n']
+)
+def test_settings_and_skills_outside_flow_folder_refused(tmp_path, field):
+    folder = tmp_path / "flow"
+    (tmp_path / "s.json").write_text("{}")
+    (tmp_path / "sk").mkdir()
+    (tmp_path / "sk" / "SKILL.md").write_text("x")
+    with pytest.raises(ProfileError, match="outside the flow folder"):
+        load_profile(flow_dir(folder, MINIMAL + field), "echo")
+
+
+def test_render_prompt_bare_dollar_is_a_profile_error():
+    with pytest.raises(ProfileError, match=r"\$\$"):
+        render_prompt("Costs $5, run $(git status).", {})

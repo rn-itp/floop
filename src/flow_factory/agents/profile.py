@@ -60,6 +60,11 @@ def load_profile(flow_dir: Path, role: str) -> Profile:
         raise ProfileError(f"{path} is not valid TOML: {exc}") from exc
     except ValidationError as exc:
         raise ProfileError(f"{path} is invalid:\n{exc}") from exc
+    # Files a profile names are read on the host and handed to the agent, so they must stay
+    # inside the flow folder (no absolute paths, no `..` out of it).
+    for rel in [profile.prompt, profile.claude.settings, *profile.skills.dirs]:
+        if rel and not (flow_dir / rel).resolve().is_relative_to(flow_dir.resolve()):
+            raise ProfileError(f"{path}: {rel} is outside the flow folder")
     if not (flow_dir / profile.prompt).is_file():
         raise ProfileError(f"{path}: prompt file {profile.prompt} does not exist")
     for skill in profile.skills.dirs:
@@ -71,6 +76,10 @@ def load_profile(flow_dir: Path, role: str) -> Profile:
 def render_prompt(template: str, inputs: dict[str, str]) -> str:
     """Fill `$name` / `${name}` placeholders. Missing and unused inputs are both errors."""
     tmpl = string.Template(template)
+    if not tmpl.is_valid():
+        raise ProfileError(
+            "prompt has a `$` that is not a placeholder; write a literal `$` as `$$`"
+        )
     names = set(tmpl.get_identifiers())
     missing = sorted(names - set(inputs))
     if missing:

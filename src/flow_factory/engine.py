@@ -17,7 +17,7 @@ from langgraph.types import Command
 from pydantic import BaseModel
 
 from flow_factory import db
-from flow_factory.agents.runner import AgentRunner
+from flow_factory.agents.runner import AgentRunner, check_agents
 from flow_factory.config import Config
 from flow_factory.context import FlowContext
 from flow_factory.discovery import FlowSpec, load_flow
@@ -52,6 +52,7 @@ def new_run_id(flow: str) -> str:
 
 
 def start_run(config: Config, spec: FlowSpec, args: BaseModel, out: TextIO) -> tuple[str, Outcome]:
+    check_agents(config, spec.dir)
     conn = db.open_db(db_path(config))
     run_id = new_run_id(spec.name)
     now = time.time()

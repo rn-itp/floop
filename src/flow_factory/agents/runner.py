@@ -1,5 +1,8 @@
 # ABOUTME: Runs one agent call for a flow node (ctx.agent.run): profile checks, a calls row before
 # ABOUTME: the process starts, the raw .jsonl transcript, schema validation with one retry.
+import os
+import signal
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -22,7 +25,7 @@ from flow_factory.agents.stream import AgentError, check_result, parse, summariz
 from flow_factory.config import Config
 from flow_factory.executor import Executor, ExecutorError, executor_for
 
-__all__ = ["AgentError", "AgentResult", "AgentRunner", "Session", "call_stem"]
+__all__ = ["AgentError", "AgentResult", "AgentRunner", "Session", "call_stem", "check_agents"]
 
 CALLS_DIR = "calls"
 STDERR_TAIL = 2000
@@ -64,6 +67,23 @@ class _CallOutcome:
     transcript: str
 
 
+def check_agents(config: Config, flow_dir: Path) -> None:
+    """Check every role profile of a flow, so a run refuses to start instead of failing at its
+    first agent call. Raises ProfileError naming the profile file."""
+    for path in sorted((flow_dir / "agents").glob("*.toml")):
+        _checked(config, flow_dir, path.stem)
+
+
+def _checked(config: Config, flow_dir: Path, role: str) -> tuple[Profile, Executor]:
+    profile = load_profile(flow_dir, role)
+    try:
+        check_profile(profile, flow_dir)
+        executor = executor_for(config, profile.isolation)
+    except (ProfileError, ExecutorError) as exc:
+        raise ProfileError(f"{profile_path(flow_dir, role)}: {exc}") from exc
+    return profile, executor
+
+
 def call_stem(seq: int, node: str, round: int | None) -> str:
     return f"{seq:03d}-{node}" + ("" if round is None else f"-r{round}")
 
@@ -74,7 +94,8 @@ class AgentRunner:
         self.run_id = run_id
         self.run_dir = run_dir
         self.flow_dir = flow_dir
-        self._conn = None
+        # One connection per thread: LangGraph runs parallel nodes in worker threads.
+        self._local = threading.local()
 
     def run(
         self,
@@ -86,14 +107,12 @@ class AgentRunner:
         round: int | None = None,
     ) -> AgentResult:
         node = _current_node()
-        profile = load_profile(self.flow_dir, role)
-        where = profile_path(self.flow_dir, role)
+        # Checked again here: a profile may have changed since the run started.
+        profile, executor = _checked(self.config, self.flow_dir, role)
         try:
-            check_profile(profile, self.flow_dir)
-            executor = executor_for(self.config, profile.isolation)
-        except (ProfileError, ExecutorError) as exc:
-            raise ProfileError(f"{where}: {exc}") from exc
-        prompt = render_prompt((self.flow_dir / profile.prompt).read_text(), inputs)
+            prompt = render_prompt((self.flow_dir / profile.prompt).read_text(), inputs)
+        except ProfileError as exc:
+            raise ProfileError(f"{self.flow_dir / profile.prompt}: {exc}") from exc
         schema = None if output_schema is None else output_schema.model_json_schema()
         executor.ensure_ready()
 
@@ -159,11 +178,16 @@ class AgentRunner:
             with executor.spawn(argv, cwd, stderr_path) as proc:
                 db.call_pid(conn, self.run_id, seq, proc.pid)
                 lines = []
-                with transcript.open("w") as out:
-                    for line in proc.stdout:
-                        out.write(line)
-                        out.flush()
-                        lines.append(line)
+                try:
+                    with transcript.open("w") as out:
+                        for line in proc.stdout:
+                            out.write(line)
+                            out.flush()
+                            lines.append(line)
+                except Exception:
+                    # Don't leave the agent running (Popen's exit would wait for it).
+                    os.killpg(proc.pid, signal.SIGTERM)
+                    raise
             exit_code = proc.returncode
             summary = summarize(parse(lines))
             if exit_code != 0:
@@ -196,9 +220,9 @@ class AgentRunner:
         )
 
     def _db(self):
-        if self._conn is None:
-            self._conn = db.open_db(self.config.home / "factory.db")
-        return self._conn
+        if not hasattr(self._local, "conn"):
+            self._local.conn = db.open_db(self.config.home / "factory.db")
+        return self._local.conn
 
 
 def _current_node() -> str:

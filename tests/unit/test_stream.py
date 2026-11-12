@@ -125,3 +125,12 @@ def test_format_trace_raw_lines_shown():
 def test_parse_round_trips_a_real_line():
     line = json.dumps(result()) + "\n"
     assert parse([line]) == [result()]
+
+
+def test_format_trace_tolerates_missing_fields():
+    events = [
+        {"type": "assistant"},
+        {"type": "user"},
+        {"type": "result", "subtype": "error_during_execution", "total_cost_usd": None},
+    ]
+    assert format_trace(events) == ["[result] error_during_execution, None turns, $?", "output: "]

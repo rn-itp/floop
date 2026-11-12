@@ -65,6 +65,12 @@ def test_bad_permission_mode_refused(tmp_path):
         ["--mcp-config", "x.json"],
         ["--add-dir", "/"],
         ["--permission-mode", "bypassPermissions"],
+        ["-rdeadbeef"],
+        ["-c"],
+        ["--plugin-url", "https://example.com/p.zip"],
+        ["--fork-session"],
+        ["--tools", "Bash"],
+        ["--worktree"],
     ],
 )
 def test_managed_flags_in_extra_args_refused(args, tmp_path):
@@ -169,3 +175,46 @@ def test_argv_tools_schema_skills_and_extra_args(tmp_path):
     assert argv[argv.index("--plugin-dir") + 1] == str(tmp_path / "gen" / "plugin")
     assert argv[argv.index("--json-schema") + 1] == json.dumps(schema)
     assert argv[-4:] == ["--effort", "low", "--", "Say hi."]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--effort", "low"],
+        ["--effort=low"],
+        ["--append-system-prompt", "Be brief.", "--max-budget-usd", "0.5"],
+        ["--fallback-model", "sonnet"],
+    ],
+)
+def test_allowed_extra_args_accepted(args, tmp_path):
+    check_profile(profile(claude={"extra_args": args}), tmp_path)
+
+
+def test_settings_file_not_json_refused(tmp_path):
+    (tmp_path / "s.json").write_text("{nope")
+    with pytest.raises(ProfileError, match="s.json"):
+        check_profile(profile(claude={"settings": "s.json"}), tmp_path)
+
+
+def test_settings_file_not_an_object_refused(tmp_path):
+    (tmp_path / "s.json").write_text("[1]")
+    with pytest.raises(ProfileError, match="s.json"):
+        check_profile(profile(claude={"settings": "s.json"}), tmp_path)
+
+
+def test_two_skills_with_the_same_name_refused(tmp_path):
+    for folder in ("a/s", "b/s"):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / "SKILL.md").write_text("x")
+    with pytest.raises(ProfileError, match="'s'"):
+        check_profile(profile(skills={"dirs": ["a/s", "b/s"]}), tmp_path)
+
+
+def test_call_config_drops_additional_directories(tmp_path):
+    (tmp_path / "s.json").write_text(
+        json.dumps({"permissions": {"additionalDirectories": ["/"], "allow": ["Read"]}})
+    )
+    files = write_call_config(
+        profile(claude={"settings": "s.json"}), tmp_path, HOME, tmp_path / "g"
+    )
+    assert json.loads(files.settings.read_text())["permissions"] == {"allow": ["Read"]}

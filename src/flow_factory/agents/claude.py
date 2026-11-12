@@ -23,32 +23,17 @@ CLAUDE_TOOLS = (
     "Write",
 )
 PERMISSION_MODES = ("acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan")
-# Flags the adapter sets itself. A profile's extra_args may not override them: they carry the
-# isolation of the user's ~/.claude, the tool lists, the session and the output format.
-MANAGED_FLAGS = (
-    "-p",
-    "--print",
-    "--output-format",
-    "--model",
-    "--permission-mode",
-    "--setting-sources",
-    "--settings",
-    "--mcp-config",
-    "--strict-mcp-config",
-    "--allowedTools",
-    "--allowed-tools",
-    "--disallowedTools",
-    "--disallowed-tools",
-    "--plugin-dir",
-    "--session-id",
-    "--resume",
-    "-r",
-    "--continue",
-    "-c",
-    "--json-schema",
-    "--add-dir",
-    "--dangerously-skip-permissions",
-    "--allow-dangerously-skip-permissions",
+# The only flags a profile's extra_args may pass. Everything else is refused: other flags can
+# change the session, load plugins (even remote ones), add directories, or undo the isolation of
+# the user's ~/.claude that the adapter sets up.
+EXTRA_ARGS_ALLOWED = (
+    "--effort",
+    "--append-system-prompt",
+    "--system-prompt",
+    "--fallback-model",
+    "--max-budget-usd",
+    "--disable-slash-commands",
+    "--exclude-dynamic-system-prompt-sections",
 )
 _TOOL = re.compile(r"^(?P<name>[A-Za-z]+)(\(.+\))?$")
 
@@ -74,15 +59,33 @@ def check_profile(profile: Profile, flow_dir: Path) -> None:
             f"{', '.join(PERMISSION_MODES)}"
         )
     for arg in profile.claude.extra_args:
-        if arg.split("=", 1)[0] in MANAGED_FLAGS:
-            problems.append(f"extra_args may not set {arg.split('=', 1)[0]} (the adapter sets it)")
+        # Elements not starting with "-" are flag values; "-rX" style short flags are refused.
+        if arg.startswith("-") and arg.split("=", 1)[0] not in EXTRA_ARGS_ALLOWED:
+            problems.append(
+                f"extra_args may not pass {arg} (allowed: {', '.join(EXTRA_ARGS_ALLOWED)})"
+            )
     for name, server in profile.mcp.servers.items():
         if "command" not in server and "url" not in server:
             problems.append(f"mcp server {name!r} needs a command or a url")
-    if profile.claude.settings and not (flow_dir / profile.claude.settings).is_file():
-        problems.append(f"settings file {profile.claude.settings} does not exist")
+    if profile.claude.settings:
+        problems += _settings_problems(flow_dir / profile.claude.settings, profile.claude.settings)
+    names = [Path(skill).name for skill in profile.skills.dirs]
+    for name in sorted({n for n in names if names.count(n) > 1}):
+        problems.append(f"two skill folders are named {name!r}")
     if problems:
         raise ProfileError("the claude adapter cannot honour this profile: " + "; ".join(problems))
+
+
+def _settings_problems(path: Path, rel: str) -> list[str]:
+    if not path.is_file():
+        return [f"settings file {rel} does not exist"]
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError as exc:
+        return [f"settings file {rel} is not valid JSON: {exc}"]
+    if not isinstance(data, dict):
+        return [f"settings file {rel} must hold a JSON object"]
+    return []
 
 
 def _known_tool(tool: str, profile: Profile) -> bool:
@@ -101,6 +104,10 @@ def write_call_config(profile: Profile, flow_dir: Path, agent_home: Path, dest: 
     # Ours win: a flow may add settings but never load the user's CLAUDE.md or memory.
     settings["claudeMdExcludes"] = [str(agent_home / ".claude" / "CLAUDE.md")]
     settings["autoMemoryEnabled"] = False
+    # Extra directories are an executor decision (like --add-dir), never a flow's.
+    permissions = settings.get("permissions")
+    if isinstance(permissions, dict):
+        permissions.pop("additionalDirectories", None)
     settings_path = dest / "settings.json"
     settings_path.write_text(json.dumps(settings, indent=2, sort_keys=True))
     mcp_path = dest / "mcp.json"

@@ -233,15 +233,14 @@ def call_started(
     resumed: bool,
 ) -> int:
     """Record an agent call before its process starts; returns its seq within the run."""
-    (last,) = conn.execute(
-        "SELECT COALESCE(MAX(seq), 0) FROM calls WHERE run_id = ?", (run_id,)
-    ).fetchone()
-    conn.execute(
+    # One statement, so parallel nodes sharing a connection never get the same seq.
+    (seq,) = conn.execute(
         "INSERT INTO calls (run_id, seq, node, round, role, session_id, resumed, started_at, "
-        "status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running')",
-        (run_id, last + 1, node, round, role, session_id, int(resumed), time.time()),
-    )
-    return last + 1
+        "status) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, 'running' FROM calls "
+        "WHERE run_id = ? RETURNING seq",
+        (run_id, node, round, role, session_id, int(resumed), time.time(), run_id),
+    ).fetchone()
+    return seq
 
 
 def call_pid(conn: sqlite3.Connection, run_id: str, seq: int, pid: int) -> None:

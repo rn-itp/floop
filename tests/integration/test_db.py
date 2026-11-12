@@ -1,5 +1,6 @@
 # ABOUTME: Integration tests for the factory database (runs and steps tables) on a real SQLite
 # ABOUTME: file: round trips, ordering, step sequence numbers and persistence across reopen.
+import threading
 import time
 from pathlib import Path
 
@@ -148,3 +149,22 @@ def test_calls_numbered_per_run(tmp_path):
     ]
     assert [c.seq for c in db.list_calls(conn, "b")] == [1]
     assert db.get_call(conn, "a", 9) is None
+
+
+def test_concurrent_calls_get_distinct_seqs(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+
+    def start_many():
+        # Like parallel nodes: each thread has its own connection to the same file.
+        own = db.open_db(tmp_path / "factory.db")
+        for _ in range(25):
+            db.call_started(own, "r", "n", None, "role", "s", resumed=False)
+        own.close()
+
+    threads = [threading.Thread(target=start_many) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert [c.seq for c in db.list_calls(conn, "r")] == list(range(1, 101))

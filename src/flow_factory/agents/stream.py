@@ -73,9 +73,9 @@ def format_trace(events: list[dict[str, Any]]) -> list[str]:
             meta = event.get("compact_metadata", {})
             lines.append(f"[compact] {meta.get('pre_tokens')} -> {meta.get('post_tokens')} tokens")
         elif kind == "assistant":
-            lines += _assistant_lines(event["message"].get("content", []))
+            lines += _assistant_lines(event.get("message", {}).get("content", []))
         elif kind == "user":
-            lines += _tool_result_lines(event["message"].get("content", []))
+            lines += _tool_result_lines(event.get("message", {}).get("content", []))
         elif kind == "result":
             lines += _result_lines(event)
         elif kind == "raw":
@@ -110,14 +110,15 @@ def _tool_result_lines(content: Any) -> list[str]:
 
 def _result_lines(event: dict[str, Any]) -> list[str]:
     denied = [d.get("tool_name", "?") for d in event.get("permission_denials") or []]
+    cost = event.get("total_cost_usd")
     head = (
         f"[result] {event.get('subtype')}, {event.get('num_turns')} turns, "
-        f"${event.get('total_cost_usd', 0):.4f}"
+        f"${'?' if cost is None else f'{cost:.4f}'}"
     )
     if denied:
         head += f", denied: {', '.join(denied)}"
     output = event.get("structured_output")
-    body = json.dumps(output) if output is not None else event.get("result", "")
+    body = json.dumps(output) if output is not None else event.get("result") or ""
     return [head, f"output: {body}"]
 
 

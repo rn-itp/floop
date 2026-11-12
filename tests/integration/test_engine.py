@@ -1,13 +1,17 @@
 # ABOUTME: Integration tests for the engine: the real toy flow on real LangGraph + SqliteSaver in a
 # ABOUTME: temp factory home; gates, reject loops, failures, steps and heartbeats.
 import io
+import shutil
 
 import pytest
 
 from flow_factory import db
+from flow_factory.agents.profile import ProfileError
 from flow_factory.config import load_config
-from flow_factory.discovery import find_flow
+from flow_factory.discovery import find_flow, load_flow
 from flow_factory.engine import continue_run, start_run
+
+from ..conftest import REPO
 
 pytestmark = pytest.mark.integration
 
@@ -120,3 +124,14 @@ def test_build_failure_marks_failed(config, tmp_path, capsys):
     assert (outcome.status, outcome.error) == ("failed", "cannot build")
     assert db.get_run(db.open_db(config.home / "factory.db"), run_id).status == "failed"
     assert "RuntimeError: cannot build" in capsys.readouterr().err
+
+
+def test_unknown_isolation_refuses_to_start(config, tmp_path):
+    flows = tmp_path / "flows"
+    shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
+    profile = flows / "toy_agent" / "agents" / "echo.toml"
+    profile.write_text(profile.read_text().replace('"local"', '"nowhere"'))
+    spec = load_flow("toy-agent", flows / "toy_agent")
+    with pytest.raises(ProfileError, match="nowhere"):
+        start_run(config, spec, spec.args_model(cwd=tmp_path), io.StringIO())
+    assert db.list_runs(db.open_db(config.home / "factory.db")) == []

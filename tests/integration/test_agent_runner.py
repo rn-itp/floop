@@ -176,7 +176,8 @@ def test_failed_call_marks_row_failed(setup):
         in_node(lambda: runner.run("echo", {"word": "x"}, work, Session.new()))
     [call] = db.list_calls(conn, run_id)
     assert call.status == "failed"
-    assert call.error
+    assert call.exit_code not in (0, None)
+    assert "no-such-model" in call.error
 
 
 def test_call_outside_a_node_refused(setup):
@@ -184,4 +185,23 @@ def test_call_outside_a_node_refused(setup):
     write_flow(flow, "echo")
     with pytest.raises(AgentError, match="inside a flow node"):
         runner.run("echo", {"word": "x"}, work, Session.new())
+    assert db.list_calls(conn, run_id) == []
+
+
+def test_missing_claude_binary_marks_row_failed(setup, monkeypatch):
+    runner, flow, work, conn, run_id, _ = setup
+    write_flow(flow, "echo")
+    monkeypatch.setenv("PATH", str(work))
+    with pytest.raises(AgentError, match="claude"):
+        in_node(lambda: runner.run("echo", {"word": "x"}, work, Session.new(), Echo))
+    [call] = db.list_calls(conn, run_id)
+    assert call.status == "failed"
+
+
+def test_bare_dollar_in_prompt_names_the_prompt_file(setup):
+    runner, flow, work, conn, run_id, _ = setup
+    write_flow(flow, "echo")
+    (flow / "prompts" / "echo.md").write_text("Costs $5. Put $word in the word field.")
+    with pytest.raises(ProfileError, match="echo.md"):
+        in_node(lambda: runner.run("echo", {"word": "x"}, work, Session.new(), Echo))
     assert db.list_calls(conn, run_id) == []
