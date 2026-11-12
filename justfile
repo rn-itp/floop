@@ -21,7 +21,11 @@ test-integration:
 e2e:
     uv run pytest -m e2e
 
-# All tests
+# implement-review on a copy of the demo project, on Haiku (slow, costs money; not in `test`)
+e2e-demo:
+    uv run pytest -m demo
+
+# All tests (without the demo tests)
 test:
     uv run pytest
 

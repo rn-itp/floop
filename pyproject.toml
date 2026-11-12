@@ -29,11 +29,13 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers"]
+# The demo tests cost real money and minutes; they only run with `-m demo` (`just e2e-demo`).
+addopts = ["--strict-markers", "-m", "not demo"]
 markers = [
     "unit: pure logic, no LLM, no subprocess",
     "integration: real LangGraph, SQLite, files",
     "e2e: the flow-factory CLI as a subprocess",
+    "demo: implement-review on a copy of the demo project (slow, costs money)",
 ]
 filterwarnings = ["error"]
 
