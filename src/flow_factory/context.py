@@ -27,11 +27,14 @@ class FlowContext:
     """Runs agent calls from inside a node; None when the graph is only drawn."""
     config: Config | None = None
 
-    def executor(self, isolation: str) -> Executor:
-        """The executor for deterministic steps (tests, git), from an isolation profile name."""
+    def executor(self, isolation: str, workspace: Path) -> Executor:
+        """The executor for deterministic steps (tests, git), from an isolation profile name,
+        bound to `workspace`: the host folder it mounts (commands run in it or below)."""
         if self.config is None:
             raise ValueError("executors are only available during a run")
-        return executor_for(self.config, isolation)
+        executor = executor_for(self.config, isolation, workspace)
+        executor.ensure_ready()
+        return executor
 
     def write_artifact(self, name: str, content: str | bytes) -> str:
         if self.run_dir is None:

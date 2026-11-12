@@ -60,6 +60,7 @@ ADDED_COLUMNS = [
     ("calls", "last_event", "TEXT"),
     ("calls", "kind", "TEXT NOT NULL DEFAULT 'call'"),
     ("calls", "context_tokens", "INTEGER"),
+    ("calls", "kill_ref", "TEXT"),
 ]
 
 
@@ -111,6 +112,8 @@ class CallRow:
     kind: str
     """`call`, or `compact` for a compaction of the session."""
     context_tokens: int | None
+    kill_ref: dict | None = None
+    """What the executor needs, besides the pid, to kill a leftover of this call (sbx)."""
 
 
 def open_db(path: Path) -> sqlite3.Connection:
@@ -251,7 +254,7 @@ def close_open_steps(conn: sqlite3.Connection, run_id: str, status: str) -> None
 _CALL_COLUMNS = (
     "run_id, seq, node, round, role, session_id, resumed, pid, started_at, ended_at, status, "
     "exit_code, cost_usd, num_turns, permission_denials, error, last_event_at, last_event, kind, "
-    "context_tokens"
+    "context_tokens, kill_ref"
 )
 
 
@@ -259,6 +262,7 @@ def _call_from_row(row: tuple) -> CallRow:
     values = list(row)
     values[6] = bool(values[6])
     values[14] = None if values[14] is None else json.loads(values[14])
+    values[20] = None if values[20] is None else json.loads(values[20])
     return CallRow(*values)
 
 
@@ -283,8 +287,13 @@ def call_started(
     return seq
 
 
-def call_pid(conn: sqlite3.Connection, run_id: str, seq: int, pid: int) -> None:
-    conn.execute("UPDATE calls SET pid = ? WHERE run_id = ? AND seq = ?", (pid, run_id, seq))
+def call_pid(
+    conn: sqlite3.Connection, run_id: str, seq: int, pid: int, kill_ref: dict | None = None
+) -> None:
+    conn.execute(
+        "UPDATE calls SET pid = ?, kill_ref = ? WHERE run_id = ? AND seq = ?",
+        (pid, None if kill_ref is None else json.dumps(kill_ref), run_id, seq),
+    )
 
 
 def call_ended(

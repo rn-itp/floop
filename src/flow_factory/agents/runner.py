@@ -32,7 +32,7 @@ from flow_factory.agents.stream import (
     summarize,
 )
 from flow_factory.config import Config
-from flow_factory.executor import Executor, ExecutorError, executor_for
+from flow_factory.executor import Executor, ExecutorError, executor_for, resolve_isolation
 from flow_factory.run_status import parse_etime
 
 __all__ = [
@@ -121,14 +121,14 @@ def check_agents(config: Config, flow_dir: Path) -> None:
         _checked(config, flow_dir, path.stem)
 
 
-def _checked(config: Config, flow_dir: Path, role: str) -> tuple[Profile, Executor]:
+def _checked(config: Config, flow_dir: Path, role: str) -> Profile:
     profile = load_profile(flow_dir, role)
     try:
         check_profile(profile, flow_dir)
-        executor = executor_for(config, profile.isolation)
+        resolve_isolation(config, profile.isolation)
     except (ProfileError, ExecutorError) as exc:
         raise ProfileError(f"{profile_path(flow_dir, role)}: {exc}") from exc
-    return profile, executor
+    return profile
 
 
 def call_stem(seq: int, node: str, round: int | None) -> str:
@@ -153,12 +153,14 @@ class AgentRunner:
         output_schema: type[BaseModel] | None = None,
         round: int | None = None,
         compact: str = "never",
+        workspace: Path | None = None,
     ) -> AgentResult:
-        """Run one agent call. compact: `never`, `always`, or `auto` (compact the session after
-        the call when its context is at least config compact_above_tokens)."""
+        """Run one agent call in `cwd`. compact: `never`, `always`, or `auto` (compact the
+        session after the call when its context is at least config compact_above_tokens).
+        `workspace` is the host folder the executor mounts (default: cwd); cwd must be in it."""
         should_compact(compact, None, 1)  # reject an unknown mode before anything runs
         node = _current_node()
-        profile, executor = self._prepare(role)
+        profile, executor = self._prepare(role, workspace or cwd)
         try:
             prompt = render_prompt((self.flow_dir / profile.prompt).read_text(), inputs)
         except ProfileError as exc:
@@ -209,7 +211,12 @@ class AgentRunner:
         )
 
     def compact_before_gate(
-        self, role: str, session_id: str, cwd: Path, round: int | None = None
+        self,
+        role: str,
+        session_id: str,
+        cwd: Path,
+        round: int | None = None,
+        workspace: Path | None = None,
     ) -> str:
         """Before a human gate (answered maybe hours later, with a cold cache): compact the
         session if its context is at least config compact_before_gate_above_tokens. Returns
@@ -218,12 +225,13 @@ class AgentRunner:
         tokens = db.session_context_tokens(self._db(), self.run_id, session_id)
         if tokens is None or tokens < self.config.compact_before_gate_above_tokens:
             return session_id
-        profile, executor = self._prepare(role)
+        profile, executor = self._prepare(role, workspace or cwd)
         return self._compact_or_keep(executor, profile, node, round, role, cwd, session_id)
 
-    def _prepare(self, role: str) -> tuple[Profile, Executor]:
+    def _prepare(self, role: str, workspace: Path) -> tuple[Profile, Executor]:
         # Checked again here: a profile may have changed since the run started.
-        profile, executor = _checked(self.config, self.flow_dir, role)
+        profile = _checked(self.config, self.flow_dir, role)
+        executor = executor_for(self.config, profile.isolation, workspace)
         if self.config.model_override is not None:
             profile = profile.model_copy(update={"model": self.config.model_override})
         executor.ensure_ready()
@@ -289,15 +297,18 @@ class AgentRunner:
         exit_code = None
         try:
             calls.mkdir(parents=True, exist_ok=True)
-            (calls / f"{stem}.prompt.md").write_text(prompt)
-            files = write_call_config(
-                profile, self.flow_dir, executor.agent_home, calls / f"{stem}.config"
-            )
-            argv = claude_argv(profile, files, prompt, session_id, resumed, schema)
-            with executor.spawn(argv, cwd, stderr_path) as proc:
+            prompt_path = calls / f"{stem}.prompt.md"
+            prompt_path.write_text(prompt)
+            config_dir = calls / f"{stem}.config"
+            files = write_call_config(profile, self.flow_dir, executor.agent_home, config_dir)
+            # A fresh copy per call, outside the workspace: the agent cannot edit what its
+            # next call reads.
+            staged = executor.stage(config_dir, f"{self.run_id}-{stem}")
+            argv = claude_argv(profile, files.moved_to(staged), session_id, resumed, schema)
+            with executor.spawn(argv, cwd, stderr_path, stdin_path=prompt_path) as proc:
                 lines = []
                 try:
-                    db.call_pid(conn, self.run_id, seq, proc.pid)
+                    db.call_pid(conn, self.run_id, seq, proc.pid, executor.kill_ref(proc))
                     with transcript.open("w") as out:
                         for line in proc.stdout:
                             out.write(line)
@@ -312,10 +323,7 @@ class AgentRunner:
                 except BaseException:
                     # Don't leave the agent running (Popen's exit would wait for it), also on
                     # Ctrl-C: the agent's own process group never sees the terminal's SIGINT.
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except (ProcessLookupError, PermissionError):
-                        pass
+                    executor.kill(proc)
                     raise
             exit_code = proc.returncode
             summary = summarize(parse(lines))

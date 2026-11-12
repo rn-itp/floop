@@ -40,7 +40,7 @@ def row_with(ff, run_id: str, text: str) -> str | None:
     return row if text in row else None
 
 
-def test_status_and_show_report_the_running_agent(ff, ff_home, tmp_path):
+def test_status_and_show_report_the_running_agent(ff, ff_home, tmp_path, workdir):
     flows = tmp_path / "my-flows"
     shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
     folder = flows / "toy_agent"
@@ -54,7 +54,7 @@ def test_status_and_show_report_the_running_agent(ff, ff_home, tmp_path):
 
     env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
     proc = subprocess.Popen(
-        [sys.executable, "-m", "flow_factory.cli", "run", "toy-agent", "--cwd", str(tmp_path)],
+        [sys.executable, "-m", "flow_factory.cli", "run", "toy-agent", "--cwd", str(workdir)],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,

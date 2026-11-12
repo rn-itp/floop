@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory.executor import ExecutorTimeout, LocalExecutor
+from flow_factory.executor import ExecutorError, ExecutorTimeout, LocalExecutor
 
 pytestmark = pytest.mark.integration
 
@@ -130,3 +130,53 @@ def test_timeout_with_an_escaped_process_holding_the_pipe(tmp_path):
         assert time.monotonic() - started < 15
     finally:
         os.kill(wait_for_file(pidfile), signal.SIGKILL)
+
+
+def test_cwd_outside_the_workspace_refused(tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    ex = LocalExecutor(workspace=workspace)
+    assert ex.run(["true"], cwd=workspace).returncode == 0
+    with pytest.raises(ExecutorError, match="outside the workspace"):
+        ex.run(["true"], cwd=tmp_path)
+    with pytest.raises(ExecutorError, match="outside the workspace"):
+        ex.spawn(["true"], cwd=tmp_path, stderr_path=tmp_path / "err")
+
+
+def test_spawn_feeds_stdin_from_a_file(tmp_path):
+    (tmp_path / "in.txt").write_text("from the file\n")
+    with LocalExecutor().spawn(
+        ["cat"], cwd=tmp_path, stderr_path=tmp_path / "err", stdin_path=tmp_path / "in.txt"
+    ) as proc:
+        assert proc.stdout.read() == "from the file\n"
+
+
+def test_kill_stops_the_spawned_group(tmp_path):
+    ex = LocalExecutor()
+    pid_file = tmp_path / "child.pid"
+    with ex.spawn(
+        ["sh", "-c", f"sleep 300 & echo $! > {pid_file}; wait"],
+        cwd=tmp_path,
+        stderr_path=tmp_path / "err",
+    ) as proc:
+        deadline = time.time() + 5
+        while not pid_file.exists() or not pid_file.read_text().strip():
+            assert time.time() < deadline
+            time.sleep(0.05)
+        child = int(pid_file.read_text())
+        assert ex.kill_ref(proc) is None
+        ex.kill(proc)
+    proc.wait()
+    deadline = time.time() + 5
+    while _alive(child):
+        assert time.time() < deadline, "the forked sleep survived kill()"
+        time.sleep(0.05)
+
+
+def test_stage_uses_the_folder_in_place(tmp_path):
+    assert LocalExecutor().stage(tmp_path, "001-call") == tmp_path
+
+
+def _alive(pid: int) -> bool:
+    ps = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+    return ps.returncode == 0 and not ps.stdout.strip().startswith("Z")

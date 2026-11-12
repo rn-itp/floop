@@ -9,6 +9,10 @@ default:
 demo-reset target="~/scratch/ff-demo":
     scripts/demo_reset.sh {{target}}
 
+# Build the local sbx template sandboxes are created from (JDK 25, Maven, your git identity)
+sbx-template tag="flow-factory-java:latest":
+    scripts/sbx_template.sh {{tag}}
+
 # Unit tests (pure logic)
 test-unit:
     uv run pytest -m unit

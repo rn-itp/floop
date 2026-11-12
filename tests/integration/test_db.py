@@ -220,6 +220,15 @@ def test_close_open_calls_marks_them_interrupted(tmp_path):
     open_seq = db.call_started(conn, "r", "n", None, "role", "s", resumed=False)
     db.call_pid(conn, "r", open_seq, 4242)
     closed = db.close_open_calls(conn, "r")
-    assert [(c.seq, c.pid) for c in closed] == [(open_seq, 4242)]
+    assert [(c.seq, c.pid, c.kill_ref) for c in closed] == [(open_seq, 4242, None)]
     statuses = [(c.status, c.ended_at is not None) for c in db.list_calls(conn, "r")]
     assert statuses == [("done", True), ("interrupted", True)]
+
+
+def test_call_pid_stores_the_executor_kill_ref(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    seq = db.call_started(conn, "r", "n", None, "role", "s", resumed=False)
+    ref = {"executor": "sbx", "sandbox": "ff-x", "tag": "t1"}
+    db.call_pid(conn, "r", seq, 4242, kill_ref=ref)
+    assert db.get_call(conn, "r", seq).kill_ref == ref

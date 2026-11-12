@@ -26,6 +26,15 @@ def ff_home(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
+def workdir(tmp_path: Path) -> Path:
+    """A folder for agents to work in. Not tmp_path itself: that holds the factory home, and
+    an executor refuses a workspace that contains it."""
+    work = tmp_path / "work"
+    work.mkdir()
+    return work
+
+
+@pytest.fixture
 def ff(ff_home: Path) -> Callable[..., subprocess.CompletedProcess]:
     def run(
         *args: str, check: bool = True, timeout: float = 60, input: str | None = None

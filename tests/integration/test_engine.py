@@ -156,7 +156,9 @@ class State(TypedDict, total=False):
 
 def build(ctx):
     def slow(state):
-        done = ctx.executor("local").run(["sleep", str(ctx.args.seconds)], cwd=Path("."))
+        done = ctx.executor("local", Path.cwd()).run(
+            ["sleep", str(ctx.args.seconds)], cwd=Path.cwd()
+        )
         return {"out": str(done.returncode)}
 
     graph = StateGraph(State)
