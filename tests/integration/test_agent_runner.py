@@ -106,6 +106,7 @@ def test_schema_call_returns_validated_object(setup):
     assert (call.node, call.round, call.role, call.status) == ("ask", 1, "echo", "done")
     assert call.session_id == result.session_id
     assert call.exit_code == 0 and call.pid is not None
+    assert call.last_event == "finished" and call.last_event_at >= call.started_at
     assert result.transcript_path == "calls/001-ask-r1.jsonl"
     events = events_of(run_dir / result.transcript_path)
     init = next(e for e in events if e.get("subtype") == "init")

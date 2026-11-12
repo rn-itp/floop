@@ -73,7 +73,7 @@ def start_run(config: Config, spec: FlowSpec, args: BaseModel, out: TextIO) -> t
         ),
     )
     run_dir(config, run_id).mkdir(parents=True)
-    out.write(f"run {run_id}\n")
+    _line(out, f"run {run_id}")
     return run_id, _drive(config, conn, spec, args, run_id, {}, out, ("running", None))
 
 
@@ -145,7 +145,7 @@ def _drive(
                 db.step_ended(conn, run_id, seq, "failed")
             else:
                 db.step_ended(conn, run_id, seq, "done")
-                out.write(f"{event['name']:<20} {time.time() - started:6.1f}s\n")
+                _line(out, f"{event['name']:<20} {time.time() - started:6.1f}s")
         snapshot = graph.get_state(graph_config)
         interrupts = [i.value for task in snapshot.tasks for i in task.interrupts]
         if interrupts:
@@ -164,6 +164,12 @@ def _drive(
         beat.join()
         if saver_conn is not None:
             saver_conn.close()
+
+
+def _line(out: TextIO, text: str) -> None:
+    """One log line, flushed at once: a piped stdout must still show progress as it happens."""
+    out.write(text + "\n")
+    out.flush()
 
 
 def _heartbeat_loop(config: Config, run_id: str, stop: threading.Event) -> None:

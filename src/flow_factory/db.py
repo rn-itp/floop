@@ -46,9 +46,14 @@ CREATE TABLE IF NOT EXISTS calls (
     num_turns INTEGER,
     permission_denials TEXT,
     error TEXT,
+    last_event_at REAL,
+    last_event TEXT,
     PRIMARY KEY (run_id, seq)
 );
 """
+# Columns added after a table first shipped: (table, column, type). open_db adds them to older
+# factory.db files.
+ADDED_COLUMNS = [("calls", "last_event_at", "REAL"), ("calls", "last_event", "TEXT")]
 
 
 @dataclass
@@ -94,6 +99,8 @@ class CallRow:
     num_turns: int | None
     permission_denials: list | None
     error: str | None
+    last_event_at: float | None
+    last_event: str | None
 
 
 def open_db(path: Path) -> sqlite3.Connection:
@@ -101,6 +108,10 @@ def open_db(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=30)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
+    for table, column, kind in ADDED_COLUMNS:
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
     return conn
 
 
@@ -212,7 +223,7 @@ def close_open_steps(conn: sqlite3.Connection, run_id: str, status: str) -> None
 
 _CALL_COLUMNS = (
     "run_id, seq, node, round, role, session_id, resumed, pid, started_at, ended_at, status, "
-    "exit_code, cost_usd, num_turns, permission_denials, error"
+    "exit_code, cost_usd, num_turns, permission_denials, error, last_event_at, last_event"
 )
 
 
@@ -276,6 +287,13 @@ def call_ended(
             run_id,
             seq,
         ),
+    )
+
+
+def call_activity(conn: sqlite3.Connection, run_id: str, seq: int, at: float, label: str) -> None:
+    conn.execute(
+        "UPDATE calls SET last_event_at = ?, last_event = ? WHERE run_id = ? AND seq = ?",
+        (at, label, run_id, seq),
     )
 
 

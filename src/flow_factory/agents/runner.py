@@ -21,7 +21,13 @@ from flow_factory.agents.profile import (
     profile_path,
     render_prompt,
 )
-from flow_factory.agents.stream import AgentError, check_result, parse, summarize
+from flow_factory.agents.stream import (
+    AgentError,
+    activity_label,
+    check_result,
+    parse,
+    summarize,
+)
 from flow_factory.config import Config
 from flow_factory.executor import Executor, ExecutorError, executor_for
 
@@ -188,6 +194,12 @@ class AgentRunner:
                             out.write(line)
                             out.flush()
                             lines.append(line)
+                            # Events come per message block, not per token, so each label
+                            # is written as it arrives (status shows it while a tool runs).
+                            for event in parse([line]):
+                                label = activity_label(event)
+                                if label is not None:
+                                    db.call_activity(conn, self.run_id, seq, time.time(), label)
                 except Exception:
                     # Don't leave the agent running (Popen's exit would wait for it).
                     os.killpg(proc.pid, signal.SIGTERM)

@@ -4,7 +4,14 @@ import json
 
 import pytest
 
-from flow_factory.agents.stream import AgentError, check_result, format_trace, parse, summarize
+from flow_factory.agents.stream import (
+    AgentError,
+    activity_label,
+    check_result,
+    format_trace,
+    parse,
+    summarize,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -134,3 +141,38 @@ def test_format_trace_tolerates_missing_fields():
         {"type": "result", "subtype": "error_during_execution", "total_cost_usd": None},
     ]
     assert format_trace(events) == ["[result] error_during_execution, None turns, $?", "output: "]
+
+
+@pytest.mark.parametrize(
+    ("event", "label"),
+    [
+        (init(), "started"),
+        (assistant({"type": "thinking", "thinking": "x"}), "thinking"),
+        (assistant({"type": "text", "text": "Looking."}), "writing"),
+        (
+            assistant({"type": "tool_use", "name": "Bash", "input": {"command": "mvn -q test\nx"}}),
+            "Bash: mvn -q test",
+        ),
+        (
+            assistant(
+                {"type": "tool_use", "name": "Edit", "input": {"file_path": "/a/b/Foo.java"}}
+            ),
+            "Edit: Foo.java",
+        ),
+        (
+            assistant({"type": "tool_use", "name": "StructuredOutput", "input": {}}),
+            "StructuredOutput",
+        ),
+        (result(), "finished"),
+        (tool_result("ok"), None),
+        ({"type": "rate_limit_event"}, None),
+        ({"type": "raw", "text": "x"}, None),
+    ],
+)
+def test_activity_label(event, label):
+    assert activity_label(event) == label
+
+
+def test_activity_label_is_clipped():
+    long = assistant({"type": "tool_use", "name": "Bash", "input": {"command": "x" * 300}})
+    assert len(activity_label(long)) <= 80
