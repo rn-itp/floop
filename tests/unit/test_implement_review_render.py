@@ -95,3 +95,8 @@ def test_failed_tests_and_round_limit():
 
 def test_empty_ledger():
     assert "No findings." in render.render_review(state(ledger=[]))
+
+
+def test_tests_not_run_when_blocked():
+    page = render.render_review(state(blocked="q?", test_passed=None, test_artifact=None))
+    assert "**Tests:** not run" in page

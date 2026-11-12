@@ -173,6 +173,8 @@ class AgentRunner:
         stderr_path = calls / f"{stem}.stderr"
         exit_code = None
         try:
+            calls.mkdir(parents=True, exist_ok=True)
+            (calls / f"{stem}.prompt.md").write_text(prompt)
             files = write_call_config(
                 profile, self.flow_dir, executor.agent_home, calls / f"{stem}.config"
             )

@@ -11,7 +11,8 @@ STATUS_ORDER = {"disputed": 0, "open": 1, "rejected": 2, "fixed": 3, "accepted":
 def render_review(state: dict[str, Any]) -> str:
     lines = [f"# {state['key']}: review after round {state['round']}", ""]
     lines.append(f"**Outcome:** {outcome(state)}  ")
-    tests = "passed" if state.get("test_passed") else "FAILED"
+    passed = state.get("test_passed")
+    tests = "not run" if passed is None else "passed" if passed else "FAILED"
     if state.get("test_artifact"):
         tests += f" ({state['test_artifact']})"
     lines.append(f"**Tests:** {tests}  ")

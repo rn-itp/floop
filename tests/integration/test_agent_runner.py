@@ -54,6 +54,9 @@ def write_flow(folder: Path, role: str, extra: str = "", model: str = "haiku") -
 
 @pytest.fixture
 def setup(ff_home, tmp_path):
+    # These tests pick models through their profiles (Haiku, or a bad one on purpose).
+    config_file = ff_home / "config.toml"
+    config_file.write_text(config_file.read_text().replace('model_override = "haiku"\n', ""))
     config = load_config(ff_home)
     run_id = "agent-test-1"
     run_dir = ff_home / "runs" / run_id
@@ -109,6 +112,8 @@ def test_schema_call_returns_validated_object(setup):
     assert init["session_id"] == result.session_id
     assert init["mcp_servers"] == []
     assert (run_dir / "calls" / "001-ask-r1.stderr").exists()
+    prompt = (run_dir / "calls" / "001-ask-r1.prompt.md").read_text()
+    assert prompt == "Put the word kiwi in the word field. Do nothing else."
     assert (run_dir / "calls" / "001-ask-r1.config" / "settings.json").exists()
 
 

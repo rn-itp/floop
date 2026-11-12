@@ -17,7 +17,10 @@ def ff_home(tmp_path: Path) -> Path:
     home.mkdir()
     (home / "config.toml").write_text(
         f'flow_paths = ["{(REPO / "flows").as_posix()}"]\nopener = "true"\n'
+        'model_override = "haiku"\n'
         '[isolation.local]\nexecutor = "local"\n'
+        '[isolation.workspace-readwrite]\nexecutor = "local"\n'
+        '[isolation.workspace-readonly]\nexecutor = "local"\n'
     )
     return home
 

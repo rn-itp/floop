@@ -1,0 +1,13 @@
+prompt    = "prompts/implementer.md"
+model     = "sonnet"
+isolation = "workspace-readwrite"
+
+[tools]
+allow = [
+  "Read", "Edit", "Write",
+  "Bash(mvn:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)",
+]
+deny = [
+  "Bash(git commit:*)", "Bash(git push:*)", "Bash(git reset:*)", "Bash(git checkout:*)",
+  "WebFetch", "WebSearch",
+]
