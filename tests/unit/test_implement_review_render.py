@@ -1,0 +1,97 @@
+# ABOUTME: Unit tests for the implement-review page renderer: outcome, test result, diff stat,
+# ABOUTME: assumptions per agent and round, and the ledger with disputes first.
+import pytest
+
+from .implement_review import flow_module
+
+pytestmark = pytest.mark.unit
+
+render = flow_module("render")
+
+
+def state(**overrides):
+    base = {
+        "key": "LIB-1",
+        "branch": "ff/LIB-1-x",
+        "round": 2,
+        "rounds_since_reset": 2,
+        "blocked": None,
+        "verdict": "approve",
+        "test_passed": True,
+        "test_artifact": "artifacts/test-r2.txt",
+        "diff_stat": " Foo.java | 3 ++-\n 1 file changed",
+        "summary": "Added the count command.",
+        "assumptions": [
+            {"agent": "implementer", "round": 1, "items": ["dates are ISO"]},
+            {"agent": "reviewer", "round": 1, "items": []},
+        ],
+        "ledger": [
+            {
+                "id": "F1",
+                "round": 1,
+                "severity": "blocking",
+                "text": "no test",
+                "status": "fixed",
+                "argument": "",
+                "reason": "",
+            },
+            {
+                "id": "F2",
+                "round": 1,
+                "severity": "non-blocking",
+                "text": "naming",
+                "status": "disputed",
+                "argument": "matches style",
+                "reason": "still unclear",
+            },
+            {
+                "id": "F3",
+                "round": 2,
+                "severity": "blocking",
+                "text": "edge case",
+                "status": "open",
+                "argument": "",
+                "reason": "",
+            },
+        ],
+    }
+    return {**base, **overrides}
+
+
+def test_page_has_outcome_tests_diff_and_summary():
+    page = render.render_review(state())
+    assert page.startswith("# LIB-1: review after round 2\n")
+    assert "**Outcome:** approved" in page
+    assert "**Tests:** passed (artifacts/test-r2.txt)" in page
+    assert "**Branch:** ff/LIB-1-x" in page
+    assert " Foo.java | 3 ++-" in page
+    assert "Added the count command." in page
+
+
+def test_disputes_are_shown_first_then_open():
+    page = render.render_review(state())
+    assert page.index("F2") < page.index("F3") < page.index("F1")
+    assert "**Open disputes:** 1" in page
+    assert "matches style" in page and "still unclear" in page
+
+
+def test_assumptions_listed_per_agent_and_round():
+    page = render.render_review(state())
+    assert "- implementer, round 1: dates are ISO" in page
+    assert "reviewer, round 1" not in page
+
+
+def test_blocked_page_shows_the_question():
+    page = render.render_review(state(blocked="Which date format?", verdict=None))
+    assert "**Outcome:** blocked" in page
+    assert "Which date format?" in page
+
+
+def test_failed_tests_and_round_limit():
+    page = render.render_review(state(test_passed=False, verdict="revise", rounds_since_reset=3))
+    assert "**Outcome:** round limit reached" in page
+    assert "**Tests:** FAILED" in page
+
+
+def test_empty_ledger():
+    assert "No findings." in render.render_review(state(ledger=[]))
