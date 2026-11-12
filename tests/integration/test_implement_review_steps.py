@@ -1,0 +1,105 @@
+# ABOUTME: Integration tests for the implement-review deterministic steps on a real temp git repo
+# ABOUTME: through the local executor: worktree, tests, per-round commits, diff and cleanup.
+import subprocess
+
+import pytest
+
+from flow_factory.executor import LocalExecutor
+from flow_factory.git import run_git
+
+from ..unit.implement_review import flow_module
+
+pytestmark = pytest.mark.integration
+
+steps = flow_module("steps")
+EX = LocalExecutor()
+
+
+@pytest.fixture
+def project(tmp_path):
+    repo = tmp_path / "project"
+    repo.mkdir()
+    for args in (
+        ["init", "-q", "-b", "main"],
+        ["config", "user.name", "t"],
+        ["config", "user.email", "t@t"],
+    ):
+        subprocess.run(["git", "-C", str(repo), *args], check=True)
+    (repo / "README.md").write_text("hello\n")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "base"], check=True)
+    return repo
+
+
+def head(repo):
+    return run_git(EX, repo, "rev-parse", "HEAD").stdout.strip()
+
+
+def test_create_worktree_on_a_new_branch(project):
+    worktree = project / ".worktrees" / "run-1"
+    base = steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    assert base == head(project)
+    assert (worktree / "README.md").read_text() == "hello\n"
+    assert run_git(EX, worktree, "branch", "--show-current").stdout.strip() == "ff/K-1"
+    # The main checkout stays clean: the worktree folder is excluded.
+    assert run_git(EX, project, "status", "--porcelain").stdout == ""
+
+
+def test_create_worktree_again_reuses_it(project):
+    worktree = project / ".worktrees" / "run-1"
+    first = steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    (worktree / "new.txt").write_text("x")
+    assert steps.create_worktree(EX, project, worktree, "ff/K-1", "main") == first
+    assert (worktree / "new.txt").exists()
+
+
+def test_run_tests_reports_pass_and_output(project):
+    passed, output = steps.run_tests(EX, project, "echo ok; echo warn >&2")
+    assert passed
+    assert "ok" in output and "warn" in output and "exit code: 0" in output
+    passed, output = steps.run_tests(EX, project, "exit 4")
+    assert not passed and "exit code: 4" in output
+
+
+def test_commit_round_commits_changes_once(project):
+    worktree = project / ".worktrees" / "run-1"
+    base = steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    (worktree / "a.txt").write_text("a")
+    sha = steps.commit_round(EX, worktree, "K-1: round 1", base)
+    assert sha == head(worktree)
+    assert run_git(EX, worktree, "log", "-1", "--format=%s").stdout.strip() == "K-1: round 1"
+    # Rerunning the step (after a crash) finds the commit instead of making another.
+    assert steps.commit_round(EX, worktree, "K-1: round 1", base) == sha
+
+
+def test_commit_round_without_changes_makes_no_commit(project):
+    worktree = project / ".worktrees" / "run-1"
+    base = steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    assert steps.commit_round(EX, worktree, "K-1: round 1", base) is None
+    assert head(worktree) == base
+
+
+def test_diff_since_base(project):
+    worktree = project / ".worktrees" / "run-1"
+    base = steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    (worktree / "README.md").write_text("hello\nworld\n")
+    steps.commit_round(EX, worktree, "K-1: round 1", base)
+    stat, patch = steps.diff_since(EX, worktree, base)
+    assert "README.md" in stat and "1 file changed" in stat
+    assert "+world" in patch
+
+
+def test_remove_worktree_keeps_the_branch(project):
+    worktree = project / ".worktrees" / "run-1"
+    steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    assert steps.remove_worktree(EX, project, worktree)
+    assert not worktree.exists()
+    assert "ff/K-1" in run_git(EX, project, "branch", "--list", "ff/K-1").stdout
+
+
+def test_remove_worktree_with_uncommitted_changes_keeps_it(project):
+    worktree = project / ".worktrees" / "run-1"
+    steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    (worktree / "dirty.txt").write_text("x")
+    assert not steps.remove_worktree(EX, project, worktree)
+    assert (worktree / "dirty.txt").exists()
