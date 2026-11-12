@@ -338,6 +338,9 @@ extra_args = []
   session** with "you were interrupted, check `git status` and finish the task".
 - The worktree is never reset automatically. Leftover edits are kept and the agent is told.
 - Deterministic nodes are safe to rerun (a commit step first checks whether its commit exists).
+  Until milestone 4's overwrite-after-kill rule, a node killed after writing an artifact whose
+  content changes on a rerun (test output with timings) fails the rerun with
+  `ArtifactExistsError`.
 - The raw stream-json of each call is written to `runs/<run>/calls/NNN-<node>[-r<round>].jsonl`
   (NNN = the call's number in the run), stderr next to it as `.stderr`, and the generated config
   files in `.config/`. The DB keeps one small row per call (`calls`: node, round, role, session
@@ -471,17 +474,24 @@ human check: approve → done | reject + note → implement | abort → stop
   (default `main`), `--max-rounds` (default 3).
 - Max 3 rounds. After a human reject the round counter continues but the limit resets (3 more
   rounds).
-- Branch `ff/<KEY>-<run id without the flow name>`, created from `--base`. Setup adds the worktree
-  folder to the project's `.git/info/exclude` if it is not ignored, and reuses an existing
-  worktree when it reruns.
+- `--project` must be the top level of a git repository; `--project` and `--plan` are stored as
+  absolute paths. `--key` may only hold letters, digits, `.`, `_` and `-`; `--max-rounds` ≥ 1.
+- Branch `ff/<KEY>-<run id without the flow name>`, created from `--base` (an existing branch of
+  that name is an error). Setup adds the worktree folder to the project's `.git/info/exclude` if
+  it is not ignored, and reuses an existing worktree when it reruns, but only if that folder is
+  really the worktree on the expected branch (a plain folder would make git fall back to the main
+  checkout).
+- Diffs use `--no-ext-diff --no-textconv`, so repo config cannot run code through diff drivers.
 - verify runs `sh -c <test-cmd>` through the executor and writes `test-rN.txt` (output and exit
-  code); a failing test run still goes to review. commit stages everything and commits
-  `<KEY>: round N`; no changes → no commit; a rerun finds an existing commit with that message.
+  code); a failing test run still goes to review. commit stages everything (`git add -A`, so
+  build output that is not gitignored gets committed too) and commits `<KEY>: round N`; no
+  changes → no commit; a rerun finds an existing commit with that message.
 - The implementer gets the plan only in its first (new) session. The reviewer gets the plan, the
   diff (inline up to 60 000 characters; the full diff is `diff-rN.patch`), the test result with
   the last 3 000 characters of output, and the ledger.
-- approve → `finish` removes the worktree and keeps the branch (a worktree with uncommitted
-  changes is kept). abort → END, keeping branch and worktree for inspection.
+- approve → `finish` commits anything left uncommitted (an approved blocked round) as that
+  round's commit, removes the worktree and keeps the branch (if removal fails the worktree is
+  kept). abort → END, keeping branch and worktree for inspection.
 - Profiles (on `local` the shell is the host's, so it is narrow): implementer `Read Edit Write
   Bash(mvn:*) Bash(git status:*) Bash(git diff:*) Bash(git log:*)`, denying git
   commit/push/reset/checkout and the web; reviewer `Read Bash(git diff/log/show:*)`, denying

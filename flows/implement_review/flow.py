@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from flow_factory.agents.runner import Session
 from flow_factory.context import FlowContext
@@ -26,10 +26,19 @@ class Args(BaseModel):
 
     project: Path = Field(description="The git repository to change")
     plan: Path = Field(description="The plan file (plan.mdx)")
-    key: str = Field(description="Ticket key, used in the branch name and commit messages")
+    key: str = Field(
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$",
+        description="Ticket key, used in the branch name and commit messages",
+    )
     test_cmd: str = Field("mvn -B -q test", description="Command that runs the project's tests")
     base: str = Field("main", description="Branch or commit to start from")
-    max_rounds: int = Field(3, description="Review rounds before asking the human")
+    max_rounds: int = Field(3, ge=1, description="Review rounds before asking the human")
+
+    @field_validator("project", "plan")
+    @classmethod
+    def absolute(cls, path: Path) -> Path:
+        # Stored absolute, so `resume` from another folder finds the same files.
+        return path.expanduser().resolve()
 
 
 class HumanCheck(BaseModel):
@@ -51,7 +60,7 @@ class State(TypedDict, total=False):
     test_passed: bool | None
     test_artifact: str | None
     commit: str | None
-    diff_stat: str
+    diff_stat: str | None
     review_output: dict[str, Any]
     verdict: str | None
     ledger: list[dict[str, Any]]
@@ -129,6 +138,7 @@ def build(ctx: FlowContext) -> StateGraph:
             "verdict": None,
             "test_passed": None,
             "test_artifact": None,
+            "diff_stat": None,
         }
 
     def verify(state: State) -> State:
@@ -201,6 +211,13 @@ def build(ctx: FlowContext) -> StateGraph:
         return routes.on_human_answer(state, answer.model_dump())
 
     def finish(state: State) -> State:
+        # An approved blocked round never went through commit; keep its edits on the branch.
+        steps.commit_round(
+            ctx.executor(READWRITE),
+            Path(state["worktree"]),
+            f"{args.key}: round {state['round']}",
+            state["base_sha"],
+        )
         removed = steps.remove_worktree(
             ctx.executor(READWRITE), Path(state["project"]), Path(state["worktree"])
         )

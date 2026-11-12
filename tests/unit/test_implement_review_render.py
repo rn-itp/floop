@@ -100,3 +100,26 @@ def test_empty_ledger():
 def test_tests_not_run_when_blocked():
     page = render.render_review(state(blocked="q?", test_passed=None, test_artifact=None))
     assert "**Tests:** not run" in page
+
+
+def test_findings_sorted_by_number():
+    many = [
+        {
+            "id": f"F{n}",
+            "round": 1,
+            "severity": "blocking",
+            "text": f"t{n}",
+            "status": "open",
+            "argument": "",
+            "reason": "",
+        }
+        for n in (10, 2, 1)
+    ]
+    page = render.render_review(state(ledger=many))
+    assert page.index("**F1**") < page.index("**F2**") < page.index("**F10**")
+
+
+def test_blocked_round_has_no_stale_diff():
+    page = render.render_review(state(blocked="q?", diff_stat=None))
+    assert "Not reviewed this round." in page
+    assert "Foo.java" not in page

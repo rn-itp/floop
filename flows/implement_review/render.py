@@ -21,9 +21,12 @@ def render_review(state: dict[str, Any]) -> str:
     if state.get("blocked"):
         lines += ["", "## The implementer is blocked", "", state["blocked"]]
     lines += ["", "## Summary", "", state.get("summary") or "(none)"]
-    lines += ["", "## Diff", "", "```", state.get("diff_stat") or "(no changes)", "```"]
+    if state.get("diff_stat") is None:
+        lines += ["", "## Diff", "", "Not reviewed this round."]
+    else:
+        lines += ["", "## Diff", "", "```", state["diff_stat"] or "(no changes)", "```"]
     lines += ["", "## Findings", ""]
-    ledger = sorted(state["ledger"], key=lambda f: (STATUS_ORDER[f["status"]], f["id"]))
+    ledger = sorted(state["ledger"], key=lambda f: (STATUS_ORDER[f["status"]], int(f["id"][1:])))
     if not ledger:
         lines.append("No findings.")
     for f in ledger:

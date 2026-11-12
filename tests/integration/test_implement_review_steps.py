@@ -103,3 +103,60 @@ def test_remove_worktree_with_uncommitted_changes_keeps_it(project):
     (worktree / "dirty.txt").write_text("x")
     assert not steps.remove_worktree(EX, project, worktree)
     assert (worktree / "dirty.txt").exists()
+
+
+def test_folder_that_is_not_the_worktree_is_refused(project):
+    worktree = project / ".worktrees" / "run-1"
+    worktree.mkdir(parents=True)
+    with pytest.raises(steps.WorktreeError, match="not the worktree"):
+        steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+
+
+def test_worktree_on_another_branch_is_refused(project):
+    worktree = project / ".worktrees" / "run-1"
+    steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    with pytest.raises(steps.WorktreeError, match="ff/K-2"):
+        steps.create_worktree(EX, project, worktree, "ff/K-2", "main")
+
+
+def test_existing_branch_name_is_refused(project):
+    run_git(EX, project, "branch", "ff/K-1")
+    with pytest.raises(Exception, match="ff/K-1"):
+        steps.create_worktree(EX, project, project / ".worktrees" / "run-1", "ff/K-1", "main")
+
+
+def test_project_must_be_the_repository_top_level(project):
+    sub = project / "sub"
+    sub.mkdir()
+    with pytest.raises(steps.WorktreeError, match="top level"):
+        steps.create_worktree(EX, sub, sub / ".worktrees" / "run-1", "ff/K-1", "main")
+
+
+def test_exclude_is_written_once(project):
+    for n in (1, 2):
+        steps.create_worktree(EX, project, project / ".worktrees" / f"run-{n}", f"ff/K-{n}", "main")
+    exclude = (project / ".git" / "info" / "exclude").read_text()
+    assert exclude.count("/.worktrees/") == 1
+
+
+def test_exclude_not_written_when_already_gitignored(project):
+    (project / ".gitignore").write_text(".worktrees/\n")
+    run_git(EX, project, "add", ".gitignore")
+    run_git(EX, project, "commit", "-q", "-m", "ignore")
+    steps.create_worktree(EX, project, project / ".worktrees" / "run-1", "ff/K-1", "main")
+    assert "/.worktrees/" not in (project / ".git" / "info" / "exclude").read_text()
+
+
+def test_diff_ignores_external_diff_from_repo_config(project):
+    marker = project.parent / "ext-diff-ran"
+    script = project.parent / "ext.sh"
+    script.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    script.chmod(0o755)
+    worktree = project / ".worktrees" / "run-1"
+    base = steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    run_git(EX, project, "config", "diff.external", str(script))
+    (worktree / "README.md").write_text("changed\n")
+    steps.commit_round(EX, worktree, "K-1: round 1", base)
+    _, patch = steps.diff_since(EX, worktree, base)
+    assert "+changed" in patch
+    assert not marker.exists()

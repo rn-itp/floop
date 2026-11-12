@@ -6,11 +6,27 @@ from flow_factory.executor import Executor
 from flow_factory.git import run_git
 
 
+class WorktreeError(Exception):
+    """The project or the worktree folder is not what the flow expects."""
+
+
+def _toplevel(ex: Executor, folder: Path) -> Path:
+    return Path(run_git(ex, folder, "rev-parse", "--show-toplevel").stdout.strip()).resolve()
+
+
 def create_worktree(ex: Executor, project: Path, worktree: Path, branch: str, base: str) -> str:
     """Create `branch` from `base` in a new worktree and return the base commit. Safe to rerun:
     an existing worktree is reused and its base is the merge base with `base`."""
+    if _toplevel(ex, project) != project.resolve():
+        raise WorktreeError(f"{project} is not the top level of a git repository")
     _exclude(ex, project, worktree)
     if worktree.exists():
+        # A folder without its own .git would make git fall back to the main checkout.
+        if _toplevel(ex, worktree) != worktree.resolve():
+            raise WorktreeError(f"{worktree} exists but is not the worktree of this run")
+        current = run_git(ex, worktree, "branch", "--show-current").stdout.strip()
+        if current != branch:
+            raise WorktreeError(f"{worktree} is on branch {current!r}, expected {branch!r}")
         return run_git(ex, worktree, "merge-base", "HEAD", base).stdout.strip()
     base_sha = run_git(ex, project, "rev-parse", "--verify", f"{base}^{{commit}}").stdout.strip()
     run_git(ex, project, "worktree", "add", "-q", "-b", branch, str(worktree), base_sha)
@@ -51,8 +67,10 @@ def commit_round(ex: Executor, worktree: Path, message: str, base_sha: str) -> s
 
 
 def diff_since(ex: Executor, worktree: Path, base_sha: str) -> tuple[str, str]:
-    stat = run_git(ex, worktree, "diff", "--stat", base_sha, "HEAD").stdout
-    patch = run_git(ex, worktree, "diff", base_sha, "HEAD").stdout
+    # No external diff drivers or textconv filters from repo config: they would run code.
+    plain = ("diff", "--no-ext-diff", "--no-textconv")
+    stat = run_git(ex, worktree, *plain, "--stat", base_sha, "HEAD").stdout
+    patch = run_git(ex, worktree, *plain, base_sha, "HEAD").stdout
     return stat, patch
 
 
