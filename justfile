@@ -17,21 +17,21 @@ sbx-template tag="flow-factory-java:latest":
 test-unit:
     uv run pytest -m unit
 
-# Integration tests (real LangGraph, SQLite, files)
+# Integration tests (real LangGraph, SQLite, files; without sbx)
 test-integration:
-    uv run pytest -m integration
+    uv run pytest -m "integration and not sbx"
 
-# End-to-end tests (the CLI as a subprocess)
+# End-to-end tests (the CLI as a subprocess; without sbx)
 e2e:
-    uv run pytest -m e2e
+    uv run pytest -m "e2e and not sbx"
 
-# implement-review on a copy of the demo project, on Haiku (slow, costs money; not in `test`)
+# implement-review on a copy of the demo project in sbx, on Haiku (slow, costs money; not in `test`)
 e2e-demo:
     uv run pytest -m demo
 
 # The slow tests: Haiku durability e2e and everything in sbx (needs `just sbx-template`; not in `test`)
 e2e-tests:
-    uv run pytest -m "slow or sbx"
+    uv run pytest -m "(slow or sbx) and not demo"
 
 # All tests (without the slow, sbx and demo tests)
 test:

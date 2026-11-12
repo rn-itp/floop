@@ -54,3 +54,14 @@ def test_refused_profile_stops_the_run_before_it_starts(ff, ff_home, tmp_path, w
     assert "Traceback" not in result.stderr
     assert result.stdout == ""
     assert len(ff("status").stdout.splitlines()) == 1  # header only: no run was created
+
+
+def test_profile_below_min_executor_stops_the_run_before_it_starts(ff, ff_home, workdir):
+    config = (ff_home / "config.toml").read_text()
+    (ff_home / "config.toml").write_text('min_executor = "sbx"\n' + config)
+    result = ff("run", "toy-agent", "--cwd", str(workdir), check=False)
+    assert result.returncode == 1
+    assert result.stderr.startswith("error: ")
+    assert "echo.toml" in result.stderr and 'below min_executor = "sbx"' in result.stderr
+    assert "Traceback" not in result.stderr
+    assert len(ff("status").stdout.splitlines()) == 1  # header only: no run was created
