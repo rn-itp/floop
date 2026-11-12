@@ -46,8 +46,11 @@ def _exclude(ex: Executor, project: Path, worktree: Path) -> None:
         f.write(f"\n/{rel}/\n")
 
 
-def run_tests(ex: Executor, worktree: Path, command: str) -> tuple[bool, str]:
-    done = ex.run(["sh", "-c", f"exec 2>&1\n{command}"], cwd=worktree)
+def run_tests(
+    ex: Executor, worktree: Path, command: str, timeout_s: float | None = None
+) -> tuple[bool, str]:
+    """Run the test command; ExecutorTimeout (the step fails) when it outlives `timeout_s`."""
+    done = ex.run(["sh", "-c", f"exec 2>&1\n{command}"], cwd=worktree, timeout=timeout_s)
     output = f"$ {command}\n{done.stdout}\nexit code: {done.returncode}\n"
     return done.returncode == 0, output
 

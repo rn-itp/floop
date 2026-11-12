@@ -29,3 +29,10 @@ def test_bad_keys_refused(key):
 def test_max_rounds_at_least_one():
     with pytest.raises(ValidationError, match="max_rounds"):
         flow.Args(project=Path("/p"), plan=Path("/plan"), key="K-1", max_rounds=0)
+
+
+def test_test_timeout_defaults_to_fifteen_minutes_and_must_be_positive():
+    args = flow.Args(project=Path("/p"), plan=Path("/plan"), key="K-1")
+    assert args.test_timeout_min == 15
+    with pytest.raises(ValidationError, match="test_timeout_min"):
+        flow.Args(project=Path("/p"), plan=Path("/plan"), key="K-1", test_timeout_min=0)

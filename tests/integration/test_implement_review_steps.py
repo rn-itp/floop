@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from flow_factory.executor import LocalExecutor
+from flow_factory.executor import ExecutorTimeout, LocalExecutor
 from flow_factory.git import run_git
 
 from ..unit.implement_review import flow_module
@@ -160,3 +160,8 @@ def test_diff_ignores_external_diff_from_repo_config(project):
     _, patch = steps.diff_since(EX, worktree, base)
     assert "+changed" in patch
     assert not marker.exists()
+
+
+def test_run_tests_times_out(project):
+    with pytest.raises(ExecutorTimeout, match="timed out after 0.005 min"):
+        steps.run_tests(EX, project, "sleep 5", timeout_s=0.3)

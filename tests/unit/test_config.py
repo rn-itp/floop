@@ -104,3 +104,17 @@ def test_model_override_must_be_a_string(tmp_path):
     write_config(tmp_path, "flow_paths = []\nmodel_override = 3\n")
     with pytest.raises(ConfigError, match="model_override"):
         load_config(tmp_path)
+
+
+def test_command_timeout_defaults_to_ten_minutes(tmp_path):
+    write_config(tmp_path, "flow_paths = []\n")
+    assert load_config(tmp_path).command_timeout_min == 10
+    write_config(tmp_path, "flow_paths = []\ncommand_timeout_min = 2.5\n")
+    assert load_config(tmp_path).command_timeout_min == 2.5
+
+
+@pytest.mark.parametrize("value", ["0", "-1", '"10"', "true"])
+def test_command_timeout_must_be_a_positive_number(tmp_path, value):
+    write_config(tmp_path, f"flow_paths = []\ncommand_timeout_min = {value}\n")
+    with pytest.raises(ConfigError, match="command_timeout_min"):
+        load_config(tmp_path)

@@ -31,6 +31,9 @@ class Args(BaseModel):
         description="Ticket key, used in the branch name and commit messages",
     )
     test_cmd: str = Field("mvn -B -q test", description="Command that runs the project's tests")
+    test_timeout_min: float = Field(
+        15, gt=0, description="Minutes the test command may run before the step fails"
+    )
     base: str = Field("main", description="Branch or commit to start from")
     max_rounds: int = Field(3, ge=1, description="Review rounds before asking the human")
 
@@ -143,7 +146,10 @@ def build(ctx: FlowContext) -> StateGraph:
 
     def verify(state: State) -> State:
         passed, output = steps.run_tests(
-            ctx.executor(READWRITE), Path(state["worktree"]), args.test_cmd
+            ctx.executor(READWRITE),
+            Path(state["worktree"]),
+            args.test_cmd,
+            timeout_s=args.test_timeout_min * 60,
         )
         rel = ctx.write_artifact(f"test-r{state['round']}.txt", output)
         return {"test_passed": passed, "test_artifact": rel}

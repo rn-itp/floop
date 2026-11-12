@@ -5,6 +5,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+DEFAULT_COMMAND_TIMEOUT_MIN = 10
 # Executors this version can run. sbx and docker come later.
 AVAILABLE_EXECUTORS = ("local",)
 
@@ -25,6 +26,8 @@ class Config:
     opener: str | None
     isolation: dict[str, IsolationProfile] = field(default_factory=dict)
     model_override: str | None = None
+    command_timeout_min: float = DEFAULT_COMMAND_TIMEOUT_MIN
+    """Default timeout for commands run through an executor (not for agent calls)."""
     """When set, every agent call uses this model instead of its profile's (tests use Haiku)."""
 
 
@@ -56,6 +59,9 @@ def load_config(home: Path) -> Config:
     model_override = data.get("model_override")
     if model_override is not None and not isinstance(model_override, str):
         raise ConfigError(f"{path}: model_override must be a string")
+    timeout = data.get("command_timeout_min", DEFAULT_COMMAND_TIMEOUT_MIN)
+    if isinstance(timeout, bool) or not isinstance(timeout, int | float) or timeout <= 0:
+        raise ConfigError(f"{path}: command_timeout_min must be a number of minutes above 0")
     isolation = _isolation_profiles(path, data.get("isolation", {}))
     return Config(
         home=home,
@@ -63,6 +69,7 @@ def load_config(home: Path) -> Config:
         opener=opener,
         isolation=isolation,
         model_override=model_override,
+        command_timeout_min=timeout,
     )
 
 
