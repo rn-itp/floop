@@ -3,6 +3,7 @@
 import os
 import signal
 import sqlite3
+import subprocess
 import threading
 import time
 import uuid
@@ -240,6 +241,19 @@ class AgentRunner:
         if not hasattr(self._local, "conn"):
             self._local.conn = db.open_db(self.config.home / "factory.db")
         return self._local.conn
+
+
+def kill_leftover_agent(pid: int) -> bool:
+    """Kill the process group of an agent call left over from a crashed run. Only a live process
+    whose command names claude is killed (the pid may have been reused). True if killed."""
+    ps = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+    if ps.returncode != 0 or "claude" not in ps.stdout:
+        return False
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
 
 
 def _record_activity(conn, run_id: str, seq: int, label: str) -> None:
