@@ -17,20 +17,29 @@ key.
 
 ## Status
 
-Milestones 1 and 2 done: the CLI runs flows durably on SQLite, with gates, `resume` after a
-crash, and `graph`; flow nodes can call Claude Code (`ctx.agent.run`) through the local executor,
-and `show` lists each call and its trace. Try it with the toy flows:
+Milestones 1–3 done: the CLI runs flows durably on SQLite, with gates, `resume` after a crash,
+and `graph`; flow nodes call Claude Code (`ctx.agent.run`) through the local executor; and the
+`implement-review` flow implements a plan in a git worktree, reviews it in a loop and asks you.
 
 ```bash
 uv sync
 mkdir -p ~/.flow-factory
-printf 'flow_paths = ["%s/flows"]\n[isolation.local]\nexecutor = "local"\n' "$PWD" \
-  > ~/.flow-factory/config.toml
-uv run flow-factory run toy
-uv run flow-factory respond <run-id> --set decision=approve
-uv run flow-factory run toy-agent --cwd /tmp --word kiwi   # one Haiku call
-uv run flow-factory show <run-id> --call 1
+cat > ~/.flow-factory/config.toml <<EOF
+flow_paths = ["$PWD/flows"]
+[isolation.local]
+executor = "local"
+[isolation.workspace-readwrite]
+executor = "local"
+[isolation.workspace-readonly]
+executor = "local"
+EOF
+just demo-reset
+uv run flow-factory run implement-review --project ~/scratch/ff-demo \
+  --plan path/to/plan.mdx --key LIB-1
+uv run flow-factory respond <run-id> --set decision=approve   # or reject --set note=...
 ```
+
+`local` runs agents on your machine without isolation (sbx comes in milestone 5).
 
 See:
 
