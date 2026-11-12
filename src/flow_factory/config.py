@@ -2,8 +2,11 @@
 # ABOUTME: config.toml. Security-relevant settings only ever come from this file.
 import os
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+# Executors this version can run. sbx and docker come later.
+AVAILABLE_EXECUTORS = ("local",)
 
 
 class ConfigError(Exception):
@@ -11,10 +14,16 @@ class ConfigError(Exception):
 
 
 @dataclass(frozen=True)
+class IsolationProfile:
+    executor: str
+
+
+@dataclass(frozen=True)
 class Config:
     home: Path
     flow_paths: list[Path]
     opener: str | None
+    isolation: dict[str, IsolationProfile] = field(default_factory=dict)
 
 
 def factory_home() -> Path:
@@ -42,7 +51,31 @@ def load_config(home: Path) -> Config:
     opener = data.get("opener")
     if opener is not None and not isinstance(opener, str):
         raise ConfigError(f"{path}: opener must be a string")
-    return Config(home=home, flow_paths=flow_paths, opener=opener)
+    isolation = _isolation_profiles(path, data.get("isolation", {}))
+    return Config(home=home, flow_paths=flow_paths, opener=opener, isolation=isolation)
+
+
+def _isolation_profiles(path: Path, raw: object) -> dict[str, IsolationProfile]:
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path}: isolation must be a table of profiles")
+    profiles = {}
+    for name, table in raw.items():
+        where = f"{path}: [isolation.{name}]"
+        if not isinstance(table, dict):
+            raise ConfigError(f"{where} must be a table")
+        unknown = sorted(set(table) - {"executor"})
+        if unknown:
+            raise ConfigError(f"{where} has unknown keys: {', '.join(unknown)}")
+        executor = table.get("executor")
+        if not isinstance(executor, str):
+            raise ConfigError(f'{where} needs executor = "<name>"')
+        if executor not in AVAILABLE_EXECUTORS:
+            raise ConfigError(
+                f"{where}: executor {executor!r} is not available "
+                f"(available: {', '.join(AVAILABLE_EXECUTORS)})"
+            )
+        profiles[name] = IsolationProfile(executor=executor)
+    return profiles
 
 
 def _resolve(home: Path, raw: str) -> Path:

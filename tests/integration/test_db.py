@@ -1,5 +1,6 @@
 # ABOUTME: Integration tests for the factory database (runs and steps tables) on a real SQLite
 # ABOUTME: file: round trips, ordering, step sequence numbers and persistence across reopen.
+import threading
 import time
 from pathlib import Path
 
@@ -101,3 +102,69 @@ def test_claim_is_compare_and_set(tmp_path):
     assert db.claim_run(conn, "r", pid=100, expected_status="waiting", expected_pid=7)
     assert not db.claim_run(conn, "r", pid=200, expected_status="waiting", expected_pid=7)
     assert db.get_run(conn, "r").pid == 100
+
+
+def test_call_lifecycle(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    seq = db.call_started(conn, "r", "implement", 2, "implementer", "sid-1", resumed=False)
+    call = db.get_call(conn, "r", seq)
+    assert (call.seq, call.node, call.round, call.role) == (1, "implement", 2, "implementer")
+    assert (call.session_id, call.resumed, call.status, call.pid) == (
+        "sid-1",
+        False,
+        "running",
+        None,
+    )
+    db.call_pid(conn, "r", seq, 4321)
+    db.call_ended(
+        conn,
+        "r",
+        seq,
+        status="done",
+        exit_code=0,
+        session_id="sid-2",
+        cost_usd=0.01,
+        num_turns=3,
+        permission_denials=[{"tool_name": "Write"}],
+        error=None,
+    )
+    call = db.get_call(conn, "r", seq)
+    assert (call.pid, call.status, call.exit_code, call.session_id) == (4321, "done", 0, "sid-2")
+    assert (call.cost_usd, call.num_turns) == (0.01, 3)
+    assert call.permission_denials == [{"tool_name": "Write"}]
+    assert call.ended_at is not None and call.started_at <= call.ended_at
+
+
+def test_calls_numbered_per_run(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("a", 1.0))
+    db.create_run(conn, make_run("b", 1.0))
+    db.call_started(conn, "a", "x", None, "r", "s1", resumed=False)
+    db.call_started(conn, "a", "y", None, "r", "s1", resumed=True)
+    db.call_started(conn, "b", "x", None, "r", "s2", resumed=False)
+    assert [(c.seq, c.node, c.resumed) for c in db.list_calls(conn, "a")] == [
+        (1, "x", False),
+        (2, "y", True),
+    ]
+    assert [c.seq for c in db.list_calls(conn, "b")] == [1]
+    assert db.get_call(conn, "a", 9) is None
+
+
+def test_concurrent_calls_get_distinct_seqs(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+
+    def start_many():
+        # Like parallel nodes: each thread has its own connection to the same file.
+        own = db.open_db(tmp_path / "factory.db")
+        for _ in range(25):
+            db.call_started(own, "r", "n", None, "role", "s", resumed=False)
+        own.close()
+
+    threads = [threading.Thread(target=start_many) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert [c.seq for c in db.list_calls(conn, "r")] == list(range(1, 101))

@@ -17,14 +17,19 @@ key.
 
 ## Status
 
-Milestone 1 (skeleton, no LLM) done: the CLI runs flows durably on SQLite, with gates, `resume`
-after a crash, and `graph`. Try it with the toy flow:
+Milestones 1 and 2 done: the CLI runs flows durably on SQLite, with gates, `resume` after a
+crash, and `graph`; flow nodes can call Claude Code (`ctx.agent.run`) through the local executor,
+and `show` lists each call and its trace. Try it with the toy flows:
 
 ```bash
 uv sync
-mkdir -p ~/.flow-factory && echo "flow_paths = [\"$PWD/flows\"]" > ~/.flow-factory/config.toml
+mkdir -p ~/.flow-factory
+printf 'flow_paths = ["%s/flows"]\n[isolation.local]\nexecutor = "local"\n' "$PWD" \
+  > ~/.flow-factory/config.toml
 uv run flow-factory run toy
 uv run flow-factory respond <run-id> --set decision=approve
+uv run flow-factory run toy-agent --cwd /tmp --word kiwi   # one Haiku call
+uv run flow-factory show <run-id> --call 1
 ```
 
 See:

@@ -17,6 +17,7 @@ from langgraph.types import Command
 from pydantic import BaseModel
 
 from flow_factory import db
+from flow_factory.agents.runner import AgentRunner, check_agents
 from flow_factory.config import Config
 from flow_factory.context import FlowContext
 from flow_factory.discovery import FlowSpec, load_flow
@@ -51,6 +52,7 @@ def new_run_id(flow: str) -> str:
 
 
 def start_run(config: Config, spec: FlowSpec, args: BaseModel, out: TextIO) -> tuple[str, Outcome]:
+    check_agents(config, spec.dir)
     conn = db.open_db(db_path(config))
     run_id = new_run_id(spec.name)
     now = time.time()
@@ -96,10 +98,12 @@ def continue_run(
 
 
 def build_graph(config: Config, spec: FlowSpec, args: BaseModel | None, run_id: str | None):
+    folder = run_dir(config, run_id) if run_id else None
     ctx = FlowContext(
         run_id=run_id,
-        run_dir=run_dir(config, run_id) if run_id else None,
+        run_dir=folder,
         args=args,
+        agent=AgentRunner(config, run_id, folder, spec.dir) if run_id else None,
     )
     saver_conn = sqlite3.connect(db_path(config), check_same_thread=False, timeout=30)
     return spec.build(ctx).compile(checkpointer=SqliteSaver(saver_conn)), saver_conn

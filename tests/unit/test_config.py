@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory.config import ConfigError, factory_home, load_config
+from flow_factory.config import ConfigError, IsolationProfile, factory_home, load_config
 
 pytestmark = pytest.mark.unit
 
@@ -62,3 +62,32 @@ def test_home_from_env(tmp_path, monkeypatch):
     assert factory_home() == tmp_path
     monkeypatch.delenv("FLOW_FACTORY_HOME")
     assert factory_home() == Path.home() / ".flow-factory"
+
+
+def test_isolation_profiles_map_names_to_executors(tmp_path):
+    write_config(tmp_path, 'flow_paths = []\n[isolation.workspace-readwrite]\nexecutor = "local"\n')
+    config = load_config(tmp_path)
+    assert config.isolation == {"workspace-readwrite": IsolationProfile(executor="local")}
+
+
+def test_no_isolation_profiles_by_default(tmp_path):
+    write_config(tmp_path, "flow_paths = []\n")
+    assert load_config(tmp_path).isolation == {}
+
+
+def test_isolation_profile_needs_executor(tmp_path):
+    write_config(tmp_path, "flow_paths = []\n[isolation.rw]\n")
+    with pytest.raises(ConfigError, match="isolation.rw"):
+        load_config(tmp_path)
+
+
+def test_isolation_profile_unknown_key_refused(tmp_path):
+    write_config(tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "local"\nmout = "ro"\n')
+    with pytest.raises(ConfigError, match="mout"):
+        load_config(tmp_path)
+
+
+def test_isolation_executor_not_available_refused(tmp_path):
+    write_config(tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "sbx"\n')
+    with pytest.raises(ConfigError, match="sbx"):
+        load_config(tmp_path)

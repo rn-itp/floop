@@ -1,9 +1,11 @@
-# ABOUTME: FlowContext is what a flow's build(ctx) receives: the run id, run folder and parsed
-# ABOUTME: args, plus write-once artifact files stored as paths relative to the run folder.
+# ABOUTME: FlowContext is what a flow's build(ctx) receives: the run id, run folder, parsed args,
+# ABOUTME: the agent runner (ctx.agent) and write-once artifacts stored relative to the run folder.
 from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import BaseModel
+
+from flow_factory.agents.runner import AgentRunner
 
 ARTIFACTS_DIR = "artifacts"
 
@@ -17,6 +19,8 @@ class FlowContext:
     run_id: str | None
     run_dir: Path | None
     args: BaseModel | None
+    agent: AgentRunner | None = None
+    """Runs agent calls from inside a node; None when the graph is only drawn."""
 
     def write_artifact(self, name: str, content: str | bytes) -> str:
         if self.run_dir is None:

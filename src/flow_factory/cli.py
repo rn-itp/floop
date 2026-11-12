@@ -12,6 +12,9 @@ import typer
 from pydantic import BaseModel
 
 from flow_factory import db, engine, graph_view
+from flow_factory.agents.profile import ProfileError
+from flow_factory.agents.runner import CALLS_DIR, call_stem
+from flow_factory.agents.stream import format_trace, parse
 from flow_factory.config import Config, ConfigError, factory_home, load_config
 from flow_factory.context import FlowContext
 from flow_factory.discovery import FlowError, args_command, find_flow, load_flow
@@ -39,10 +42,11 @@ def _config() -> Config:
 @contextmanager
 def _clean_errors() -> Iterator[None]:
     """Turn expected failures (a broken or missing flow, a run taken by another process) into
-    one `error:` line and exit code 1 instead of a traceback."""
+    one `error:` line and exit code 1 instead of a traceback. A profile the agent adapter cannot
+    honour is one of them."""
     try:
         yield
-    except (FlowError, engine.RunClaimedError) as exc:
+    except (FlowError, ProfileError, engine.RunClaimedError) as exc:
         _fail(str(exc))
 
 
@@ -129,7 +133,8 @@ def run(ctx: typer.Context, flow: str) -> None:
 
 
 def _start(config: Config, spec, args: BaseModel) -> None:
-    run_id, outcome = engine.start_run(config, spec, args, sys.stdout)
+    with _clean_errors():
+        run_id, outcome = engine.start_run(config, spec, args, sys.stdout)
     try:
         _report(config, run_id, outcome)
     except typer.Exit as exc:
@@ -148,10 +153,18 @@ def status() -> None:
 
 
 @app.command()
-def show(run_id: str) -> None:
-    """Show the steps, gate and artifacts of one run. Opens nothing."""
+def show(
+    run_id: str,
+    call: Annotated[
+        int | None, typer.Option("--call", help="Print the trace of agent call N")
+    ] = None,
+) -> None:
+    """Show the steps, agent calls, gate and artifacts of one run. Opens nothing."""
     config = _config()
     run = _run_row(config, run_id)
+    if call is not None:
+        _show_call(config, run.id, call)
+        return
     current = _status(run)
     typer.echo(f"run      {run.id}")
     typer.echo(f"flow     {run.flow} ({run.flow_dir})")
@@ -163,10 +176,42 @@ def show(run_id: str) -> None:
     for s in db.list_steps(db.open_db(engine.db_path(config)), run.id):
         took = "" if s.ended_at is None else f"{s.ended_at - s.started_at:.1f}s"
         typer.echo(f"  {s.seq:>3}  {s.node:<20} {took:>8}  {s.status}")
+    calls = db.list_calls(db.open_db(engine.db_path(config)), run.id)
+    typer.echo("calls:" if calls else "calls: none")
+    for c in calls:
+        took = "" if c.ended_at is None else f"{c.ended_at - c.started_at:.1f}s"
+        cost = "" if c.cost_usd is None else f"${c.cost_usd:.4f}"
+        label = "-" if c.round is None else f"r{c.round}"
+        typer.echo(
+            f"  {c.seq:>3}  {c.node:<20} {c.role:<14} {c.status:<8} {label:<4} {took:>8} "
+            f"{cost:>8}  {c.session_id}"
+        )
     if current == "waiting":
         with _clean_errors():
             payload, _ = _waiting_gate(config, run)
         _print_gate(config, run.id, payload)
+
+
+def _show_call(config: Config, run_id: str, seq: int) -> None:
+    call = db.get_call(db.open_db(engine.db_path(config)), run_id, seq)
+    if call is None:
+        _fail(f"run {run_id} has no agent call {seq}")
+    typer.echo(
+        f"call {call.seq}: {call.role} in {call.node}, {call.status}, session {call.session_id}"
+    )
+    if call.error:
+        typer.echo(f"error: {call.error}")
+    path = (
+        engine.run_dir(config, run_id)
+        / CALLS_DIR
+        / f"{call_stem(call.seq, call.node, call.round)}.jsonl"
+    )
+    if not path.exists():
+        typer.echo(f"(no transcript at {path})")
+        return
+    with path.open() as f:
+        for line in format_trace(parse(f)):
+            typer.echo(line)
 
 
 @app.command()

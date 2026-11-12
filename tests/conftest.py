@@ -17,6 +17,7 @@ def ff_home(tmp_path: Path) -> Path:
     home.mkdir()
     (home / "config.toml").write_text(
         f'flow_paths = ["{(REPO / "flows").as_posix()}"]\nopener = "true"\n'
+        '[isolation.local]\nexecutor = "local"\n'
     )
     return home
 
