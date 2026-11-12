@@ -20,7 +20,7 @@ from flow_factory.context import FlowContext
 from flow_factory.discovery import FlowError, args_command, find_flow, load_flow
 from flow_factory.flow_hash import flow_hash
 from flow_factory.gate import AnswerError, parse_set_args, resolve_schema, validate_answer
-from flow_factory.run_status import display_status, pid_alive
+from flow_factory.run_status import activity_text, display_status, pid_alive
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -61,6 +61,18 @@ def _status(run: db.RunRow) -> str:
     age = None if run.heartbeat_at is None else time.time() - run.heartbeat_at
     alive = run.pid is not None and pid_alive(run.pid)
     return display_status(run.status, alive, age)
+
+
+def _activity(conn, run_id: str, status: str) -> str:
+    """The last activity of the run's newest unfinished agent call, for a running or dead run.
+    A waiting, done or failed run shows none, even if a call row was left open by a crash."""
+    if status not in ("running", "dead"):
+        return ""
+    open_calls = [c for c in db.list_calls(conn, run_id) if c.status == "running"]
+    if not open_calls:
+        return ""
+    c = open_calls[-1]
+    return activity_text(c.node, c.round, c.last_event_at, c.last_event, time.time())
 
 
 def _when(ts: float | None) -> str:
@@ -146,10 +158,14 @@ def _start(config: Config, spec, args: BaseModel) -> None:
 def status() -> None:
     """List all runs and their status."""
     config = _config()
-    runs = db.list_runs(db.open_db(engine.db_path(config)))
-    typer.echo(f"{'RUN':<36} {'FLOW':<20} {'STATUS':<8} UPDATED")
+    conn = db.open_db(engine.db_path(config))
+    runs = db.list_runs(conn)
+    typer.echo(f"{'RUN':<44} {'FLOW':<18} {'STATUS':<8} {'UPDATED':<19}  ACTIVITY")
     for r in runs:
-        typer.echo(f"{r.id:<36} {r.flow:<20} {_status(r):<8} {_when(r.updated_at)}")
+        current = _status(r)
+        line = f"{r.id:<44} {r.flow:<18} {current:<8} {_when(r.updated_at):<19}"
+        activity = _activity(conn, r.id, current)
+        typer.echo(f"{line}  {activity}" if activity else line)
 
 
 @app.command()
@@ -169,6 +185,9 @@ def show(
     typer.echo(f"run      {run.id}")
     typer.echo(f"flow     {run.flow} ({run.flow_dir})")
     typer.echo(f"status   {current}")
+    activity = _activity(db.open_db(engine.db_path(config)), run.id, current)
+    if activity:
+        typer.echo(f"activity {activity}")
     typer.echo(f"created  {_when(run.created_at)}")
     if run.error:
         typer.echo(f"error    {run.error}")

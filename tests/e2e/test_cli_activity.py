@@ -1,0 +1,86 @@
+# ABOUTME: E2E test of agent activity in `status` and `show`: a Haiku agent runs `sleep 8`, the
+# ABOUTME: CLI shows that while it runs, and still shows it after the run is killed (dead).
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+import pytest
+
+from flow_factory import db
+
+from ..conftest import REPO
+
+pytestmark = pytest.mark.e2e
+
+PROMPT = (
+    "Run the shell command `sleep 8` with the Bash tool and wait for it. "
+    "Then put the word $word in the word field.\n"
+)
+
+
+def wait_for(check, timeout=90.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = check()
+        if value:
+            return value
+        time.sleep(0.5)
+    raise AssertionError("condition not met in time")
+
+
+def row_of(ff, run_id: str) -> str:
+    return next(line for line in ff("status").stdout.splitlines() if line.startswith(run_id))
+
+
+def row_with(ff, run_id: str, text: str) -> str | None:
+    row = row_of(ff, run_id)
+    return row if text in row else None
+
+
+def test_status_and_show_report_the_running_agent(ff, ff_home, tmp_path):
+    flows = tmp_path / "my-flows"
+    shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
+    folder = flows / "toy_agent"
+    (folder / "prompts" / "echo.md").write_text(PROMPT)
+    profile = folder / "agents" / "echo.toml"
+    profile.write_text(profile.read_text() + '\n[tools]\nallow = ["Bash(sleep:*)"]\n')
+    config = (ff_home / "config.toml").read_text()
+    (ff_home / "config.toml").write_text(
+        config.replace((REPO / "flows").as_posix(), flows.as_posix())
+    )
+
+    env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "flow_factory.cli", "run", "toy-agent", "--cwd", str(tmp_path)],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    conn = db.open_db(ff_home / "factory.db")
+    agent_pid = None
+    try:
+        run_id = proc.stdout.readline().split()[1]
+        running = wait_for(lambda: row_with(ff, run_id, "Bash: sleep 8"))
+        assert " running " in running
+        assert "ask r1, " in running
+        assert "Bash: sleep 8" in ff("show", run_id).stdout
+
+        agent_pid = db.list_calls(conn, run_id)[-1].pid
+        os.kill(proc.pid, signal.SIGKILL)
+        proc.wait()
+        dead = wait_for(lambda: row_with(ff, run_id, " dead "))
+        assert "Bash: sleep 8" in dead
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+        if agent_pid is not None:
+            try:
+                os.killpg(agent_pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass

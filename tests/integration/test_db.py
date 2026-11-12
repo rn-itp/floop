@@ -1,5 +1,6 @@
 # ABOUTME: Integration tests for the factory database (runs and steps tables) on a real SQLite
 # ABOUTME: file: round trips, ordering, step sequence numbers and persistence across reopen.
+import sqlite3
 import threading
 import time
 from pathlib import Path
@@ -168,3 +169,32 @@ def test_concurrent_calls_get_distinct_seqs(tmp_path):
     for t in threads:
         t.join()
     assert [c.seq for c in db.list_calls(conn, "r")] == list(range(1, 101))
+
+
+def test_call_activity_is_recorded(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    seq = db.call_started(conn, "r", "n", None, "role", "s", resumed=False)
+    assert db.get_call(conn, "r", seq).last_event is None
+    db.call_activity(conn, "r", seq, 123.0, "Bash: mvn test")
+    call = db.get_call(conn, "r", seq)
+    assert (call.last_event_at, call.last_event) == (123.0, "Bash: mvn test")
+
+
+def test_open_db_adds_activity_columns_to_an_older_calls_table(tmp_path):
+    path = tmp_path / "factory.db"
+    old = sqlite3.connect(path)
+    old.executescript(
+        "CREATE TABLE calls (run_id TEXT NOT NULL, seq INTEGER NOT NULL, node TEXT NOT NULL, "
+        "round INTEGER, role TEXT NOT NULL, session_id TEXT NOT NULL, resumed INTEGER NOT NULL, "
+        "pid INTEGER, started_at REAL NOT NULL, ended_at REAL, status TEXT NOT NULL, "
+        "exit_code INTEGER, cost_usd REAL, num_turns INTEGER, permission_denials TEXT, "
+        "error TEXT, PRIMARY KEY (run_id, seq));"
+        "INSERT INTO calls (run_id, seq, node, role, session_id, resumed, started_at, status) "
+        "VALUES ('r', 1, 'n', 'role', 's', 0, 1.0, 'done');"
+    )
+    old.close()
+    conn = db.open_db(path)
+    assert db.get_call(conn, "r", 1).last_event is None
+    db.call_activity(conn, "r", 1, 5.0, "finished")
+    assert db.get_call(conn, "r", 1).last_event == "finished"

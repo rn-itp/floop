@@ -2,6 +2,7 @@
 # ABOUTME: the process starts, the raw .jsonl transcript, schema validation with one retry.
 import os
 import signal
+import sqlite3
 import threading
 import time
 import uuid
@@ -21,7 +22,13 @@ from flow_factory.agents.profile import (
     profile_path,
     render_prompt,
 )
-from flow_factory.agents.stream import AgentError, check_result, parse, summarize
+from flow_factory.agents.stream import (
+    AgentError,
+    activity_label,
+    check_result,
+    parse,
+    summarize,
+)
 from flow_factory.config import Config
 from flow_factory.executor import Executor, ExecutorError, executor_for
 
@@ -188,6 +195,12 @@ class AgentRunner:
                             out.write(line)
                             out.flush()
                             lines.append(line)
+                            # Events come per message block, not per token, so each label
+                            # is written as it arrives (status shows it while a tool runs).
+                            for event in parse([line]):
+                                label = activity_label(event)
+                                if label is not None:
+                                    _record_activity(conn, self.run_id, seq, label)
                 except Exception:
                     # Don't leave the agent running (Popen's exit would wait for it).
                     os.killpg(proc.pid, signal.SIGTERM)
@@ -227,6 +240,14 @@ class AgentRunner:
         if not hasattr(self._local, "conn"):
             self._local.conn = db.open_db(self.config.home / "factory.db")
         return self._local.conn
+
+
+def _record_activity(conn, run_id: str, seq: int, label: str) -> None:
+    """Activity is only for display: a failed write must never fail the agent call."""
+    try:
+        db.call_activity(conn, run_id, seq, time.time(), label)
+    except sqlite3.Error:
+        pass
 
 
 def _current_node() -> str:

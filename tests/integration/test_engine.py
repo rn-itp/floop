@@ -2,6 +2,7 @@
 # ABOUTME: temp factory home; gates, reject loops, failures, steps and heartbeats.
 import io
 import shutil
+from contextlib import redirect_stderr
 
 import pytest
 
@@ -135,3 +136,51 @@ def test_unknown_isolation_refuses_to_start(config, tmp_path):
     with pytest.raises(ProfileError, match="nowhere"):
         start_run(config, spec, spec.args_model(cwd=tmp_path), io.StringIO())
     assert db.list_runs(db.open_db(config.home / "factory.db")) == []
+
+
+SLOW_FLOW = """
+from pathlib import Path
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel
+
+
+class Args(BaseModel):
+    seconds: float = 1.0
+
+
+class State(TypedDict, total=False):
+    out: str
+
+
+def build(ctx):
+    def slow(state):
+        done = ctx.executor("local").run(["sleep", str(ctx.args.seconds)], cwd=Path("."))
+        return {"out": str(done.returncode)}
+
+    graph = StateGraph(State)
+    graph.add_node("slow", slow)
+    graph.add_edge(START, "slow")
+    graph.add_edge("slow", END)
+    return graph
+"""
+
+
+def test_command_timeout_fails_the_step_and_resume_retries(ff_home, tmp_path):
+    (tmp_path / "slow").mkdir()
+    (tmp_path / "slow" / "flow.py").write_text(SLOW_FLOW)
+    config_file = ff_home / "config.toml"
+    original = config_file.read_text()
+    config_file.write_text("command_timeout_min = 0.005\n" + original)
+    spec = load_flow("slow", tmp_path / "slow")
+    stderr = io.StringIO()
+    with redirect_stderr(stderr):
+        run_id, outcome = start_run(
+            load_config(ff_home), spec, spec.args_model(seconds=2), io.StringIO()
+        )
+    assert outcome.status == "failed"
+    assert outcome.error == "sleep timed out after 0.005 min"
+    assert "ExecutorTimeout" in stderr.getvalue()
+    config_file.write_text(original)
+    assert continue_run(load_config(ff_home), run_id, io.StringIO()).status == "done"

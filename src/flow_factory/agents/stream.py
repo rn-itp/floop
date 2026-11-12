@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 TRACE_WIDTH = 200
@@ -81,6 +82,39 @@ def format_trace(events: list[dict[str, Any]]) -> list[str]:
         elif kind == "raw":
             lines.append(f"raw: {event['text']}")
     return lines
+
+
+ACTIVITY_WIDTH = 80
+
+
+def activity_label(event: dict[str, Any]) -> str | None:
+    """A short label for what the agent is doing at this event; None if it says nothing new."""
+    kind = event.get("type")
+    if kind == "system" and event.get("subtype") == "init":
+        return "started"
+    if kind == "result":
+        return "finished"
+    if kind != "assistant":
+        return None
+    content = event.get("message", {}).get("content") or []
+    if not content:
+        return None
+    block = content[-1]
+    if block.get("type") == "thinking":
+        return "thinking"
+    if block.get("type") == "text":
+        return "writing"
+    if block.get("type") != "tool_use":
+        return None
+    tool_input = block.get("input") or {}
+    if "command" in tool_input:
+        detail = str(tool_input["command"]).splitlines()[0] if tool_input["command"] else ""
+    elif "file_path" in tool_input:
+        detail = Path(str(tool_input["file_path"])).name
+    else:
+        detail = ""
+    label = f"{block.get('name')}: {detail}" if detail else str(block.get("name"))
+    return label if len(label) <= ACTIVITY_WIDTH else label[: ACTIVITY_WIDTH - 3] + "..."
 
 
 def _assistant_lines(content: list[dict[str, Any]]) -> list[str]:

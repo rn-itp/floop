@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from flow_factory.run_status import display_status, pid_alive
+from flow_factory.run_status import activity_text, display_status, pid_alive
 
 pytestmark = pytest.mark.unit
 
@@ -39,3 +39,17 @@ def test_pid_alive_false_for_finished_process():
     proc = subprocess.Popen(["true"])
     proc.wait()
     assert not pid_alive(proc.pid)
+
+
+@pytest.mark.parametrize(
+    ("age", "text"),
+    [(12.4, "12s"), (75, "1m"), (3 * 3600 + 5, "3h")],
+)
+def test_activity_text(age, text):
+    assert activity_text("implement", 2, 1000.0, "Bash: mvn test", 1000.0 + age) == (
+        f"implement r2, {text} ago: Bash: mvn test"
+    )
+
+
+def test_activity_text_without_round_or_events():
+    assert activity_text("ask", None, None, None, 5.0) == "ask, no activity yet"

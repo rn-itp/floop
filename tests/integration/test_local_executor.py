@@ -1,6 +1,10 @@
 # ABOUTME: Integration tests for the local executor: real subprocesses for run (captured output,
 # ABOUTME: cwd, env, exit codes, timeout) and spawn (streamed stdout, stderr file, process group).
 import os
+import signal
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -31,9 +35,29 @@ def test_run_passes_stdin(tmp_path):
     assert LocalExecutor().run(["cat"], cwd=tmp_path, stdin="hello").stdout == "hello"
 
 
-def test_run_timeout_raises(tmp_path):
+def test_run_timeout_raises_with_minutes(tmp_path):
+    with pytest.raises(ExecutorTimeout, match="sleep timed out after 0.005 min"):
+        LocalExecutor().run(["sleep", "5"], cwd=tmp_path, timeout=0.3)
+
+
+def test_run_timeout_kills_forked_grandchildren(tmp_path):
+    pidfile = tmp_path / "pid"
+    started = time.monotonic()
     with pytest.raises(ExecutorTimeout):
-        LocalExecutor().run(["sleep", "5"], cwd=tmp_path, timeout=0.2)
+        LocalExecutor().run(
+            ["sh", "-c", f"sleep 30 & echo $! > {pidfile}; wait"], cwd=tmp_path, timeout=0.5
+        )
+    # The grandchild holds the output pipe; if it survived, run() would have waited for it.
+    assert time.monotonic() - started < 5
+    grandchild = int(pidfile.read_text())
+    time.sleep(0.1)
+    with pytest.raises(ProcessLookupError):
+        os.kill(grandchild, 0)
+
+
+def test_run_uses_the_default_timeout(tmp_path):
+    with pytest.raises(ExecutorTimeout):
+        LocalExecutor(default_timeout_s=0.3).run(["sleep", "5"], cwd=tmp_path)
 
 
 def test_agent_home_is_host_home():
@@ -58,3 +82,51 @@ def test_spawn_has_own_process_group_and_empty_stdin(tmp_path):
         out = proc.stdout.read()
     assert proc.returncode == 0
     assert int(out.strip()) == proc.pid
+
+
+def wait_for_file(path, timeout=10.0):
+    deadline = time.monotonic() + timeout
+    while not (path.exists() and path.read_text().strip()):
+        assert time.monotonic() < deadline, f"{path} never written"
+        time.sleep(0.05)
+    return int(path.read_text())
+
+
+def gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+def test_ctrl_c_kills_the_command_group(tmp_path):
+    pidfile = tmp_path / "pid"
+    command = f"sleep 30 & echo $! > {pidfile}; wait"
+    script = (
+        "from pathlib import Path\n"
+        "from flow_factory.executor import LocalExecutor\n"
+        f"LocalExecutor().run(['sh', '-c', {command!r}], cwd=Path('.'))\n"
+    )
+    child = subprocess.Popen(
+        [sys.executable, "-c", script], cwd=tmp_path, stderr=subprocess.DEVNULL
+    )
+    grandchild = wait_for_file(pidfile)
+    child.send_signal(signal.SIGINT)
+    child.wait(timeout=10)
+    time.sleep(0.2)
+    assert gone(grandchild)
+
+
+def test_timeout_with_an_escaped_process_holding_the_pipe(tmp_path):
+    pidfile = tmp_path / "pid"
+    escape = f"{sys.executable} -c 'import os, time; os.setsid(); time.sleep(30)'"
+    started = time.monotonic()
+    try:
+        with pytest.raises(ExecutorTimeout, match="timed out"):
+            LocalExecutor().run(
+                ["sh", "-c", f"{escape} & echo $! > {pidfile}"], cwd=tmp_path, timeout=0.5
+            )
+        assert time.monotonic() - started < 15
+    finally:
+        os.kill(wait_for_file(pidfile), signal.SIGKILL)

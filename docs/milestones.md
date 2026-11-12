@@ -48,6 +48,20 @@ Done when:
 - `respond --set decision=reject --set note=…` sends it back with the note; `approve` ends it with
   the branch kept.
 
+## 3.5. Agent activity + command timeouts
+
+The running agent call records its last stream event; deterministic commands run through the
+executor get a timeout. Agents get no timeout (budgets and turn limits are in `improvements.md`).
+
+Done when:
+- While an agent call runs, `status` and `show <run>` show its last activity (age + a short
+  label such as `Bash: mvn -B -q test`); a dead run shows the last activity it had.
+- A command through the executor that outlives its timeout is killed with its whole process group
+  (a forked grandchild does not survive) and the step fails with "timed out after N min"; the run
+  can be resumed.
+- `config.toml` `command_timeout_min` sets the default (10 when unset); a flow can pass its own
+  per command; `implement-review --test-timeout-min` sets the test command's.
+
 ## 4. Durability + compaction
 
 Heartbeat and dead-run detection, resume of an in-flight agent call (continue its session),

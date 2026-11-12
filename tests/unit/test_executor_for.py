@@ -39,3 +39,9 @@ def test_flow_context_executor_uses_config():
 def test_flow_context_executor_needs_a_run():
     with pytest.raises(ValueError, match="during a run"):
         FlowContext(None, None, None).executor("rw")
+
+
+def test_executor_gets_the_configured_command_timeout():
+    config = config_with(rw="local")
+    config = Config(**{**config.__dict__, "command_timeout_min": 2})
+    assert executor_for(config, "rw").default_timeout_s == 120
