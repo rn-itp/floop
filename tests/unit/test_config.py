@@ -118,3 +118,26 @@ def test_command_timeout_must_be_a_positive_number(tmp_path, value):
     write_config(tmp_path, f"flow_paths = []\ncommand_timeout_min = {value}\n")
     with pytest.raises(ConfigError, match="command_timeout_min"):
         load_config(tmp_path)
+
+
+def test_compaction_thresholds_have_defaults(tmp_path):
+    write_config(tmp_path, "flow_paths = []\n")
+    config = load_config(tmp_path)
+    assert (config.compact_above_tokens, config.compact_before_gate_above_tokens) == (
+        150_000,
+        50_000,
+    )
+    write_config(
+        tmp_path,
+        "flow_paths = []\ncompact_above_tokens = 1000\ncompact_before_gate_above_tokens = 10\n",
+    )
+    config = load_config(tmp_path)
+    assert (config.compact_above_tokens, config.compact_before_gate_above_tokens) == (1000, 10)
+
+
+@pytest.mark.parametrize("key", ["compact_above_tokens", "compact_before_gate_above_tokens"])
+@pytest.mark.parametrize("value", ["0", "1.5", '"x"', "true"])
+def test_compaction_thresholds_must_be_positive_integers(tmp_path, key, value):
+    write_config(tmp_path, f"flow_paths = []\n{key} = {value}\n")
+    with pytest.raises(ConfigError, match=key):
+        load_config(tmp_path)

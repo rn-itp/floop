@@ -34,7 +34,16 @@ from flow_factory.agents.stream import (
 from flow_factory.config import Config
 from flow_factory.executor import Executor, ExecutorError, executor_for
 
-__all__ = ["AgentError", "AgentResult", "AgentRunner", "Session", "call_stem", "check_agents"]
+__all__ = [
+    "AgentError",
+    "AgentResult",
+    "AgentRunner",
+    "Session",
+    "call_stem",
+    "check_agents",
+    "should_compact",
+]
+COMPACT_MODES = ("never", "always", "auto")
 
 CALLS_DIR = "calls"
 STDERR_TAIL = 2000
@@ -78,6 +87,17 @@ class _CallOutcome:
     result: dict[str, Any]
     session_id: str
     transcript: str
+    context_tokens: int | None
+    compacted: tuple[int, int] | None
+
+
+def should_compact(mode: str, tokens: int | None, threshold: int) -> bool:
+    """compact= of a call: never, always, or auto (when the context is at least `threshold`)."""
+    if mode not in COMPACT_MODES:
+        raise ValueError(f"compact must be one of {', '.join(COMPACT_MODES)}, not {mode!r}")
+    if mode == "auto":
+        return tokens is not None and tokens >= threshold
+    return mode == "always"
 
 
 def check_agents(config: Config, flow_dir: Path) -> None:
@@ -118,18 +138,18 @@ class AgentRunner:
         session: Session,
         output_schema: type[BaseModel] | None = None,
         round: int | None = None,
+        compact: str = "never",
     ) -> AgentResult:
+        """Run one agent call. compact: `never`, `always`, or `auto` (compact the session after
+        the call when its context is at least config compact_above_tokens)."""
+        should_compact(compact, None, 1)  # reject an unknown mode before anything runs
         node = _current_node()
-        # Checked again here: a profile may have changed since the run started.
-        profile, executor = _checked(self.config, self.flow_dir, role)
-        if self.config.model_override is not None:
-            profile = profile.model_copy(update={"model": self.config.model_override})
+        profile, executor = self._prepare(role)
         try:
             prompt = render_prompt((self.flow_dir / profile.prompt).read_text(), inputs)
         except ProfileError as exc:
             raise ProfileError(f"{self.flow_dir / profile.prompt}: {exc}") from exc
         schema = None if output_schema is None else output_schema.model_json_schema()
-        executor.ensure_ready()
         # This node's previous attempt was cut off mid-call (kill -9, Ctrl-C): continue that
         # session instead of starting the task over. A call that never got going starts over.
         prior = db.latest_call(self._db(), self.run_id, node, round, role, "call")
@@ -160,13 +180,63 @@ class AgentRunner:
                 output, error = _validate(output_schema, call.result)
                 if error is not None:
                     raise AgentError(f"output did not match {output_schema.__name__}: {error}")
+        session_id = call.session_id
+        if should_compact(compact, call.context_tokens, self.config.compact_above_tokens):
+            session_id = self._compact(executor, profile, node, round, role, cwd, session_id)
         return AgentResult(
             output=output,
-            session_id=call.session_id,
+            session_id=session_id,
             transcript_path=call.transcript,
             cost_usd=cost,
             duration_s=time.monotonic() - started,
         )
+
+    def compact_before_gate(
+        self, role: str, session_id: str, cwd: Path, round: int | None = None
+    ) -> str:
+        """Before a human gate (answered maybe hours later, with a cold cache): compact the
+        session if its context is at least config compact_before_gate_above_tokens. Returns
+        the session id to resume next."""
+        node = _current_node()
+        tokens = db.session_context_tokens(self._db(), self.run_id, session_id)
+        if tokens is None or tokens < self.config.compact_before_gate_above_tokens:
+            return session_id
+        profile, executor = self._prepare(role)
+        return self._compact(executor, profile, node, round, role, cwd, session_id)
+
+    def _prepare(self, role: str) -> tuple[Profile, Executor]:
+        # Checked again here: a profile may have changed since the run started.
+        profile, executor = _checked(self.config, self.flow_dir, role)
+        if self.config.model_override is not None:
+            profile = profile.model_copy(update={"model": self.config.model_override})
+        executor.ensure_ready()
+        return profile, executor
+
+    def _compact(
+        self,
+        executor: Executor,
+        profile: Profile,
+        node: str,
+        round: int | None,
+        role: str,
+        cwd: Path,
+        session_id: str,
+    ) -> str:
+        call = self._call(
+            executor,
+            profile,
+            node,
+            round,
+            role,
+            cwd,
+            "/compact",
+            Session.resume(session_id),
+            None,
+            kind="compact",
+        )
+        if call.compacted is None:
+            raise AgentError(f"/compact of session {session_id} did not compact it")
+        return call.session_id
 
     def _call(
         self,
@@ -179,12 +249,13 @@ class AgentRunner:
         prompt: str,
         session: Session,
         schema: dict[str, Any] | None,
+        kind: str = "call",
     ) -> _CallOutcome:
         conn = self._db()
         resumed = session.id is not None
         session_id = session.id if resumed else str(uuid.uuid4())
         # The row exists before the process starts, so no call ever runs unrecorded.
-        seq = db.call_started(conn, self.run_id, node, round, role, session_id, resumed)
+        seq = db.call_started(conn, self.run_id, node, round, role, session_id, resumed, kind)
         stem = call_stem(seq, node, round)
         calls = self.run_dir / CALLS_DIR
         transcript = calls / f"{stem}.jsonl"
@@ -256,6 +327,8 @@ class AgentRunner:
             result=result,
             session_id=final_session,
             transcript=f"{CALLS_DIR}/{transcript.name}",
+            context_tokens=context_tokens(summary),
+            compacted=summary.compacted,
         )
 
     def _db(self):

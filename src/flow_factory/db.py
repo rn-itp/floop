@@ -349,6 +349,16 @@ def latest_call(
     return _call_from_row(row) if row else None
 
 
+def session_context_tokens(conn: sqlite3.Connection, run_id: str, session_id: str) -> int | None:
+    """The context size the session's latest finished call reported, if any."""
+    row = conn.execute(
+        "SELECT context_tokens FROM calls WHERE run_id = ? AND session_id = ? AND status = 'done' "
+        "AND context_tokens IS NOT NULL ORDER BY seq DESC LIMIT 1",
+        (run_id, session_id),
+    ).fetchone()
+    return row[0] if row else None
+
+
 def get_call(conn: sqlite3.Connection, run_id: str, seq: int) -> CallRow | None:
     row = conn.execute(
         f"SELECT {_CALL_COLUMNS} FROM calls WHERE run_id = ? AND seq = ?", (run_id, seq)
