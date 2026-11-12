@@ -229,6 +229,16 @@ def list_steps(conn: sqlite3.Connection, run_id: str) -> list[StepRow]:
     return [StepRow(*r) for r in rows]
 
 
+def last_finished_step_status(conn: sqlite3.Connection, run_id: str, node: str) -> str | None:
+    """Status of the node's latest step row that is not still running, or None."""
+    row = conn.execute(
+        "SELECT status FROM steps WHERE run_id = ? AND node = ? AND status != 'running' "
+        "ORDER BY seq DESC LIMIT 1",
+        (run_id, node),
+    ).fetchone()
+    return row[0] if row else None
+
+
 def close_open_steps(conn: sqlite3.Connection, run_id: str, status: str) -> None:
     conn.execute(
         "UPDATE steps SET ended_at = ?, status = ? WHERE run_id = ? AND status = 'running'",

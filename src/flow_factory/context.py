@@ -3,8 +3,10 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from langgraph.config import get_config
 from pydantic import BaseModel
 
+from flow_factory import db
 from flow_factory.agents.runner import AgentRunner
 from flow_factory.config import Config
 from flow_factory.executor import Executor, executor_for
@@ -46,8 +48,24 @@ class FlowContext:
             # A node rerun after a crash writes the same file again; identical content is fine.
             data = content.encode() if isinstance(content, str) else content
             if (folder / name).read_bytes() != data:
-                raise ArtifactExistsError(f"artifact {name!r} already exists") from exc
+                # No checkpoint ever referenced what a killed attempt wrote.
+                if not self._previous_attempt_killed():
+                    raise ArtifactExistsError(f"artifact {name!r} already exists") from exc
+                (folder / name).write_bytes(data)
         return f"{ARTIFACTS_DIR}/{name}"
+
+    def _previous_attempt_killed(self) -> bool:
+        if self.config is None:
+            return False
+        try:
+            node = get_config()["metadata"]["langgraph_node"]
+        except (RuntimeError, KeyError):
+            return False
+        conn = db.open_db(self.config.home / "factory.db")
+        try:
+            return db.last_finished_step_status(conn, self.run_id, node) == "killed"
+        finally:
+            conn.close()
 
     def artifact_path(self, rel: str) -> Path:
         if self.run_dir is None:

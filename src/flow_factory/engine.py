@@ -157,6 +157,13 @@ def _drive(
             return Outcome("waiting", gate=interrupts[0])
         db.set_status(conn, run_id, "done")
         return Outcome("done")
+    except KeyboardInterrupt:
+        # Ctrl-C counts as a kill: the open steps may rewrite their artifacts on resume.
+        for seq, _ in open_steps.values():
+            db.step_ended(conn, run_id, seq, "killed")
+        error = f"interrupted (Ctrl-C); continue with: flow-factory resume {run_id}"
+        db.set_status(conn, run_id, "failed", error=error)
+        return Outcome("failed", error=error)
     except Exception as exc:
         for seq, _ in open_steps.values():
             db.step_ended(conn, run_id, seq, "failed")
