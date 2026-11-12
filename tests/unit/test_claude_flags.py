@@ -121,7 +121,7 @@ def test_call_config_writes_mcp_servers(tmp_path):
 
 def argv_for(p: Profile, tmp_path: Path, **kwargs) -> list[str]:
     files = write_call_config(p, tmp_path, HOME, tmp_path / "gen")
-    defaults = {"prompt": "Say hi.", "session_id": SESSION, "resume": False, "schema": None}
+    defaults = {"session_id": SESSION, "resume": False, "schema": None}
     return claude_argv(p, files, **{**defaults, **kwargs})
 
 
@@ -146,14 +146,12 @@ def test_argv_new_session_minimal(tmp_path):
         "--strict-mcp-config",
         "--session-id",
         SESSION,
-        "--",
-        "Say hi.",
     ]
 
 
 def test_argv_resume_uses_resume_not_session_id(tmp_path):
     argv = argv_for(profile(), tmp_path, resume=True)
-    assert argv[-4:-2] == ["--resume", SESSION]
+    assert argv[-2:] == ["--resume", SESSION]
     assert "--session-id" not in argv
 
 
@@ -174,7 +172,22 @@ def test_argv_tools_schema_skills_and_extra_args(tmp_path):
     assert argv[denied + 1 : denied + 3] == ["Write", "Edit"]
     assert argv[argv.index("--plugin-dir") + 1] == str(tmp_path / "gen" / "plugin")
     assert argv[argv.index("--json-schema") + 1] == json.dumps(schema)
-    assert argv[-4:] == ["--effort", "low", "--", "Say hi."]
+    # The prompt goes on stdin, never in argv (Linux caps one argument at 128 KiB).
+    assert argv[-2:] == ["--effort", "low"]
+
+
+def test_call_config_moved_to_a_staged_folder(tmp_path):
+    (tmp_path / "skills" / "s").mkdir(parents=True)
+    (tmp_path / "skills" / "s" / "SKILL.md").write_text("x")
+    files = write_call_config(
+        profile(skills={"dirs": ["skills/s"]}), tmp_path, HOME, tmp_path / "g"
+    )
+    staged = files.moved_to(Path("/home/agent/ff-call/run-001"))
+    assert staged.settings == Path("/home/agent/ff-call/run-001/settings.json")
+    assert staged.mcp == Path("/home/agent/ff-call/run-001/mcp.json")
+    assert staged.plugin_dir == Path("/home/agent/ff-call/run-001/plugin")
+    no_skills = write_call_config(profile(), tmp_path, HOME, tmp_path / "h")
+    assert no_skills.moved_to(Path("/x")).plugin_dir is None
 
 
 @pytest.mark.parametrize(

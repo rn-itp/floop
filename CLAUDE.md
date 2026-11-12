@@ -30,8 +30,9 @@ start a milestone before the previous one's "done when" checks pass.
 
 - `uv sync`: install (Python 3.12, pinned deps from `uv.lock`)
 - `just test-unit`, `just test-integration`, `just e2e`, `just test` (all)
-- `just e2e-tests`: the slow Haiku e2e tests (durability, ~2 min; not part of `just test`)
-- `just e2e-demo`: implement-review on a copy of the demo project (Haiku, ~1.5 min, costs money;
+- `just e2e-tests`: the slow Haiku e2e tests and the sbx tests (~3 min; not part of `just test`)
+- `just sbx-template`: build the sbx template the sbx tests and real runs use (JDK 25, Maven)
+- `just e2e-demo`: implement-review on a copy of the demo project in sbx (Haiku, ~1.5 min, costs money;
   not part of `just test`)
 - `just lint`: `ruff check` + `ruff format --check`
 - `uv run flow-factory …`: the CLI. `FLOW_FACTORY_HOME` overrides `~/.flow-factory`.

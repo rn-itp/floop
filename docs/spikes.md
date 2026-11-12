@@ -169,3 +169,20 @@ state: values={'round': 1, 'verdict': 'revise'} next=('implement',)
 ```
 First attempt (bug in the spike): `kill -9` hit the `uv run` wrapper pid. `ps` afterwards still
 showed the Python child running `lg_driver.py … start`, and it was killed by hand.
+
+### 18–21: sbx for milestone 5 (2026-11-12, sandbox `ff-spike`, by hand)
+```
+== image   Debian 13 (DHI) arm64, user agent (sudo without password), claude 2.1.322;
+           git python3 curl, no java, no mvn; boot runs `apt-get update` (~20 s apt lock)
+== 18 JDK  apt-get install openjdk-25-jdk-headless maven: 3:45; mvn test then fails
+           "trustAnchors parameter must be non-empty" until `update-ca-certificates -f`
+== 19 kill sbx exec … sh -c 'sleep 300 & sleep 301', killpg(host sbx exec) with TERM or KILL
+           → both sleeps still run inside the sandbox
+== 20 tmpl `sbx template save <sbx> <tag>`: 22 s, but only with the sandbox stopped (running:
+           it asks a question, fails without a terminal); `sbx create -t <tag>`: 10 s
+           (bare kit: 2:39 incl. pull); ~/.m2 and the CA store kept; downloads still work
+== 21 stdin 152 KB prompt via `sbx exec -i` + file as stdin → PONG; `/compact` via stdin works
+           (compact_boundary pre 74531 → post 3725); events stream line by line
+== mounts  `sbx ls --json`: mounts/workspaces; read-only extra mount shows as `<p>:<p>:ro`;
+           without `--skills off` sbx adds `<sbx support>/agent-skills:/home/agent/.claude/skills:ro`
+```

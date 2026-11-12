@@ -1,12 +1,13 @@
-# ABOUTME: The milestone 3 check: implement-review on a fresh copy of the demo Java project, on
-# ABOUTME: Haiku: to the human check, back to the implementer with a note, then approved.
+# ABOUTME: implement-review on a fresh copy of the demo Java project, in Docker Sandboxes on Haiku:
+# ABOUTME: to the human check, back to the implementer with a note, then approved.
 import subprocess
 
 import pytest
 
 from ..conftest import REPO
+from ..sbx_support import remove_sandboxes_mounting, sandboxes_mounting, sbx_isolation_toml
 
-pytestmark = pytest.mark.demo
+pytestmark = [pytest.mark.demo, pytest.mark.sbx]
 
 PLAN = """# LIB-1: count a member's active loans
 
@@ -31,7 +32,18 @@ def git(repo, *args) -> str:
     ).stdout
 
 
-def test_demo_project_review_loop(ff, ff_home, tmp_path):
+@pytest.fixture
+def in_sbx(ff_home, tmp_path):
+    """Every isolation profile runs in sbx; min_executor refuses anything weaker."""
+    (ff_home / "config.toml").write_text(
+        f'flow_paths = ["{(REPO / "flows").as_posix()}"]\nopener = "true"\n'
+        'model_override = "haiku"\n' + sbx_isolation_toml()
+    )
+    yield
+    remove_sandboxes_mounting(tmp_path)
+
+
+def test_demo_project_review_loop(ff, ff_home, tmp_path, in_sbx):
     project = tmp_path / "ff-demo"
     subprocess.run(
         [str(REPO / "scripts" / "demo_reset.sh"), str(project)], check=True, capture_output=True
@@ -57,6 +69,11 @@ def test_demo_project_review_loop(ff, ff_home, tmp_path):
     artifacts = ff_home / "runs" / run_id / "artifacts"
     assert "gate: LIB-1 round 1:" in first.stdout
     assert (artifacts / "review-r1.md").exists()
+    # The implementer (readwrite) and the reviewer (readonly) each had their own sandbox.
+    names = sandboxes_mounting(tmp_path)
+    assert len(names) == 2 and any(n.endswith("-workspace-readonly") for n in names)
+    # Maven ran inside the sandbox: every JVM there reports the sbx proxy settings.
+    assert "proxyHost=gateway.docker.internal" in (artifacts / "test-r1.txt").read_text()
 
     second = ff("respond", run_id, "--set", "decision=reject", "--set", f"note={NOTE}", timeout=900)
     assert "gate: LIB-1 round 2:" in second.stdout

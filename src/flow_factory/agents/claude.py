@@ -44,6 +44,14 @@ class CallConfig:
     mcp: Path
     plugin_dir: Path | None
 
+    def moved_to(self, root: Path) -> "CallConfig":
+        """The same files under `root` (where an executor staged their folder)."""
+        return CallConfig(
+            settings=root / self.settings.name,
+            mcp=root / self.mcp.name,
+            plugin_dir=None if self.plugin_dir is None else root / self.plugin_dir.name,
+        )
+
 
 def check_profile(profile: Profile, flow_dir: Path) -> None:
     """Raise ProfileError listing every setting this adapter cannot honour."""
@@ -124,7 +132,6 @@ def write_call_config(profile: Profile, flow_dir: Path, agent_home: Path, dest: 
 def claude_argv(
     profile: Profile,
     files: CallConfig,
-    prompt: str,
     session_id: str,
     resume: bool,
     schema: dict[str, Any] | None,
@@ -156,6 +163,6 @@ def claude_argv(
     if schema is not None:
         argv += ["--json-schema", json.dumps(schema)]
     argv += ["--resume", session_id] if resume else ["--session-id", session_id]
-    # The prompt goes last, after "--": it may start with "-" (markdown frontmatter), and the
-    # variadic tool-list flags must not swallow it.
-    return [*argv, *profile.claude.extra_args, "--", prompt]
+    # The prompt is not here: it goes on stdin, because Linux caps a single argument at 128 KiB
+    # (a reviewer prompt with a diff can be bigger) and it may start with "-".
+    return [*argv, *profile.claude.extra_args]

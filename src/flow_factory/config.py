@@ -8,8 +8,9 @@ from pathlib import Path
 DEFAULT_COMMAND_TIMEOUT_MIN = 10
 DEFAULT_COMPACT_ABOVE_TOKENS = 150_000
 DEFAULT_COMPACT_BEFORE_GATE_ABOVE_TOKENS = 50_000
-# Executors this version can run. sbx and docker come later.
-AVAILABLE_EXECUTORS = ("local",)
+# Executors this version can run, weakest isolation first (min_executor compares positions).
+AVAILABLE_EXECUTORS = ("local", "sbx")
+MOUNTS = ("readwrite", "readonly")
 
 
 class ConfigError(Exception):
@@ -19,6 +20,10 @@ class ConfigError(Exception):
 @dataclass(frozen=True)
 class IsolationProfile:
     executor: str
+    mount: str = "readwrite"
+    """readonly: the workspace is mounted read-only (sbx only)."""
+    template: str | None = None
+    """sbx: the template image new sandboxes are created from (default: the claude kit)."""
 
 
 @dataclass(frozen=True)
@@ -35,6 +40,8 @@ class Config:
     """compact="auto" compacts a session after a call whose context is at least this big."""
     compact_before_gate_above_tokens: int = DEFAULT_COMPACT_BEFORE_GATE_ABOVE_TOKENS
     """compact_before_gate() compacts a session whose context is at least this big."""
+    min_executor: str = "local"
+    """Isolation profiles that resolve to a weaker executor than this are refused."""
 
 
 def factory_home() -> Path:
@@ -75,6 +82,9 @@ def load_config(home: Path) -> Config:
             ("compact_before_gate_above_tokens", DEFAULT_COMPACT_BEFORE_GATE_ABOVE_TOKENS),
         )
     }
+    min_executor = data.get("min_executor", "local")
+    if min_executor not in AVAILABLE_EXECUTORS:
+        raise ConfigError(f"{path}: min_executor must be one of: {', '.join(AVAILABLE_EXECUTORS)}")
     isolation = _isolation_profiles(path, data.get("isolation", {}))
     return Config(
         home=home,
@@ -83,6 +93,7 @@ def load_config(home: Path) -> Config:
         isolation=isolation,
         model_override=model_override,
         command_timeout_min=timeout,
+        min_executor=min_executor,
         **thresholds,
     )
 
@@ -102,7 +113,7 @@ def _isolation_profiles(path: Path, raw: object) -> dict[str, IsolationProfile]:
         where = f"{path}: [isolation.{name}]"
         if not isinstance(table, dict):
             raise ConfigError(f"{where} must be a table")
-        unknown = sorted(set(table) - {"executor"})
+        unknown = sorted(set(table) - {"executor", "mount", "template"})
         if unknown:
             raise ConfigError(f"{where} has unknown keys: {', '.join(unknown)}")
         executor = table.get("executor")
@@ -113,7 +124,18 @@ def _isolation_profiles(path: Path, raw: object) -> dict[str, IsolationProfile]:
                 f"{where}: executor {executor!r} is not available "
                 f"(available: {', '.join(AVAILABLE_EXECUTORS)})"
             )
-        profiles[name] = IsolationProfile(executor=executor)
+        mount = table.get("mount", "readwrite")
+        if mount not in MOUNTS:
+            raise ConfigError(f"{where}: mount must be one of: {', '.join(MOUNTS)}")
+        # local can make nothing read-only; never silently drop isolation.
+        if mount == "readonly" and executor != "sbx":
+            raise ConfigError(f'{where}: mount = "readonly" needs executor = "sbx"')
+        template = table.get("template")
+        if template is not None and not isinstance(template, str):
+            raise ConfigError(f"{where}: template must be a string")
+        if template is not None and executor != "sbx":
+            raise ConfigError(f'{where}: template needs executor = "sbx"')
+        profiles[name] = IsolationProfile(executor=executor, mount=mount, template=template)
     return profiles
 
 

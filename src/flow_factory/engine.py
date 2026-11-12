@@ -21,6 +21,7 @@ from flow_factory.agents.runner import AgentRunner, check_agents, kill_leftover_
 from flow_factory.config import Config
 from flow_factory.context import FlowContext
 from flow_factory.discovery import FlowSpec, load_flow
+from flow_factory.executor import kill_leftover
 from flow_factory.flow_hash import flow_hash
 
 HEARTBEAT_INTERVAL_S = 5.0
@@ -127,6 +128,8 @@ def _drive(
     for call in db.close_open_calls(conn, run_id):
         if call.pid is not None:
             kill_leftover_agent(call.pid, call.started_at)
+        # Inside a sandbox the agent outlives its host `sbx exec` process.
+        kill_leftover(call.kill_ref)
     stop = threading.Event()
     beat = threading.Thread(target=_heartbeat_loop, args=(config, run_id, stop), daemon=True)
     beat.start()

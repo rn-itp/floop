@@ -80,12 +80,17 @@ def build(ctx: FlowContext) -> StateGraph:
     def read(rel: str) -> str:
         return ctx.artifact_path(rel).read_text()
 
+    def executor(state: State):
+        # Deterministic steps share the implementer's sandbox, which mounts the whole project
+        # (a worktree needs the project's .git).
+        return ctx.executor(READWRITE, Path(state["project"]))
+
     def setup(state: State) -> State:
         project = args.project.resolve()
         worktree = project / ".worktrees" / ctx.run_id
         branch = f"ff/{args.key}-{ctx.run_id.removeprefix('implement-review-')}"
         base_sha = steps.create_worktree(
-            ctx.executor(READWRITE), project, worktree, branch, args.base
+            ctx.executor(READWRITE, project), project, worktree, branch, args.base
         )
         plan = ctx.write_artifact("plan.mdx", args.plan.read_text())
         return {
@@ -123,6 +128,7 @@ def build(ctx: FlowContext) -> StateGraph:
             ImplementerOutput,
             round=round_,
             compact="auto",
+            workspace=Path(state["project"]),
         )
         out: ImplementerOutput = result.output
         return {
@@ -147,7 +153,7 @@ def build(ctx: FlowContext) -> StateGraph:
 
     def verify(state: State) -> State:
         passed, output = steps.run_tests(
-            ctx.executor(READWRITE),
+            executor(state),
             Path(state["worktree"]),
             args.test_cmd,
             timeout_s=args.test_timeout_min * 60,
@@ -157,7 +163,7 @@ def build(ctx: FlowContext) -> StateGraph:
 
     def commit(state: State) -> State:
         sha = steps.commit_round(
-            ctx.executor(READWRITE),
+            executor(state),
             Path(state["worktree"]),
             f"{args.key}: round {state['round']}",
             state["base_sha"],
@@ -165,9 +171,7 @@ def build(ctx: FlowContext) -> StateGraph:
         return {"commit": sha}
 
     def review(state: State) -> State:
-        stat, patch = steps.diff_since(
-            ctx.executor(READWRITE), Path(state["worktree"]), state["base_sha"]
-        )
+        stat, patch = steps.diff_since(executor(state), Path(state["worktree"]), state["base_sha"])
         ctx.write_artifact(f"diff-r{state['round']}.patch", patch)
         diff = patch if len(patch) <= DIFF_LIMIT else patch[:DIFF_LIMIT] + "\n[diff truncated]"
         tests = read(state["test_artifact"])[-TEST_TAIL:]
@@ -187,6 +191,7 @@ def build(ctx: FlowContext) -> StateGraph:
             Session.new(),
             ReviewerOutput,
             round=state["round"],
+            workspace=Path(state["project"]),
         )
         return {"diff_stat": stat, "review_output": result.output.model_dump()}
 
@@ -207,7 +212,11 @@ def build(ctx: FlowContext) -> StateGraph:
         # The human may answer hours later, when the prompt cache is cold: a big implementer
         # session is compacted now, and the next round resumes the compacted one.
         session = ctx.agent.compact_before_gate(
-            "implementer", state["implementer_session"], Path(state["worktree"]), state["round"]
+            "implementer",
+            state["implementer_session"],
+            Path(state["worktree"]),
+            state["round"],
+            workspace=Path(state["project"]),
         )
         return {"implementer_session": session}
 
@@ -228,13 +237,13 @@ def build(ctx: FlowContext) -> StateGraph:
     def finish(state: State) -> State:
         # An approved blocked round never went through commit; keep its edits on the branch.
         steps.commit_round(
-            ctx.executor(READWRITE),
+            executor(state),
             Path(state["worktree"]),
             f"{args.key}: round {state['round']}",
             state["base_sha"],
         )
         removed = steps.remove_worktree(
-            ctx.executor(READWRITE), Path(state["project"]), Path(state["worktree"])
+            executor(state), Path(state["project"]), Path(state["worktree"])
         )
         return {"worktree_removed": removed}
 

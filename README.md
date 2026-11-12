@@ -17,21 +17,25 @@ key.
 
 ## Status
 
-Milestones 1–4 done (durable: kill or Ctrl-C a run and `resume` it, also mid agent call): the CLI runs flows durably on SQLite, with gates, `resume` after a crash,
-and `graph`; flow nodes call Claude Code (`ctx.agent.run`) through the local executor; and the
-`implement-review` flow implements a plan in a git worktree, reviews it in a loop and asks you.
+Milestones 1–5 done: the CLI runs flows durably on SQLite, with gates and `resume` (also after
+a kill or Ctrl-C mid agent call); flow nodes call Claude Code (`ctx.agent.run`) through an
+executor; the `implement-review` flow implements a plan in a git worktree, reviews it in a loop
+and asks you; and agents, tests and git run in Docker Sandboxes (sbx).
 
 ```bash
 uv sync
+just sbx-template      # once: the sandbox image with JDK 25, Maven and your git identity
 mkdir -p ~/.flow-factory
 cat > ~/.flow-factory/config.toml <<EOF
 flow_paths = ["$PWD/flows"]
-[isolation.local]
-executor = "local"
+min_executor = "sbx"
 [isolation.workspace-readwrite]
-executor = "local"
+executor = "sbx"
+template = "flow-factory-java:latest"
 [isolation.workspace-readonly]
-executor = "local"
+executor = "sbx"
+mount = "readonly"
+template = "flow-factory-java:latest"
 EOF
 just demo-reset
 uv run flow-factory run implement-review --project ~/scratch/ff-demo \
@@ -39,7 +43,10 @@ uv run flow-factory run implement-review --project ~/scratch/ff-demo \
 uv run flow-factory respond <run-id> --set decision=approve   # or reject --set note=...
 ```
 
-`local` runs agents on your machine without isolation (sbx comes in milestone 5).
+sbx needs the global `anthropic` secret (`sbx secret ls`), which agents log in with. Each project
+gets one sandbox per isolation profile (`ff-<project>-<hash>-<profile>`, see `sbx ls`); remove one
+with `sbx rm` to start it fresh. `executor = "local"` runs everything on your machine without
+isolation, for debugging the factory (`min_executor = "sbx"` refuses it).
 
 See:
 

@@ -88,8 +88,68 @@ def test_isolation_profile_unknown_key_refused(tmp_path):
 
 
 def test_isolation_executor_not_available_refused(tmp_path):
-    write_config(tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "sbx"\n')
-    with pytest.raises(ConfigError, match="sbx"):
+    write_config(tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "docker"\n')
+    with pytest.raises(ConfigError, match="docker.*local, sbx"):
+        load_config(tmp_path)
+
+
+def test_sbx_profile_with_mount_and_template(tmp_path):
+    write_config(
+        tmp_path,
+        'flow_paths = []\n[isolation.ro]\nexecutor = "sbx"\nmount = "readonly"\n'
+        'template = "flow-factory-java:latest"\n[isolation.rw]\nexecutor = "sbx"\n',
+    )
+    config = load_config(tmp_path)
+    assert config.isolation["ro"] == IsolationProfile(
+        executor="sbx", mount="readonly", template="flow-factory-java:latest"
+    )
+    assert config.isolation["rw"] == IsolationProfile(executor="sbx")
+    assert config.isolation["rw"].mount == "readwrite"
+    assert config.isolation["rw"].template is None
+
+
+def test_mount_must_be_readwrite_or_readonly(tmp_path):
+    write_config(tmp_path, 'flow_paths = []\n[isolation.ro]\nexecutor = "sbx"\nmount = "ro"\n')
+    with pytest.raises(ConfigError, match=r"\[isolation.ro\].*mount.*readwrite.*readonly"):
+        load_config(tmp_path)
+
+
+def test_local_executor_cannot_be_readonly(tmp_path):
+    # local has no way to make the project read-only; never silently drop isolation.
+    write_config(
+        tmp_path, 'flow_paths = []\n[isolation.ro]\nexecutor = "local"\nmount = "readonly"\n'
+    )
+    with pytest.raises(ConfigError, match=r"\[isolation.ro\].*readonly.*sbx"):
+        load_config(tmp_path)
+
+
+def test_template_only_for_sbx(tmp_path):
+    write_config(
+        tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "local"\ntemplate = "x:1"\n'
+    )
+    with pytest.raises(ConfigError, match=r"\[isolation.rw\].*template.*sbx"):
+        load_config(tmp_path)
+
+
+def test_template_must_be_a_string(tmp_path):
+    write_config(tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "sbx"\ntemplate = 1\n')
+    with pytest.raises(ConfigError, match="template"):
+        load_config(tmp_path)
+
+
+def test_min_executor_defaults_to_local(tmp_path):
+    write_config(tmp_path, "flow_paths = []\n")
+    assert load_config(tmp_path).min_executor == "local"
+
+
+def test_min_executor_read(tmp_path):
+    write_config(tmp_path, 'flow_paths = []\nmin_executor = "sbx"\n')
+    assert load_config(tmp_path).min_executor == "sbx"
+
+
+def test_min_executor_must_be_a_known_executor(tmp_path):
+    write_config(tmp_path, 'flow_paths = []\nmin_executor = "sandbox"\n')
+    with pytest.raises(ConfigError, match="min_executor.*local, sbx"):
         load_config(tmp_path)
 
 

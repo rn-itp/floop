@@ -15,8 +15,8 @@ def run_id_of(result) -> str:
     return first.split()[1]
 
 
-def test_agent_call_is_listed_and_traced(ff, tmp_path):
-    result = ff("run", "toy-agent", "--cwd", str(tmp_path), "--word", "kiwi", timeout=180)
+def test_agent_call_is_listed_and_traced(ff, workdir):
+    result = ff("run", "toy-agent", "--cwd", str(workdir), "--word", "kiwi", timeout=180)
     run_id = run_id_of(result)
     assert f"run {run_id} done" in result.stdout
 
@@ -38,7 +38,7 @@ def test_show_unknown_call_fails(ff, tmp_path):
     assert "error: run " in result.stderr and "99" in result.stderr
 
 
-def test_refused_profile_stops_the_run_before_it_starts(ff, ff_home, tmp_path):
+def test_refused_profile_stops_the_run_before_it_starts(ff, ff_home, tmp_path, workdir):
     flows = tmp_path / "my-flows"
     shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
     profile = flows / "toy_agent" / "agents" / "echo.toml"
@@ -47,10 +47,21 @@ def test_refused_profile_stops_the_run_before_it_starts(ff, ff_home, tmp_path):
     (ff_home / "config.toml").write_text(
         config.replace((REPO / "flows").as_posix(), flows.as_posix())
     )
-    result = ff("run", "toy-agent", "--cwd", str(tmp_path), check=False)
+    result = ff("run", "toy-agent", "--cwd", str(workdir), check=False)
     assert result.returncode == 1
     assert result.stderr.startswith("error: ")
     assert "Reed" in result.stderr and "echo.toml" in result.stderr
     assert "Traceback" not in result.stderr
     assert result.stdout == ""
+    assert len(ff("status").stdout.splitlines()) == 1  # header only: no run was created
+
+
+def test_profile_below_min_executor_stops_the_run_before_it_starts(ff, ff_home, workdir):
+    config = (ff_home / "config.toml").read_text()
+    (ff_home / "config.toml").write_text('min_executor = "sbx"\n' + config)
+    result = ff("run", "toy-agent", "--cwd", str(workdir), check=False)
+    assert result.returncode == 1
+    assert result.stderr.startswith("error: ")
+    assert "echo.toml" in result.stderr and 'below min_executor = "sbx"' in result.stderr
+    assert "Traceback" not in result.stderr
     assert len(ff("status").stdout.splitlines()) == 1  # header only: no run was created
