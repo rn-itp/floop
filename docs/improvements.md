@@ -25,3 +25,10 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
   the same SQLite state.
 - **`show <run> --open`**: the graph page with the run's current node highlighted.
 - Per-flow concurrency limit; visible queueing.
+- **Agent budgets**: bound agents by cost (`--max-budget-usd`) and turns, not time. The profile
+  sets what a role normally needs; `config.toml` sets ceilings the profile cannot exceed (an agent
+  can edit flows), plus a per-run total for unsupervised runs. A call that runs out raises its own
+  "budget exhausted" error, so a flow can route it to its human check ("round 3 ran out of
+  budget: continue or abort?") instead of failing. Low priority on a subscription, where cost is
+  notional. Check first that the CLI still has a turn limit (`--max-turns` is not in
+  `claude --help` on 2.1.322).
