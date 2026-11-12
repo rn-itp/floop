@@ -109,6 +109,8 @@ class AgentRunner:
         node = _current_node()
         # Checked again here: a profile may have changed since the run started.
         profile, executor = _checked(self.config, self.flow_dir, role)
+        if self.config.model_override is not None:
+            profile = profile.model_copy(update={"model": self.config.model_override})
         try:
             prompt = render_prompt((self.flow_dir / profile.prompt).read_text(), inputs)
         except ProfileError as exc:

@@ -91,3 +91,16 @@ def test_isolation_executor_not_available_refused(tmp_path):
     write_config(tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "sbx"\n')
     with pytest.raises(ConfigError, match="sbx"):
         load_config(tmp_path)
+
+
+def test_model_override_optional(tmp_path):
+    write_config(tmp_path, "flow_paths = []\n")
+    assert load_config(tmp_path).model_override is None
+    write_config(tmp_path, 'flow_paths = []\nmodel_override = "haiku"\n')
+    assert load_config(tmp_path).model_override == "haiku"
+
+
+def test_model_override_must_be_a_string(tmp_path):
+    write_config(tmp_path, "flow_paths = []\nmodel_override = 3\n")
+    with pytest.raises(ConfigError, match="model_override"):
+        load_config(tmp_path)

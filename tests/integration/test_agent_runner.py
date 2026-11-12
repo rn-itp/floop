@@ -205,3 +205,16 @@ def test_bare_dollar_in_prompt_names_the_prompt_file(setup):
     with pytest.raises(ProfileError, match="echo.md"):
         in_node(lambda: runner.run("echo", {"word": "x"}, work, Session.new(), Echo))
     assert db.list_calls(conn, run_id) == []
+
+
+def test_model_override_replaces_the_profile_model(setup, ff_home, tmp_path):
+    _, flow, work, conn, run_id, run_dir = setup
+    config_file = ff_home / "config.toml"
+    config_file.write_text('model_override = "haiku"\n' + config_file.read_text())
+    runner = AgentRunner(load_config(ff_home), run_id, run_dir, flow)
+    write_flow(flow, "echo", model="sonnet")
+    result = in_node(lambda: runner.run("echo", {"word": "kiwi"}, work, Session.new(), Echo))
+    init = next(
+        e for e in events_of(run_dir / result.transcript_path) if e.get("subtype") == "init"
+    )
+    assert "haiku" in init["model"]
