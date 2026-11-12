@@ -17,7 +17,7 @@ key.
 
 ## Status
 
-Milestones 1–3 done: the CLI runs flows durably on SQLite, with gates, `resume` after a crash,
+Milestones 1–4 done (durable: kill or Ctrl-C a run and `resume` it, also mid agent call): the CLI runs flows durably on SQLite, with gates, `resume` after a crash,
 and `graph`; flow nodes call Claude Code (`ctx.agent.run`) through the local executor; and the
 `implement-review` flow implements a plan in a git worktree, reviews it in a loop and asks you.
 

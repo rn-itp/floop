@@ -48,12 +48,19 @@ CREATE TABLE IF NOT EXISTS calls (
     error TEXT,
     last_event_at REAL,
     last_event TEXT,
+    kind TEXT NOT NULL DEFAULT 'call',
+    context_tokens INTEGER,
     PRIMARY KEY (run_id, seq)
 );
 """
 # Columns added after a table first shipped: (table, column, type). open_db adds them to older
 # factory.db files.
-ADDED_COLUMNS = [("calls", "last_event_at", "REAL"), ("calls", "last_event", "TEXT")]
+ADDED_COLUMNS = [
+    ("calls", "last_event_at", "REAL"),
+    ("calls", "last_event", "TEXT"),
+    ("calls", "kind", "TEXT NOT NULL DEFAULT 'call'"),
+    ("calls", "context_tokens", "INTEGER"),
+]
 
 
 @dataclass
@@ -101,6 +108,9 @@ class CallRow:
     error: str | None
     last_event_at: float | None
     last_event: str | None
+    kind: str
+    """`call`, or `compact` for a compaction of the session."""
+    context_tokens: int | None
 
 
 def open_db(path: Path) -> sqlite3.Connection:
@@ -219,6 +229,18 @@ def list_steps(conn: sqlite3.Connection, run_id: str) -> list[StepRow]:
     return [StepRow(*r) for r in rows]
 
 
+def last_finished_step(
+    conn: sqlite3.Connection, run_id: str, node: str
+) -> tuple[str, float] | None:
+    """(status, started_at) of the node's latest step row that is not still running."""
+    row = conn.execute(
+        "SELECT status, started_at FROM steps WHERE run_id = ? AND node = ? AND "
+        "status != 'running' ORDER BY seq DESC LIMIT 1",
+        (run_id, node),
+    ).fetchone()
+    return (row[0], row[1]) if row else None
+
+
 def close_open_steps(conn: sqlite3.Connection, run_id: str, status: str) -> None:
     conn.execute(
         "UPDATE steps SET ended_at = ?, status = ? WHERE run_id = ? AND status = 'running'",
@@ -228,7 +250,8 @@ def close_open_steps(conn: sqlite3.Connection, run_id: str, status: str) -> None
 
 _CALL_COLUMNS = (
     "run_id, seq, node, round, role, session_id, resumed, pid, started_at, ended_at, status, "
-    "exit_code, cost_usd, num_turns, permission_denials, error, last_event_at, last_event"
+    "exit_code, cost_usd, num_turns, permission_denials, error, last_event_at, last_event, kind, "
+    "context_tokens"
 )
 
 
@@ -247,14 +270,15 @@ def call_started(
     role: str,
     session_id: str,
     resumed: bool,
+    kind: str = "call",
 ) -> int:
     """Record an agent call before its process starts; returns its seq within the run."""
     # One statement, so parallel nodes sharing a connection never get the same seq.
     (seq,) = conn.execute(
         "INSERT INTO calls (run_id, seq, node, round, role, session_id, resumed, started_at, "
-        "status) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, 'running' FROM calls "
-        "WHERE run_id = ? RETURNING seq",
-        (run_id, node, round, role, session_id, int(resumed), time.time(), run_id),
+        "status, kind) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, 'running', ? "
+        "FROM calls WHERE run_id = ? RETURNING seq",
+        (run_id, node, round, role, session_id, int(resumed), time.time(), kind, run_id),
     ).fetchone()
     return seq
 
@@ -274,12 +298,13 @@ def call_ended(
     num_turns: int | None,
     permission_denials: list | None,
     error: str | None,
+    context_tokens: int | None = None,
 ) -> None:
     """Close a call. A None session_id keeps the one recorded at the start."""
     conn.execute(
         "UPDATE calls SET ended_at = ?, status = ?, exit_code = ?, "
         "session_id = COALESCE(?, session_id), cost_usd = ?, num_turns = ?, "
-        "permission_denials = ?, error = ? WHERE run_id = ? AND seq = ?",
+        "permission_denials = ?, error = ?, context_tokens = ? WHERE run_id = ? AND seq = ?",
         (
             time.time(),
             status,
@@ -289,6 +314,7 @@ def call_ended(
             num_turns,
             None if permission_denials is None else json.dumps(permission_denials),
             error,
+            context_tokens,
             run_id,
             seq,
         ),
@@ -300,6 +326,40 @@ def call_activity(conn: sqlite3.Connection, run_id: str, seq: int, at: float, la
         "UPDATE calls SET last_event_at = ?, last_event = ? WHERE run_id = ? AND seq = ?",
         (at, label, run_id, seq),
     )
+
+
+def close_open_calls(conn: sqlite3.Connection, run_id: str) -> list[CallRow]:
+    """Mark the run's unfinished calls `interrupted` (their process died with the run); returns
+    them as they were, so the caller can kill leftover processes."""
+    open_calls = [c for c in list_calls(conn, run_id) if c.status == "running"]
+    conn.execute(
+        "UPDATE calls SET status = 'interrupted', ended_at = ? WHERE run_id = ? AND "
+        "status = 'running'",
+        (time.time(), run_id),
+    )
+    return open_calls
+
+
+def calls_for(
+    conn: sqlite3.Connection, run_id: str, node: str, round: int | None, role: str, kind: str
+) -> list[CallRow]:
+    """The run's calls of one role in one node and round, oldest first."""
+    rows = conn.execute(
+        f"SELECT {_CALL_COLUMNS} FROM calls WHERE run_id = ? AND node = ? AND round IS ? AND "
+        "role = ? AND kind = ? ORDER BY seq",
+        (run_id, node, round, role, kind),
+    ).fetchall()
+    return [_call_from_row(r) for r in rows]
+
+
+def session_context_tokens(conn: sqlite3.Connection, run_id: str, session_id: str) -> int | None:
+    """The context size the session's latest finished call reported, if any."""
+    row = conn.execute(
+        "SELECT context_tokens FROM calls WHERE run_id = ? AND session_id = ? AND status = 'done' "
+        "AND context_tokens IS NOT NULL ORDER BY seq DESC LIMIT 1",
+        (run_id, session_id),
+    ).fetchone()
+    return row[0] if row else None
 
 
 def get_call(conn: sqlite3.Connection, run_id: str, seq: int) -> CallRow | None:

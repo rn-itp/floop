@@ -6,12 +6,13 @@ from langgraph.graph import END
 
 
 def after_implement(state: dict[str, Any]) -> str:
-    return "render" if state.get("blocked") else "verify"
+    """Blocked → towards the human check (compact, render, gate); otherwise test the work."""
+    return "compact" if state.get("blocked") else "verify"
 
 
 def after_review(state: dict[str, Any], max_rounds: int) -> str:
     if state.get("verdict") == "approve" or state["rounds_since_reset"] >= max_rounds:
-        return "render"
+        return "compact"
     return "implement"
 
 

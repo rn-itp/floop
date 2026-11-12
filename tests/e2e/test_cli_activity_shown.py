@@ -50,3 +50,10 @@ def test_activity_only_for_unfinished_calls_of_running_or_dead_runs(ff, ff_home)
     assert "activity" in ff("show", "dead-1").stdout
     assert "Bash: stale" not in shown["failed-1"]
     assert "activity" not in ff("show", "failed-1").stdout
+
+
+def test_show_marks_compactions(ff, ff_home):
+    conn = db.open_db(ff_home / "factory.db")
+    add_run(conn, "r-1", "failed")
+    db.call_started(conn, "r-1", "pause", 1, "implementer", "s", resumed=True, kind="compact")
+    assert "implementer [compact]" in ff("show", "r-1").stdout

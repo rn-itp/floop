@@ -18,6 +18,8 @@ class CallSummary:
     first_session_id: str | None
     result: dict[str, Any] | None
     last_assistant_usage: dict[str, Any] | None
+    compacted: tuple[int, int] | None = None
+    """(pre_tokens, post_tokens) when the call compacted the session."""
 
 
 def parse(lines: Iterable[str]) -> list[dict[str, Any]]:
@@ -45,7 +47,29 @@ def summarize(events: list[dict[str, Any]]) -> CallSummary:
         ),
         None,
     )
-    return CallSummary(first_session_id=first, result=result, last_assistant_usage=usage)
+    boundary = next((e for e in reversed(events) if e.get("subtype") == "compact_boundary"), None)
+    compacted = None
+    if boundary is not None:
+        meta = boundary.get("compact_metadata", {})
+        compacted = (meta.get("pre_tokens"), meta.get("post_tokens"))
+    return CallSummary(
+        first_session_id=first, result=result, last_assistant_usage=usage, compacted=compacted
+    )
+
+
+def context_tokens(summary: CallSummary) -> int | None:
+    """The session's context size after the call: the last assistant event's input tokens
+    (result.usage adds up all turns and only fits cost, spike 5)."""
+    if summary.compacted is not None:
+        return summary.compacted[1]
+    usage = summary.last_assistant_usage
+    if not usage:
+        return None
+    return (
+        usage.get("input_tokens", 0)
+        + usage.get("cache_read_input_tokens", 0)
+        + usage.get("cache_creation_input_tokens", 0)
+    )
 
 
 def check_result(summary: CallSummary, expected_session_id: str, new: bool) -> str:

@@ -195,6 +195,31 @@ def test_open_db_adds_activity_columns_to_an_older_calls_table(tmp_path):
     )
     old.close()
     conn = db.open_db(path)
-    assert db.get_call(conn, "r", 1).last_event is None
+    call = db.get_call(conn, "r", 1)
+    assert (call.last_event, call.kind, call.context_tokens) == (None, "call", None)
     db.call_activity(conn, "r", 1, 5.0, "finished")
     assert db.get_call(conn, "r", 1).last_event == "finished"
+
+
+def test_call_kind_and_context_tokens(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    first = db.call_started(conn, "r", "n", None, "role", "s", resumed=False)
+    second = db.call_started(conn, "r", "n", None, "role", "s", resumed=True, kind="compact")
+    db.call_ended(conn, "r", second, "done", 0, None, 0.0, 1, [], None, context_tokens=9327)
+    calls = db.list_calls(conn, "r")
+    assert [(c.seq, c.kind) for c in calls] == [(first, "call"), (second, "compact")]
+    assert calls[1].context_tokens == 9327 and calls[0].context_tokens is None
+
+
+def test_close_open_calls_marks_them_interrupted(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    done = db.call_started(conn, "r", "n", None, "role", "s", resumed=False)
+    db.call_ended(conn, "r", done, "done", 0, None, 0.0, 1, [], None)
+    open_seq = db.call_started(conn, "r", "n", None, "role", "s", resumed=False)
+    db.call_pid(conn, "r", open_seq, 4242)
+    closed = db.close_open_calls(conn, "r")
+    assert [(c.seq, c.pid) for c in closed] == [(open_seq, 4242)]
+    statuses = [(c.status, c.ended_at is not None) for c in db.list_calls(conn, "r")]
+    assert statuses == [("done", True), ("interrupted", True)]

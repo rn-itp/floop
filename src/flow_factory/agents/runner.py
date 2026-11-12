@@ -3,6 +3,7 @@
 import os
 import signal
 import sqlite3
+import subprocess
 import threading
 import time
 import uuid
@@ -26,16 +27,32 @@ from flow_factory.agents.stream import (
     AgentError,
     activity_label,
     check_result,
+    context_tokens,
     parse,
     summarize,
 )
 from flow_factory.config import Config
 from flow_factory.executor import Executor, ExecutorError, executor_for
+from flow_factory.run_status import parse_etime
 
-__all__ = ["AgentError", "AgentResult", "AgentRunner", "Session", "call_stem", "check_agents"]
+__all__ = [
+    "AgentError",
+    "AgentResult",
+    "AgentRunner",
+    "Session",
+    "call_stem",
+    "check_agents",
+    "session_to_continue",
+    "should_compact",
+]
+COMPACT_MODES = ("never", "always", "auto")
 
 CALLS_DIR = "calls"
 STDERR_TAIL = 2000
+INTERRUPTED_PROMPT = (
+    "You were interrupted before you finished. Check the current state of your work (for "
+    "example `git status`), then finish the task from your earlier instructions."
+)
 RETRY_PROMPT = (
     "Your output did not match the schema: {error}\nReply again with output that matches it."
 )
@@ -72,6 +89,29 @@ class _CallOutcome:
     result: dict[str, Any]
     session_id: str
     transcript: str
+    context_tokens: int | None
+    compacted: tuple[int, int] | None
+
+
+def session_to_continue(calls: list) -> str | None:
+    """The session to continue after an interruption, from one role's calls in this node and
+    round (oldest first): the newest interrupted call that did real work. Continuations killed
+    before doing anything are skipped; a finished call means there is nothing to continue."""
+    for call in reversed(calls):
+        if call.status != "interrupted":
+            return None
+        if call.last_event not in (None, "started"):
+            return call.session_id
+    return None
+
+
+def should_compact(mode: str, tokens: int | None, threshold: int) -> bool:
+    """compact= of a call: never, always, or auto (when the context is at least `threshold`)."""
+    if mode not in COMPACT_MODES:
+        raise ValueError(f"compact must be one of {', '.join(COMPACT_MODES)}, not {mode!r}")
+    if mode == "auto":
+        return tokens is not None and tokens >= threshold
+    return mode == "always"
 
 
 def check_agents(config: Config, flow_dir: Path) -> None:
@@ -112,18 +152,24 @@ class AgentRunner:
         session: Session,
         output_schema: type[BaseModel] | None = None,
         round: int | None = None,
+        compact: str = "never",
     ) -> AgentResult:
+        """Run one agent call. compact: `never`, `always`, or `auto` (compact the session after
+        the call when its context is at least config compact_above_tokens)."""
+        should_compact(compact, None, 1)  # reject an unknown mode before anything runs
         node = _current_node()
-        # Checked again here: a profile may have changed since the run started.
-        profile, executor = _checked(self.config, self.flow_dir, role)
-        if self.config.model_override is not None:
-            profile = profile.model_copy(update={"model": self.config.model_override})
+        profile, executor = self._prepare(role)
         try:
             prompt = render_prompt((self.flow_dir / profile.prompt).read_text(), inputs)
         except ProfileError as exc:
             raise ProfileError(f"{self.flow_dir / profile.prompt}: {exc}") from exc
         schema = None if output_schema is None else output_schema.model_json_schema()
-        executor.ensure_ready()
+        # This node's previous attempt was cut off mid-call (kill -9, Ctrl-C): continue that
+        # session instead of starting the task over. A call that never got going starts over.
+        earlier = db.calls_for(self._db(), self.run_id, node, round, role, "call")
+        unfinished = session_to_continue(earlier)
+        if unfinished is not None:
+            session, prompt = Session.resume(unfinished), INTERRUPTED_PROMPT
 
         started = time.monotonic()
         cost = 0.0
@@ -149,13 +195,74 @@ class AgentRunner:
                 output, error = _validate(output_schema, call.result)
                 if error is not None:
                     raise AgentError(f"output did not match {output_schema.__name__}: {error}")
+        session_id = call.session_id
+        if should_compact(compact, call.context_tokens, self.config.compact_above_tokens):
+            session_id = self._compact_or_keep(
+                executor, profile, node, round, role, cwd, session_id
+            )
         return AgentResult(
             output=output,
-            session_id=call.session_id,
+            session_id=session_id,
             transcript_path=call.transcript,
             cost_usd=cost,
             duration_s=time.monotonic() - started,
         )
+
+    def compact_before_gate(
+        self, role: str, session_id: str, cwd: Path, round: int | None = None
+    ) -> str:
+        """Before a human gate (answered maybe hours later, with a cold cache): compact the
+        session if its context is at least config compact_before_gate_above_tokens. Returns
+        the session id to resume next."""
+        node = _current_node()
+        tokens = db.session_context_tokens(self._db(), self.run_id, session_id)
+        if tokens is None or tokens < self.config.compact_before_gate_above_tokens:
+            return session_id
+        profile, executor = self._prepare(role)
+        return self._compact_or_keep(executor, profile, node, round, role, cwd, session_id)
+
+    def _prepare(self, role: str) -> tuple[Profile, Executor]:
+        # Checked again here: a profile may have changed since the run started.
+        profile, executor = _checked(self.config, self.flow_dir, role)
+        if self.config.model_override is not None:
+            profile = profile.model_copy(update={"model": self.config.model_override})
+        executor.ensure_ready()
+        return profile, executor
+
+    def _compact(
+        self,
+        executor: Executor,
+        profile: Profile,
+        node: str,
+        round: int | None,
+        role: str,
+        cwd: Path,
+        session_id: str,
+    ) -> str:
+        call = self._call(
+            executor,
+            profile,
+            node,
+            round,
+            role,
+            cwd,
+            "/compact",
+            Session.resume(session_id),
+            None,
+            kind="compact",
+        )
+        if call.compacted is None:
+            raise AgentError(f"/compact of session {session_id} did not compact it")
+        return call.session_id
+
+    def _compact_or_keep(self, *args) -> str:
+        """Compaction is an optimisation: when it fails, keep the uncompacted session (the
+        compaction row records the failure) instead of failing the node and losing its work."""
+        session_id = args[-1]
+        try:
+            return self._compact(*args)
+        except AgentError:
+            return session_id
 
     def _call(
         self,
@@ -168,12 +275,13 @@ class AgentRunner:
         prompt: str,
         session: Session,
         schema: dict[str, Any] | None,
+        kind: str = "call",
     ) -> _CallOutcome:
         conn = self._db()
         resumed = session.id is not None
         session_id = session.id if resumed else str(uuid.uuid4())
         # The row exists before the process starts, so no call ever runs unrecorded.
-        seq = db.call_started(conn, self.run_id, node, round, role, session_id, resumed)
+        seq = db.call_started(conn, self.run_id, node, round, role, session_id, resumed, kind)
         stem = call_stem(seq, node, round)
         calls = self.run_dir / CALLS_DIR
         transcript = calls / f"{stem}.jsonl"
@@ -187,9 +295,9 @@ class AgentRunner:
             )
             argv = claude_argv(profile, files, prompt, session_id, resumed, schema)
             with executor.spawn(argv, cwd, stderr_path) as proc:
-                db.call_pid(conn, self.run_id, seq, proc.pid)
                 lines = []
                 try:
+                    db.call_pid(conn, self.run_id, seq, proc.pid)
                     with transcript.open("w") as out:
                         for line in proc.stdout:
                             out.write(line)
@@ -201,15 +309,25 @@ class AgentRunner:
                                 label = activity_label(event)
                                 if label is not None:
                                     _record_activity(conn, self.run_id, seq, label)
-                except Exception:
-                    # Don't leave the agent running (Popen's exit would wait for it).
-                    os.killpg(proc.pid, signal.SIGTERM)
+                except BaseException:
+                    # Don't leave the agent running (Popen's exit would wait for it), also on
+                    # Ctrl-C: the agent's own process group never sees the terminal's SIGINT.
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
                     raise
             exit_code = proc.returncode
             summary = summarize(parse(lines))
             if exit_code != 0:
                 raise AgentError(f"claude exited {exit_code}: {_tail(stderr_path)}")
             final_session = check_result(summary, session_id, new=not resumed)
+        except KeyboardInterrupt:
+            # Resumable: the next attempt of this node continues the session.
+            db.call_ended(
+                conn, self.run_id, seq, "interrupted", exit_code, None, None, None, None, None
+            )
+            raise
         except Exception as exc:
             db.call_ended(
                 conn, self.run_id, seq, "failed", exit_code, None, None, None, None, str(exc)
@@ -229,17 +347,48 @@ class AgentRunner:
             result.get("num_turns"),
             result.get("permission_denials") or [],
             None,
+            context_tokens=context_tokens(summary),
         )
         return _CallOutcome(
             result=result,
             session_id=final_session,
             transcript=f"{CALLS_DIR}/{transcript.name}",
+            context_tokens=context_tokens(summary),
+            compacted=summary.compacted,
         )
 
     def _db(self):
         if not hasattr(self._local, "conn"):
             self._local.conn = db.open_db(self.config.home / "factory.db")
         return self._local.conn
+
+
+def kill_leftover_agent(pid: int, started_at: float) -> bool:
+    """Kill the process group of an agent call (started at `started_at`) left over from a
+    crashed run. True if something was killed.
+
+    If `pid` is gone, its group may still hold the agent's children; a group id cannot be
+    reused while the group exists, so killing it is safe. If `pid` is alive, it must be our
+    agent and not a reused pid: a group leader whose command names claude, started no earlier
+    than the call."""
+    ps = subprocess.run(
+        ["ps", "-o", "etime=,command=", "-p", str(pid)], capture_output=True, text=True
+    )
+    if ps.returncode == 0 and ps.stdout.strip():
+        etime, _, command = ps.stdout.strip().partition(" ")
+        started = time.time() - parse_etime(etime)
+        try:
+            leader = os.getpgid(pid) == pid
+        except ProcessLookupError:
+            return False
+        # `ps` reports whole seconds, so allow two seconds of slack.
+        if "claude" not in command or not leader or started < started_at - 2:
+            return False
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
 
 
 def _record_activity(conn, run_id: str, seq: int, label: str) -> None:

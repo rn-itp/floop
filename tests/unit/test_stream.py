@@ -8,6 +8,7 @@ from flow_factory.agents.stream import (
     AgentError,
     activity_label,
     check_result,
+    context_tokens,
     format_trace,
     parse,
     summarize,
@@ -176,3 +177,17 @@ def test_activity_label(event, label):
 def test_activity_label_is_clipped():
     long = assistant({"type": "tool_use", "name": "Bash", "input": {"command": "x" * 300}})
     assert len(activity_label(long)) <= 80
+
+
+def test_context_tokens_from_the_last_assistant_event():
+    usage = {"input_tokens": 3, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 20}
+    events = [
+        assistant({"type": "text", "text": "a"}, usage={"input_tokens": 1}),
+        assistant({"type": "text", "text": "b"}, usage=usage),
+        result(),
+    ]
+    assert context_tokens(summarize(events)) == 123
+
+
+def test_context_tokens_unknown_without_assistant_events():
+    assert context_tokens(summarize([init(), result()])) is None

@@ -224,3 +224,44 @@ def test_model_override_replaces_the_profile_model(setup, ff_home, tmp_path):
         e for e in events_of(run_dir / result.transcript_path) if e.get("subtype") == "init"
     )
     assert "haiku" in init["model"]
+
+
+def runner_with(setup, ff_home, extra_config: str) -> AgentRunner:
+    _, flow, _, _, run_id, run_dir = setup
+    config_file = ff_home / "config.toml"
+    key = extra_config.split("=")[0].strip()
+    kept = [line for line in config_file.read_text().splitlines(True) if not line.startswith(key)]
+    config_file.write_text(extra_config + "".join(kept))
+    return AgentRunner(load_config(ff_home), run_id, run_dir, flow)
+
+
+def test_compact_always_compacts_after_the_call(setup):
+    runner, flow, work, conn, run_id, run_dir = setup
+    write_flow(flow, "remember")
+    write_flow(flow, "recall")
+    first = in_node(
+        lambda: runner.run("remember", {"word": "zebra"}, work, Session.new(), compact="always")
+    )
+    call, compaction = db.list_calls(conn, run_id)
+    assert (call.kind, compaction.kind) == ("call", "compact")
+    assert compaction.session_id == call.session_id == first.session_id
+    assert compaction.status == "done" and compaction.context_tokens
+    assert (run_dir / "calls" / "002-ask.prompt.md").read_text() == "/compact"
+    events = events_of(run_dir / "calls" / "002-ask.jsonl")
+    assert any(e.get("subtype") == "compact_boundary" for e in events)
+    second = in_node(lambda: runner.run("recall", {}, work, Session.resume(first.session_id)))
+    assert "zebra" in second.output.lower()
+
+
+def test_compact_before_gate_only_above_the_threshold(setup, ff_home):
+    runner, flow, work, conn, run_id, _ = setup
+    write_flow(flow, "remember")
+    first = in_node(lambda: runner.run("remember", {"word": "zebra"}, work, Session.new()))
+    high = runner_with(setup, ff_home, "compact_before_gate_above_tokens = 1000000000\n")
+    same = in_node(lambda: high.compact_before_gate("remember", first.session_id, work))
+    assert same == first.session_id
+    assert [c.kind for c in db.list_calls(conn, run_id)] == ["call"]
+    low = runner_with(setup, ff_home, "compact_before_gate_above_tokens = 1\n")
+    after = in_node(lambda: low.compact_before_gate("remember", first.session_id, work))
+    assert after == first.session_id
+    assert [c.kind for c in db.list_calls(conn, run_id)] == ["call", "compact"]

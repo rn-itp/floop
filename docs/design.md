@@ -95,8 +95,10 @@ this file when a decision changes; do not leave stale decisions in place.
 - A node that is rerun after a crash may write the same artifact again. If that node's previous
   attempt was **killed** (its step is marked `killed`), the rerun overwrites the artifact: no
   checkpoint ever referenced the half-finished write. Otherwise identical content is a no-op and
-  different content is an error (`ArtifactExistsError`). (Milestone 1 has the no-op rule; the
-  overwrite-after-kill rule comes with milestone 4.)
+  different content is an error (`ArtifactExistsError`). "Previous attempt" is the node's latest
+  step row that is no longer running, and only files written during it (modified at or after its
+  start) may be overwritten: an artifact another node wrote earlier stays write-once. Ctrl-C counts as a kill: the engine marks the open steps
+  `killed`, the run `failed` ("interrupted (Ctrl-C); continue with: flow-factory resume <run>").
 - Artifact paths are stored **relative to the run folder** (so moving `~/.flow-factory` or a
   different username on WSL does not break them).
 - Artifacts live on the host, outside the project mount, so agents cannot edit their own findings
@@ -316,17 +318,29 @@ extra_args = []
 
 ### Compaction
 
-- Per agent call, chosen by the flow (useless for a reviewer, which is always fresh).
-- `auto`: compact at the end of the node, while the prompt cache is still warm, when the session's
-  context is over a threshold or the next step is a human gate. The compacted session id goes into
-  the checkpoint.
+- Per agent call, chosen by the flow (useless for a reviewer, which is always fresh):
+  `ctx.agent.run(..., compact="never" | "always" | "auto")`. `auto` compacts right after the
+  call, while the prompt cache is still warm, when the call's context is at least
+  `compact_above_tokens` (config, default 150 000). Absolute tokens, not a share of the window:
+  models report 1M-token windows, so a percentage would trigger far too late.
+- Before a human gate (answered maybe hours later, cache cold) a flow calls
+  `ctx.agent.compact_before_gate(role, session_id, cwd, round)`: it compacts when the session's
+  last known context is at least `compact_before_gate_above_tokens` (config, default 50 000) and
+  returns the session id to resume next. Small sessions are cheap to resume cold and lose nothing
+  to a summary. The runner cannot see what node comes next, so the flow places this call (in
+  implement-review: a `compact` node before `render`).
+- A compaction is its own `calls` row (`kind = compact`, prompt `/compact`); it fails if the
+  stream has no `compact_boundary` event. The returned session id goes into the checkpoint.
+  Compaction is best-effort: a failed one keeps the uncompacted session instead of failing the
+  node (the row records the failure). A run killed during the compaction that follows a
+  `compact="auto"` call reruns that call on resume (its row is `done`, not interrupted).
 - Claude: `claude -p "/compact" --resume <id>` works headless and keeps the session id (spike 4).
   Its outcome is in the `system/compact_boundary` event (`compact_metadata.pre_tokens` /
   `post_tokens`); its `result.usage` is all zeros.
-- Context size for `auto`: the **last `assistant` event's** `usage`
-  (`input_tokens + cache_read_input_tokens + cache_creation_input_tokens`) against
-  `result.modelUsage.<model>.contextWindow`. `result.usage` adds up all turns of the call and is
-  only good for cost (spike 5).
+- Context size: the **last `assistant` event's** `usage`
+  (`input_tokens + cache_read_input_tokens + cache_creation_input_tokens`), stored on the call
+  row as `context_tokens`; for a compaction its `post_tokens`. `result.usage` adds up all turns
+  of the call and is only good for cost (spike 5).
 
 ### In-flight calls (crash in the middle of an agent call)
 
@@ -338,20 +352,34 @@ extra_args = []
   requested id (every event carries it), and stores the id the `result` reports (spikes 1, 3).
   The check runs after the process ends; a wrong id only means a CLI that ignored `--session-id`.
 - The agent process runs in its own process group, and its pid goes on the `calls` row. A killed
-  flow process leaves its children running (spike 16), so before `resume` continues a session it
-  kills a leftover agent process for that call. Not tested: whether killing the host `sbx exec`
-  process also stops the agent inside the sandbox (check in milestone 4/5).
-- On resume, the agent helper sees an unfinished call for that node and round and **continues that
-  session** with "you were interrupted, check `git status` and finish the task".
+  flow process leaves its children running (spike 16), and so does the agent's own shell child
+  when only `claude` is killed. So when `resume` or `respond` claims a run, the engine marks the
+  run's unfinished calls `interrupted` and kills each leftover's **process group**. If the pid is
+  alive it must be our agent, not a reused pid: a group leader whose command names `claude` and
+  that started no earlier than the call (`ps -o etime=`). If the pid is gone, its group (the
+  agent's children) is killed anyway: a group id cannot be reused while the group exists. Not tested:
+  whether killing the host `sbx exec` process also stops the agent inside the sandbox (milestone
+  5).
+- Ctrl-C during a call kills the agent's process group (it is not in the terminal's foreground
+  group, so it never sees the SIGINT itself) and marks the call `interrupted`.
+- When a node reruns, the agent helper looks at the role's calls in that node and round, newest
+  first, skipping interrupted continuations that never did anything (no event besides `init`);
+  if it reaches an interrupted call that did real work, it **continues that session** (`--resume`, spike: a session
+  killed mid-call resumes with its id and context) with "You were interrupted before you
+  finished. Check the current state of your work (for example `git status`), then finish the task
+  from your earlier instructions." instead of the flow's prompt. A finished call, or none with
+  real work, means the flow's call starts normally. Limit: the rule assumes one call of a role
+  per node and round; a node that calls the same role twice in one round should pass different
+  `round` labels.
 - The worktree is never reset automatically. Leftover edits are kept and the agent is told.
-- Deterministic nodes are safe to rerun (a commit step first checks whether its commit exists).
-  Until milestone 4's overwrite-after-kill rule, a node killed after writing an artifact whose
-  content changes on a rerun (test output with timings) fails the rerun with
-  `ArtifactExistsError`.
+- Deterministic nodes are safe to rerun (a commit step first checks whether its commit exists;
+  a killed step may rewrite its artifacts, §4).
 - The raw stream-json of each call is written to `runs/<run>/calls/NNN-<node>[-r<round>].jsonl`
   (NNN = the call's number in the run), stderr next to it as `.stderr`, and the generated config
-  files in `.config/`. The DB keeps one small row per call (`calls`: node, round, role, session
-  id, resumed, pid, times, status, exit code, cost, turns, permission denials, error). This gives
+  files in `.config/`. The DB keeps one small row per call (`calls`: node, round, role, kind
+  (`call` | `compact`), session id, resumed, pid, times, status (`running`, `done`, `failed`,
+  `interrupted`), exit code, cost, turns, permission denials, error, context tokens, last
+  activity). This gives
   the per-agent trace view (`show <run> --call N`).
 - A call fails (`AgentError`, row `failed`, the step fails) when the CLI exits non-zero (the
   error holds the stderr tail), there is no `result` event, `is_error` is true, or a new
@@ -443,6 +471,8 @@ class Executor(Protocol):
 - The factory home is `~/.flow-factory/`, or `$FLOW_FACTORY_HOME` when set (tests use this to get a
   throwaway home). `flow_paths` entries may use `~` or be relative to the home.
 - `command_timeout_min = <minutes>` (optional, default 10): see §8.
+- `compact_above_tokens` (default 150 000) and `compact_before_gate_above_tokens` (default
+  50 000): see §7 Compaction.
 - `model_override = "<model>"` (optional) makes every agent call use that model instead of its
   profile's. Tests set it to `haiku`; real runs leave it out.
 - Everything in the factory home (`config.toml`, `factory.db`, `runs/`). Nothing security-related
@@ -479,7 +509,7 @@ setup (deterministic): branch + worktree, copy plan into run dir, empty findings
     commit (deterministic) one commit per round "<KEY>: round N" (via executor)
     review (agent)        ALWAYS a new session; gets plan, diff vs base, test output, ledger
     update ledger (deterministic)
-    route: approve OR round limit reached → render review.md → human check (gate)
+    route: approve OR round limit reached → compact → render review.md → human check (gate)
            else → implement
 human check: approve → done | reject + note → implement | abort → stop
 ```
@@ -497,6 +527,8 @@ human check: approve → done | reject + note → implement | abort → stop
   really the worktree on the expected branch (a plain folder would make git fall back to the main
   checkout).
 - Diffs use `--no-ext-diff --no-textconv`, so repo config cannot run code through diff drivers.
+- The implementer calls use `compact="auto"`; the `compact` node before `render` (also on the
+  blocked path) runs `compact_before_gate` on the implementer session.
 - verify runs `sh -c <test-cmd>` through the executor and writes `test-rN.txt` (output and exit
   code); a failing test run still goes to review. `--test-timeout-min` (default 15) bounds it; a
   timeout fails the step. commit stages everything (`git add -A`, so

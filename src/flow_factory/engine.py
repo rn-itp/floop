@@ -17,7 +17,7 @@ from langgraph.types import Command
 from pydantic import BaseModel
 
 from flow_factory import db
-from flow_factory.agents.runner import AgentRunner, check_agents
+from flow_factory.agents.runner import AgentRunner, check_agents, kill_leftover_agent
 from flow_factory.config import Config
 from flow_factory.context import FlowContext
 from flow_factory.discovery import FlowSpec, load_flow
@@ -123,6 +123,10 @@ def _drive(
     if not db.claim_run(conn, run_id, os.getpid(), *expected):
         raise RunClaimedError(f"run {run_id} was taken over by another process")
     db.close_open_steps(conn, run_id, "killed")
+    # Agent calls of a crashed process: their process group may still be working.
+    for call in db.close_open_calls(conn, run_id):
+        if call.pid is not None:
+            kill_leftover_agent(call.pid, call.started_at)
     stop = threading.Event()
     beat = threading.Thread(target=_heartbeat_loop, args=(config, run_id, stop), daemon=True)
     beat.start()
@@ -153,6 +157,13 @@ def _drive(
             return Outcome("waiting", gate=interrupts[0])
         db.set_status(conn, run_id, "done")
         return Outcome("done")
+    except KeyboardInterrupt:
+        # Ctrl-C counts as a kill: the open steps may rewrite their artifacts on resume.
+        for seq, _ in open_steps.values():
+            db.step_ended(conn, run_id, seq, "killed")
+        error = f"interrupted (Ctrl-C); continue with: flow-factory resume {run_id}"
+        db.set_status(conn, run_id, "failed", error=error)
+        return Outcome("failed", error=error)
     except Exception as exc:
         for seq, _ in open_steps.values():
             db.step_ended(conn, run_id, seq, "failed")
