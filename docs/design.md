@@ -67,6 +67,8 @@ this file when a decision changes; do not leave stale decisions in place.
   it **relatively** (`from .render import render`). Two flows can each have a `render.py`.
 - `build(ctx)` gets a `FlowContext`: run id, run folder and parsed args (all `None` when the graph
   is only drawn), plus `ctx.write_artifact(name, content)`, which returns the relative path.
+- `flows/toy_agent/` makes one Haiku call with an output schema (role `echo`), for testing agent
+  calls end to end.
 - `flows/toy/` is a flow with only deterministic steps, a loop and one gate, for testing the
   factory without an LLM.
 
@@ -132,7 +134,7 @@ No background service in v1. Each command runs in the foreground and exits.
 |---|---|
 | `flow-factory run <flow> [flow args…]` | starts a run, streams one log line per step, exits at a gate or the end |
 | `flow-factory status` | all runs: running / waiting / done / failed / dead |
-| `flow-factory show <run>` | the steps the run went through (node, round, times, status, session id, cost), current gate message, registered artifact paths. Opens nothing |
+| `flow-factory show <run>` | the steps the run went through (node, times, status), the agent calls (node, role, status, round, duration, cost, session id), current gate message, registered artifact paths. Opens nothing |
 | `flow-factory show <run> --call N` | the trace of one agent call (from its stream-json file) |
 | `flow-factory respond <run> [--set k=v…]` | answers the waiting gate, then continues the run in this terminal |
 | `flow-factory resume <run> [--force]` | continues after a crash/kill/Ctrl-C from the last checkpoint |
@@ -169,20 +171,31 @@ No background service in v1. Each command runs in the foreground and exits.
 ### Interface
 
 ```python
-result = agent.run(
+result = ctx.agent.run(
     role="reviewer",            # the profile flows/<flow>/agents/reviewer.toml
     inputs={...},               # rendered into the role prompt
     cwd=worktree,
     session=Session.new() | Session.resume(id),
     output_schema=ReviewVerdict | None,  # optional pydantic model
-    compact="never" | "always" | "auto", # per call, chosen by the flow
+    round=2 | None,             # optional label for the calls row and file names
+    compact="never" | "always" | "auto", # per call, chosen by the flow (milestone 4)
 )
-# → AgentResult(output, session_id, transcript_path, cost_usd, duration)
+# → AgentResult(output, session_id, transcript_path, cost_usd, duration_s)
 ```
+
+- `ctx.agent` is an `AgentRunner` on the `FlowContext` (`None` when the graph is only drawn). It
+  must be called inside a node: the node name for the `calls` row and file names comes from
+  LangGraph (`get_config()["metadata"]["langgraph_node"]`).
+- The prompt is the profile's prompt file rendered with `string.Template` (`$name`, `${name}`,
+  `$$` for a literal `$`). A missing input and an unused input are both errors, so typos fail
+  loud. Inputs are strings.
+- `round` means nothing to the factory; it only labels the row and the file name.
 
 - `output_schema` is optional. When given, the output is validated; on failure the adapter resumes
   the same session once with "your output did not match the schema: <error>". A second failure
-  fails the step. When not given, the agent returns free text.
+  fails the step. When not given, the agent returns free text. The retry is a normal call with its
+  own row and `.jsonl`; `AgentResult` reports the last call's session and transcript and the cost
+  of both.
 - Claude: the pydantic model's JSON schema goes to `--json-schema`; the object comes back in
   `result.structured_output`. The CLI retries invalid `StructuredOutput` calls itself, but when
   they all fail it still ends with `subtype: success, is_error: false` and
@@ -205,12 +218,13 @@ result = agent.run(
 
 ```toml
 # flows/implement_review/agents/reviewer.toml
+adapter   = "claude"               # default
 prompt    = "prompts/reviewer.md"
 model     = "sonnet"
 isolation = "workspace-readonly"   # a name; ~/.flow-factory maps it to an executor
 
 [tools]                            # generic core, every adapter must map these
-allow = ["Read", "Grep", "Glob", "Bash(git diff:*)"]
+allow = ["Read", "Bash(git diff:*)", "Bash(git log:*)"]
 deny  = ["Edit", "Write", "WebFetch"]
 
 [mcp]                              # only these servers; nothing inherited from the account
@@ -225,20 +239,27 @@ settings = ""                      # e.g. a settings file with a PreToolUse hook
 extra_args = []
 ```
 
+- The profile is a strict pydantic model: an unknown key anywhere (a typo such as `[tols]`) is
+  an error, not ignored. `prompt`, `model` and `isolation` are required; paths are relative to the
+  flow folder. `claude.settings` is a JSON file; `claude.permission_mode` defaults to `dontAsk`.
 - Claude mapping (spikes 1–10):
   - Always: `-p --output-format stream-json --verbose --model <m> --permission-mode <mode>`,
     stdin from `/dev/null` (otherwise the CLI waits 3 s for stdin), stderr captured separately
-    (the CLI prints warnings there, e.g. login expiry).
+    (the CLI prints warnings there, e.g. login expiry). The prompt is the last argument, after
+    `--`: it may start with `-` (markdown frontmatter), and the variadic tool-list flags must not
+    swallow it. `--session-id <uuid>` for a new session, `--resume <id>` otherwise.
   - `tools` → `--allowedTools` / `--disallowedTools` (`Bash(git diff:*)` and `Bash(git diff *)`
     both work). Claude Code auto-approves shell commands it classes as read-only (`ls`, …) even
     when they are not allowed, so `allow` is not a whitelist; what must never run goes in `deny`
-    (deny wins even over `bypassPermissions`). `--permission-mode` is always passed explicitly,
+    (deny wins even over `bypassPermissions`). Each tool is its own argv element after the flag,
+    so `Bash(git diff *)` stays whole. `--permission-mode` is always passed explicitly,
     because the sbx image's own settings default to `bypassPermissions`. Denials come back in
     `result.permission_denials` and are stored on the call row.
   - `mcp` → generated `--mcp-config` + `--strict-mcp-config`, always (also when `servers = {}`;
     without `--strict` the account's claude.ai connectors load too).
   - `skills.dirs` → one generated folder per call (`<dir>/skills/<name>/SKILL.md`), passed with
-    `--plugin-dir`. Skill names are namespaced `<folder>:<skill>`.
+    `--plugin-dir`. Each entry is one skill folder (with a `SKILL.md`), copied in under its own
+    name. The generated folder is called `plugin`, so skills are namespaced `plugin:<skill>`.
   - The user's `~/.claude` is excluded with
     `--setting-sources project,local --settings <generated file>`, where the generated settings
     hold `claudeMdExcludes: [<agent home>/.claude/CLAUDE.md]` and `autoMemoryEnabled: false`.
@@ -253,7 +274,20 @@ extra_args = []
     security boundary, and under sbx the agent's environment (its `~/.claude`, the installed
     skills and tools) is set up per sandbox, not taken from the host user.
 - **An adapter that cannot honour a profile setting refuses to run** instead of silently ignoring
-  it.
+  it. The refusal happens before a `calls` row, a file or a process exists, and the error names
+  the profile file. The Claude adapter refuses:
+  - `adapter` other than `claude`;
+  - a tool outside its vocabulary: `Bash Edit NotebookEdit Read Skill Task WebFetch WebSearch
+    Write`, `Name(pattern)` of one of those, or `mcp__<server>[__<tool>]` for a server the profile
+    declares. Claude Code ignores unknown names silently, and 2.1.319 has no `Grep` or `Glob`
+    tool, so those are refused;
+  - a `permission_mode` that is not one of the CLI's choices (`acceptEdits auto
+    bypassPermissions manual dontAsk plan`);
+  - `extra_args` that set a flag the adapter manages (the output format, model, permission mode,
+    setting sources, settings, MCP config, tool lists, plugin dir, session flags, `--json-schema`,
+    `--add-dir`, `--dangerously-skip-permissions`, `-p`);
+  - an MCP server without `command` or `url`, a missing prompt, settings file or `SKILL.md`;
+  - an `isolation` name that `config.toml` does not define.
 - Generated per-call files (MCP JSON, settings, skills) are copied to a fresh location **outside
   the project folder** before every call (`sbx cp` for sbx), so an agent cannot edit the config its
   next call reads.
@@ -288,8 +322,14 @@ extra_args = []
   session** with "you were interrupted, check `git status` and finish the task".
 - The worktree is never reset automatically. Leftover edits are kept and the agent is told.
 - Deterministic nodes are safe to rerun (a commit step first checks whether its commit exists).
-- The raw stream-json of each call is written to `runs/<run>/calls/NNN-<node>-r<round>.jsonl`. The
-  DB keeps one small row per call. This gives the per-agent trace view.
+- The raw stream-json of each call is written to `runs/<run>/calls/NNN-<node>[-r<round>].jsonl`
+  (NNN = the call's number in the run), stderr next to it as `.stderr`, and the generated config
+  files in `.config/`. The DB keeps one small row per call (`calls`: node, round, role, session
+  id, resumed, pid, times, status, exit code, cost, turns, permission denials, error). This gives
+  the per-agent trace view (`show <run> --call N`).
+- A call fails (`AgentError`, row `failed`, the step fails) when the CLI exits non-zero (the
+  error holds the stderr tail), there is no `result` event, `is_error` is true, or a new
+  session's first event carries a different session id.
 
 ## 8. Executors and isolation
 
@@ -304,11 +344,15 @@ extra_args = []
 
 ```python
 class Executor(Protocol):
+    agent_home: Path            # $HOME as the agent sees it
     def ensure_ready(self) -> None: ...
     def run(self, argv, cwd, env=None, stdin=None, timeout=None) -> Completed: ...
+    def spawn(self, argv, cwd, stderr_path, env=None) -> Popen: ...
 ```
 
-- `local`: plain subprocess. No isolation. For debugging the factory.
+- `run` captures output (tests, git). `spawn` is the streaming form for agent calls: stdin
+  empty, stdout a text pipe read line by line, stderr to a file, own process group.
+- `local`: plain subprocess with the host env. No isolation. For debugging the factory.
 - `sbx`: `sbx exec -i -w <cwd> -e K=V <name> argv…`. Docker Sandboxes microVM; mounts the
   project; network policy. Exit codes pass through; sbx's own failures are 125 (no such sandbox,
   could not run) and 127 (command not found), and 125 is reported as an executor error.
@@ -352,6 +396,9 @@ class Executor(Protocol):
   make a single file `:ro` inside a read-write workspace, which could protect `.git/hooks` and
   `.git/config` in read-write sandboxes.
 
+- Milestone 2 implements only `executor = "local"`; any other value is a config error (exit 2).
+  An isolation table with an unknown key is an error too, so a typo can never silently drop
+  isolation.
 - One sandbox per **(project, isolation profile)**, created when first needed and reused.
   Not per call (too slow).
 - Unknown isolation name, or an executor below `min_executor` → the run refuses to start.
@@ -374,6 +421,8 @@ class Executor(Protocol):
   graphs/<flow>.html             # written by `graph --open`
   runs/<run-id>/
     calls/003-implement-r2.jsonl # raw stream-json of one agent call
+    calls/003-implement-r2.stderr
+    calls/003-implement-r2.config/ # generated settings.json, mcp.json, plugin/skills
     artifacts/…                  # flow-registered, write-once files
 ```
 
