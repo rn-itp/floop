@@ -29,11 +29,11 @@ e2e:
 e2e-demo:
     uv run pytest -m demo
 
-# The slow Haiku e2e tests (durability; ~2 min; not in `test`)
+# The slow tests: Haiku durability e2e and everything in sbx (needs `just sbx-template`; not in `test`)
 e2e-tests:
-    uv run pytest -m slow
+    uv run pytest -m "slow or sbx"
 
-# All tests (without the slow and demo tests)
+# All tests (without the slow, sbx and demo tests)
 test:
     uv run pytest
 

@@ -3,7 +3,7 @@
 import os
 import signal
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -100,30 +100,9 @@ class LocalExecutor:
         stdin: str | None = None,
         timeout: float | None = None,
     ) -> Completed:
-        _check_cwd(self.workspace, cwd)
+        check_cwd(self.workspace, cwd)
         limit = self.default_timeout_s if timeout is None else timeout
-        # Own process group, so a timeout also kills what the command forked (Maven's JVM).
-        with subprocess.Popen(
-            list(argv),
-            cwd=cwd,
-            env=self._env(env),
-            stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            start_new_session=True,
-        ) as proc:
-            try:
-                stdout, stderr = proc.communicate(stdin, timeout=limit)
-            except subprocess.TimeoutExpired as exc:
-                _kill_group(proc)
-                raise ExecutorTimeout(f"{argv[0]} timed out after {limit / 60:g} min") from exc
-            except BaseException:
-                # Ctrl-C: the group is not in the terminal's foreground group, so it never got
-                # the SIGINT itself.
-                _kill_group(proc)
-                raise
-        return Completed(proc.returncode, stdout, stderr)
+        return run_captured(list(argv), cwd, self._env(env), stdin, limit, argv[0])
 
     def spawn(
         self,
@@ -133,8 +112,8 @@ class LocalExecutor:
         env: Mapping[str, str] | None = None,
         stdin_path: Path | None = None,
     ) -> subprocess.Popen[str]:
-        _check_cwd(self.workspace, cwd)
-        with stderr_path.open("w") as stderr, _stdin(stdin_path) as stdin:
+        check_cwd(self.workspace, cwd)
+        with stderr_path.open("w") as stderr, open_stdin(stdin_path) as stdin:
             return subprocess.Popen(
                 list(argv),
                 cwd=cwd,
@@ -147,7 +126,7 @@ class LocalExecutor:
             )
 
     def kill(self, proc: subprocess.Popen[str]) -> None:
-        _signal_group(proc.pid)
+        kill_process_group(proc.pid)
 
     def kill_ref(self, proc: subprocess.Popen[str]) -> dict[str, Any] | None:
         return None
@@ -164,16 +143,55 @@ class LocalExecutor:
 KILL_DRAIN_S = 5.0
 
 
-def _check_cwd(workspace: Path | None, cwd: Path) -> None:
+def run_captured(
+    argv: list[str],
+    cwd: Path,
+    env: Mapping[str, str] | None,
+    stdin: str | None,
+    limit: float,
+    label: str,
+    kill_more: Callable[[], None] | None = None,
+) -> Completed:
+    """Run a host command to completion with captured output. On timeout or any exception
+    (Ctrl-C) its process group is killed, then `kill_more` (what the group cannot reach)."""
+    # Own process group, so a timeout also kills what the command forked (Maven's JVM).
+    with subprocess.Popen(
+        argv,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    ) as proc:
+        try:
+            stdout, stderr = proc.communicate(stdin, timeout=limit)
+        except subprocess.TimeoutExpired as exc:
+            _kill_group(proc)
+            if kill_more is not None:
+                kill_more()
+            raise ExecutorTimeout(f"{label} timed out after {limit / 60:g} min") from exc
+        except BaseException:
+            # Ctrl-C: the group is not in the terminal's foreground group, so it never got
+            # the SIGINT itself.
+            _kill_group(proc)
+            if kill_more is not None:
+                kill_more()
+            raise
+    return Completed(proc.returncode, stdout, stderr)
+
+
+def check_cwd(workspace: Path | None, cwd: Path) -> None:
     if workspace is not None and not cwd.resolve().is_relative_to(workspace.resolve()):
         raise ExecutorError(f"{cwd} is outside the workspace {workspace}")
 
 
-def _stdin(path: Path | None):
+def open_stdin(path: Path | None):
     return path.open("rb") if path is not None else open(os.devnull, "rb")
 
 
-def _signal_group(pgid: int) -> None:
+def kill_process_group(pgid: int) -> None:
     try:
         os.killpg(pgid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
@@ -184,7 +202,7 @@ def _signal_group(pgid: int) -> None:
 def _kill_group(proc: subprocess.Popen[str]) -> None:
     """Kill the command's process group and reap the leader. A process that left the group
     (setsid) may still hold the output pipes; those are closed instead of waited on."""
-    _signal_group(proc.pid)
+    kill_process_group(proc.pid)
     try:
         proc.communicate(timeout=KILL_DRAIN_S)
     except subprocess.TimeoutExpired:
@@ -231,4 +249,17 @@ def executor_for(config: Config, isolation: str, workspace: Path) -> Executor:
     check_workspace(config, workspace)
     if profile.executor == "local":
         return LocalExecutor(default_timeout_s=config.command_timeout_min * 60, workspace=workspace)
+    if profile.executor == "sbx":
+        from flow_factory.sbx import SbxExecutor  # sbx builds on this module
+
+        return SbxExecutor(config, isolation, profile, workspace)
     raise ExecutorError(f"executor {profile.executor!r} is not available")
+
+
+def kill_leftover(kill_ref: dict[str, Any] | None) -> None:
+    """Kill what a spawned command left running after the flow-factory process died, beyond
+    its host process group (see Executor.kill_ref)."""
+    if kill_ref is not None and kill_ref.get("executor") == "sbx":
+        from flow_factory.sbx import kill_tagged
+
+        kill_tagged(kill_ref["sandbox"], kill_ref["tag"])

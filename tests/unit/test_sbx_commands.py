@@ -1,0 +1,78 @@
+# ABOUTME: Unit tests for the sbx executor's pure parts: sandbox names, and the argv of
+# ABOUTME: `sbx create` / `sbx exec`, and the mounts an existing sandbox must have.
+from pathlib import Path
+
+import pytest
+
+from flow_factory.config import IsolationProfile
+from flow_factory.sbx import create_argv, exec_argv, expected_mounts, sandbox_name
+
+pytestmark = pytest.mark.unit
+
+WS = Path("/Users/me/scratch/My Demo")
+SCRATCH = Path("/Users/me/.flow-factory/sandboxes/x")
+
+
+def test_sandbox_name_is_stable_readable_and_per_profile():
+    name = sandbox_name(WS, "workspace-readwrite")
+    assert name == sandbox_name(WS, "workspace-readwrite")
+    assert name.startswith("ff-my-demo-")
+    assert name.endswith("-workspace-readwrite")
+    assert name != sandbox_name(WS, "workspace-readonly")
+    assert name != sandbox_name(Path("/Users/me/other/My Demo"), "workspace-readwrite")
+
+
+def test_sandbox_name_only_uses_allowed_characters():
+    name = sandbox_name(Path("/x/Ünïcode & spaces!!"), "Weird Profile_1")
+    assert all(c.isascii() and (c.isalnum() or c == "-") for c in name)
+    assert name[0].isalpha()
+
+
+def test_create_readwrite_mounts_the_workspace_with_skills_off():
+    argv = create_argv("ff-a", WS, IsolationProfile(executor="sbx"), SCRATCH)
+    assert argv == [
+        "sbx",
+        "create",
+        "--no-input",
+        "--no-progress",
+        "--skills",
+        "off",
+        "--name",
+        "ff-a",
+        "claude",
+        str(WS),
+    ]
+
+
+def test_create_readonly_uses_a_scratch_primary_and_the_workspace_read_only():
+    profile = IsolationProfile(executor="sbx", mount="readonly", template="t:1")
+    argv = create_argv("ff-a", WS, profile, SCRATCH)
+    assert argv[-5:] == ["-t", "t:1", "claude", str(SCRATCH), f"{WS}:ro"]
+
+
+def test_expected_mounts():
+    assert expected_mounts(WS, IsolationProfile(executor="sbx"), SCRATCH) == [f"{WS}:{WS}"]
+    readonly = IsolationProfile(executor="sbx", mount="readonly")
+    assert expected_mounts(WS, readonly, SCRATCH) == [f"{SCRATCH}:{SCRATCH}", f"{WS}:{WS}:ro"]
+
+
+def test_exec_argv_tags_the_command_and_passes_cwd_and_env():
+    argv = exec_argv("ff-a", ["mvn", "test"], WS / "sub", {"A": "1"}, "tag-1", interactive=False)
+    assert argv == [
+        "sbx",
+        "exec",
+        "-w",
+        str(WS / "sub"),
+        "-e",
+        "FF_TAG=tag-1",
+        "-e",
+        "A=1",
+        "ff-a",
+        "mvn",
+        "test",
+    ]
+
+
+def test_exec_argv_interactive_keeps_stdin_open():
+    argv = exec_argv("ff-a", ["cat"], WS, None, "t", interactive=True)
+    assert argv[argv.index("ff-a") - 1] == "-i"

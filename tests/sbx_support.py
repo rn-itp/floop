@@ -1,0 +1,49 @@
+# ABOUTME: Helpers for tests that run in Docker Sandboxes: the template they use, and removal of
+# ABOUTME: exactly the sandboxes that mount a given test folder (never anyone else's).
+import json
+import os
+import subprocess
+from pathlib import Path
+
+# Built by `just sbx-template`; sandboxes from it start in seconds and have JDK 25 + Maven.
+TEMPLATE = os.environ.get("FF_TEST_SBX_TEMPLATE", "flow-factory-java:latest")
+
+
+def sbx_isolation_toml(template: str = TEMPLATE) -> str:
+    return (
+        'min_executor = "sbx"\n'
+        f'[isolation.workspace-readwrite]\nexecutor = "sbx"\ntemplate = "{template}"\n'
+        f'[isolation.workspace-readonly]\nexecutor = "sbx"\nmount = "readonly"\n'
+        f'template = "{template}"\n'
+    )
+
+
+def sandboxes_mounting(root: Path) -> list[str]:
+    listed = subprocess.run(
+        ["sbx", "ls", "--json"],
+        capture_output=True,
+        text=True,
+        check=True,
+        stdin=subprocess.DEVNULL,
+    )
+    prefix = str(root.resolve())
+    return [
+        s["name"]
+        for s in json.loads(listed.stdout)
+        if s["name"].startswith("ff-")
+        and any(m.startswith(prefix + "/") for m in s.get("mounts", []))
+    ]
+
+
+def remove_sandboxes_mounting(root: Path) -> None:
+    names = sandboxes_mounting(root)
+    if names:
+        subprocess.run(
+            ["sbx", "rm", "-f", *names], capture_output=True, stdin=subprocess.DEVNULL, check=True
+        )
+
+
+def in_sandbox(name: str, *argv: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["sbx", "exec", name, *argv], capture_output=True, text=True, stdin=subprocess.DEVNULL
+    )

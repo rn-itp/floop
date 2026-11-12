@@ -1,0 +1,238 @@
+# ABOUTME: The sbx executor: commands run in a Docker Sandboxes microVM, one sandbox per (workspace,
+# ABOUTME: isolation profile), the workspace mounted at the same path. Kills reach inside it.
+import hashlib
+import json
+import re
+import subprocess
+import uuid
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from flow_factory.config import Config, IsolationProfile
+from flow_factory.executor import (
+    Completed,
+    ExecutorError,
+    check_cwd,
+    kill_process_group,
+    open_stdin,
+    run_captured,
+)
+
+AGENT_HOME = Path("/home/agent")
+STAGE_ROOT = AGENT_HOME / "ff-call"
+TAG_VAR = "FF_TAG"
+# `sbx exec` exits 125 when it could not run the command (no such sandbox, sbx failure).
+SBX_FAILED = 125
+SBX_TIMEOUT_S = 300
+# Sandboxes known to be ready in this process; checking costs an `sbx ls` per call otherwise.
+_READY: set[str] = set()
+
+# Kills every process whose environment carries the tag (children inherit it). Killing the host
+# `sbx exec` does not stop the command inside the sandbox. Two passes catch a fork mid-loop.
+_KILL_TAGGED = (
+    'for pass in 1 2; do for d in /proc/[0-9]*; do if tr "\\0" "\\n" < "$d/environ" 2>/dev/null'
+    ' | grep -qx "$1"; then kill -9 "${d#/proc/}" 2>/dev/null; fi; done; done; true'
+)
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:24].strip("-")
+
+
+def sandbox_name(workspace: Path, isolation: str) -> str:
+    """One sandbox per (workspace, isolation profile): readable, and stable for a path."""
+    digest = hashlib.sha256(str(workspace).encode()).hexdigest()[:8]
+    return f"ff-{_slug(workspace.name) or 'ws'}-{digest}-{_slug(isolation) or 'profile'}"
+
+
+def create_argv(name: str, workspace: Path, profile: IsolationProfile, scratch: Path) -> list[str]:
+    # --skills off: otherwise sbx mounts its shared skills store into the agent's ~/.claude.
+    argv = ["sbx", "create", "--no-input", "--no-progress", "--skills", "off", "--name", name]
+    if profile.template is not None:
+        argv += ["-t", profile.template]
+    argv.append("claude")
+    if profile.mount == "readonly":
+        # The primary workspace cannot be read-only: an empty scratch folder takes its place.
+        return [*argv, str(scratch), f"{workspace}:ro"]
+    return [*argv, str(workspace)]
+
+
+def expected_mounts(workspace: Path, profile: IsolationProfile, scratch: Path) -> list[str]:
+    """The `mounts` that `sbx ls --json` reports for a sandbox made by create_argv."""
+    if profile.mount == "readonly":
+        return [f"{scratch}:{scratch}", f"{workspace}:{workspace}:ro"]
+    return [f"{workspace}:{workspace}"]
+
+
+def exec_argv(
+    name: str,
+    argv: Sequence[str],
+    cwd: Path,
+    env: Mapping[str, str] | None,
+    tag: str,
+    interactive: bool,
+) -> list[str]:
+    out = ["sbx", "exec", "-w", str(cwd), "-e", f"{TAG_VAR}={tag}"]
+    if interactive:
+        out.append("-i")
+    for key, value in (env or {}).items():
+        out += ["-e", f"{key}={value}"]
+    return [*out, name, *argv]
+
+
+def kill_tagged(sandbox: str, tag: str) -> None:
+    """Kill, inside the sandbox, every process started by the `sbx exec` with this tag."""
+    subprocess.run(
+        ["sbx", "exec", "-u", "root", sandbox, "sh", "-c", _KILL_TAGGED, "sh", f"{TAG_VAR}={tag}"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=SBX_TIMEOUT_S,
+    )
+
+
+def _sbx(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["sbx", *args],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=SBX_TIMEOUT_S,
+    )
+
+
+class SbxExecutor:
+    """Commands run in the sandbox for (workspace, isolation profile), as user `agent`."""
+
+    agent_home = AGENT_HOME
+
+    def __init__(
+        self, config: Config, isolation: str, profile: IsolationProfile, workspace: Path
+    ) -> None:
+        # sbx mounts real paths: /var/folders/… on macOS is really /private/var/folders/….
+        self.workspace = workspace.resolve()
+        self.profile = profile
+        self.name = sandbox_name(workspace, isolation)
+        self.scratch = config.home.resolve() / "sandboxes" / self.name
+        self.default_timeout_s = config.command_timeout_min * 60
+        self._tags: dict[int, str] = {}
+
+    def ensure_ready(self) -> None:
+        if self.name in _READY:
+            return
+        _check_login()
+        found = _find(self.name)
+        if found is None:
+            self.scratch.mkdir(parents=True, exist_ok=True)
+            done = subprocess.run(
+                create_argv(self.name, self.workspace, self.profile, self.scratch),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=SBX_TIMEOUT_S,
+            )
+            # Another run may have created it in the meantime.
+            found = _find(self.name)
+            if found is None:
+                raise ExecutorError(
+                    f"sbx create {self.name} failed ({done.returncode}): {done.stderr.strip()}"
+                )
+        expected = expected_mounts(self.workspace, self.profile, self.scratch)
+        if found.get("mounts") != expected:
+            raise ExecutorError(
+                f"sandbox {self.name} exists with other mounts ({found.get('mounts')}, expected "
+                f"{expected}); remove it with: sbx rm {self.name}"
+            )
+        _READY.add(self.name)
+
+    def run(
+        self,
+        argv: Sequence[str],
+        cwd: Path,
+        env: Mapping[str, str] | None = None,
+        stdin: str | None = None,
+        timeout: float | None = None,
+    ) -> Completed:
+        check_cwd(self.workspace, cwd)
+        limit = self.default_timeout_s if timeout is None else timeout
+        tag = str(uuid.uuid4())
+        done = run_captured(
+            exec_argv(self.name, argv, cwd.resolve(), env, tag, interactive=stdin is not None),
+            self.workspace,
+            None,
+            stdin,
+            limit,
+            argv[0],
+            kill_more=lambda: kill_tagged(self.name, tag),
+        )
+        if done.returncode == SBX_FAILED:
+            raise ExecutorError(
+                f"sbx could not run {argv[0]} in {self.name}: {done.stderr.strip()}"
+            )
+        return done
+
+    def spawn(
+        self,
+        argv: Sequence[str],
+        cwd: Path,
+        stderr_path: Path,
+        env: Mapping[str, str] | None = None,
+        stdin_path: Path | None = None,
+    ) -> subprocess.Popen[str]:
+        check_cwd(self.workspace, cwd)
+        tag = str(uuid.uuid4())
+        command = exec_argv(
+            self.name, argv, cwd.resolve(), env, tag, interactive=stdin_path is not None
+        )
+        with stderr_path.open("w") as stderr, open_stdin(stdin_path) as stdin:
+            proc = subprocess.Popen(
+                command,
+                cwd=self.workspace,
+                stdin=stdin,
+                stdout=subprocess.PIPE,
+                stderr=stderr,
+                text=True,
+                start_new_session=True,
+            )
+        self._tags[proc.pid] = tag
+        return proc
+
+    def kill(self, proc: subprocess.Popen[str]) -> None:
+        kill_process_group(proc.pid)
+        kill_tagged(self.name, self._tags[proc.pid])
+
+    def kill_ref(self, proc: subprocess.Popen[str]) -> dict[str, Any] | None:
+        return {"executor": "sbx", "sandbox": self.name, "tag": self._tags[proc.pid]}
+
+    def stage(self, folder: Path, name: str) -> Path:
+        dest = STAGE_ROOT / name
+        made = _sbx("exec", self.name, "mkdir", "-p", str(STAGE_ROOT))
+        if made.returncode != 0:
+            raise ExecutorError(f"cannot prepare {STAGE_ROOT} in {self.name}: {made.stderr}")
+        # dest does not exist yet, so the folder is copied to it (not into it).
+        copied = _sbx("cp", str(folder), f"{self.name}:{dest}")
+        if copied.returncode != 0:
+            raise ExecutorError(f"sbx cp to {self.name} failed: {copied.stderr.strip()}")
+        return dest
+
+
+def _find(name: str) -> dict[str, Any] | None:
+    listed = _sbx("ls", "--json")
+    if listed.returncode != 0:
+        raise ExecutorError(f"sbx ls failed ({listed.returncode}): {listed.stderr.strip()}")
+    return next((s for s in json.loads(listed.stdout) if s.get("name") == name), None)
+
+
+def _check_login() -> None:
+    """Agents use the subscription login through sbx's global `anthropic` secret: the proxy
+    swaps it in, so no sandbox ever holds the real token."""
+    listed = _sbx("secret", "ls")
+    if listed.returncode != 0:
+        raise ExecutorError(f"sbx secret ls failed: {listed.stderr.strip()}")
+    for line in listed.stdout.splitlines():
+        if line.split()[:3] == ["(global)", "service", "anthropic"]:
+            return
+    raise ExecutorError(
+        'sbx has no global "anthropic" secret, which agents in sandboxes log in with: '
+        "sbx secret set anthropic"
+    )
