@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from flow_factory.config import Config
+
 
 class ExecutorError(Exception):
     """The executor itself failed (not the command it ran)."""
@@ -104,3 +106,16 @@ class LocalExecutor:
     @staticmethod
     def _env(extra: Mapping[str, str] | None) -> dict[str, str]:
         return {**os.environ, **(extra or {})}
+
+
+def executor_for(config: Config, isolation: str) -> Executor:
+    """The executor for an isolation profile name. Only config.toml maps names to executors."""
+    profile = config.isolation.get(isolation)
+    if profile is None:
+        known = ", ".join(sorted(config.isolation)) or "none"
+        raise ExecutorError(
+            f"isolation profile {isolation!r} is not defined in config.toml (defined: {known})"
+        )
+    if profile.executor == "local":
+        return LocalExecutor()
+    raise ExecutorError(f"executor {profile.executor!r} is not available")
