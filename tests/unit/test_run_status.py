@@ -117,3 +117,10 @@ def test_status_table_widens_run_column_for_long_ids():
     assert lines[0].index("FLOW") == 61
     assert lines[-1].index("toy") == 61
     assert len(lines[2]) == len(lines[0])
+
+
+def test_status_table_shows_unknown_statuses_last_under_other():
+    rows = [_row("p", "paused", 2), _row("d", "done", 1)]
+    out = format_status_table(rows)
+    assert "── other (1)" in out
+    assert out.index("── done (1)") < out.index("── other (1)") < out.index("p ")
