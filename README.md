@@ -42,6 +42,7 @@ uv run flow-factory list   # the flows, what they do and their arguments
 uv run flow-factory run implement-review --project ~/scratch/ff-demo \
   --plan path/to/plan.mdx --key LIB-1 --test-cmd "mvn -B -q test"
 uv run flow-factory respond <run-id> --set decision=approve   # or reject --set note=...
+uv run flow-factory delete <run-id>   # removes a run entirely (--force kills a running one, --yes skips the question)
 ```
 
 Projects without a `[project."<path>"]` table use the stock sbx image (Python and uv, no Java).

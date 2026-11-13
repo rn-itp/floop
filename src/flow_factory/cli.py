@@ -1,4 +1,4 @@
-# ABOUTME: The flow-factory command line: list, run, status, show, respond, resume and graph.
+# ABOUTME: The flow-factory command line: list, run, status, show, respond, resume, delete, graph.
 # ABOUTME: Each command runs in the foreground and exits; all state lives in the factory home.
 import subprocess
 import sys
@@ -11,7 +11,7 @@ from typing import Annotated, Any, NoReturn
 import typer
 from pydantic import BaseModel
 
-from flow_factory import db, engine, graph_view
+from flow_factory import db, deletion, engine, graph_view
 from flow_factory.agents.profile import ProfileError
 from flow_factory.agents.runner import CALLS_DIR, call_stem
 from flow_factory.agents.stream import format_trace, parse
@@ -338,6 +338,57 @@ def graph(
         page.write_text(graph_view.html_page(mermaid, flow))
         subprocess.run([graph_view.opener_command(config), str(page)], check=True)
         typer.echo(page)
+
+
+@app.command()
+def delete(
+    run_id: str,
+    force: Annotated[
+        bool, typer.Option("--force", help="Kill the run's process first if it is running")
+    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", help="Do not ask for confirmation")] = False,
+) -> None:
+    """Delete a run entirely: its folder, database rows, checkpoints and the flow's own cleanup."""
+    config = _config()
+    conn = db.open_db(engine.db_path(config))
+    try:
+        run = db.get_run(conn, run_id)
+    finally:
+        conn.close()
+    if run is None:
+        _fail(f"no run {run_id}")
+    current = _status(run)
+    if deletion.needs_force(current) and not force:
+        _fail(f"run {run.id} is running; stop it first, or use --force")
+    spec = None
+    try:
+        spec = load_flow(run.flow, run.flow_dir)
+    except Exception as exc:
+        if not force:
+            _fail(f"cannot load flow {run.flow}: {exc}; use --force to delete without its cleanup")
+        typer.echo(
+            f"warning: cannot load flow {run.flow} ({exc}); its cleanup was skipped", err=True
+        )
+    if not yes:
+        answer = typer.prompt(
+            f"delete run {run.id} ({run.flow}, {current})? [y/N]", default="", show_default=False
+        )
+        if not deletion.is_yes(answer):
+            typer.echo("aborted", err=True)
+            raise typer.Exit(1)
+    if deletion.needs_force(current) and run.pid is not None:
+        deletion.stop_process(run.pid)
+    # A dead run's agent may still be working in its sandbox.
+    conn = db.open_db(engine.db_path(config))
+    try:
+        engine.kill_open_calls(conn, run.id)
+    finally:
+        conn.close()
+    try:
+        deletion.delete_run(config, spec, run)
+    except Exception as exc:
+        _fail(f"cannot delete run {run.id}: {type(exc).__name__}: {exc}")
+    typer.echo(f"deleted run {run.id}")
 
 
 def main() -> None:

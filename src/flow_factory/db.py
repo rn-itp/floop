@@ -383,3 +383,16 @@ def list_calls(conn: sqlite3.Connection, run_id: str) -> list[CallRow]:
         f"SELECT {_CALL_COLUMNS} FROM calls WHERE run_id = ? ORDER BY seq", (run_id,)
     ).fetchall()
     return [_call_from_row(r) for r in rows]
+
+
+def delete_run(conn: sqlite3.Connection, run_id: str) -> None:
+    """Remove the run's rows from `calls`, `steps` and `runs` (not LangGraph's checkpoints)."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for table in ("calls", "steps"):
+            conn.execute(f"DELETE FROM {table} WHERE run_id = ?", (run_id,))
+        conn.execute("DELETE FROM runs WHERE id = ?", (run_id,))
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")

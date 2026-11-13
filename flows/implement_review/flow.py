@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from flow_factory.agents.runner import Session
 from flow_factory.context import FlowContext
 from flow_factory.gate import gate
+from flow_factory.git import run_git
 
 from . import ledger as ledger_rules
 from . import routes, steps
@@ -281,3 +282,19 @@ def build(ctx: FlowContext) -> StateGraph:
     graph.add_conditional_edges("human_check", routes.after_human, ["implement", "finish", END])
     graph.add_edge("finish", END)
     return graph
+
+
+def delete(ctx: FlowContext, state: dict[str, Any]) -> None:
+    """Cleanup hook for `flow-factory delete`: drop the run's worktree and its uncommitted edits.
+    The branch stays: committed rounds may hold work worth keeping."""
+    if not state.get("worktree") or not state.get("project"):
+        return
+    worktree = Path(state["worktree"])
+    if not worktree.exists():
+        return
+    project = Path(state["project"])
+    ex = ctx.executor(READWRITE, project)
+    # Raises GitError (git's stderr) if the removal fails, e.g. a locked worktree: the factory
+    # then deletes nothing, so the worktree is never orphaned.
+    run_git(ex, project, "worktree", "remove", "--force", str(worktree))
+    run_git(ex, project, "worktree", "prune")
