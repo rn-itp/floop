@@ -601,10 +601,14 @@ human check: approve → done | reject + note → implement | abort → stop
   round's commit, removes the worktree and keeps the branch (if removal fails the worktree is
   kept). abort → END, keeping branch and worktree for inspection.
 - Profiles: implementer `Read Edit Write Bash` (any shell command: in sbx the sandbox is the
-  boundary), denying `git commit/push/reset/checkout` and the web (role discipline, not
-  security: the flow commits). The factory refuses a profile that allows any shell command on
-  the `local` executor (this machine) unless `config.toml` sets `allow_any_shell_on_local =
-  true` (tests do). Reviewer `Read Bash(git diff/log/show:*)`, denying edits and the web;
+  boundary), denying `git commit/push/reset/checkout/switch/rebase/stash` and the web (role
+  discipline, not security: `git -C . commit` gets past a prefix deny; the flow commits). The
+  factory refuses a profile that allows any shell command on the `local` executor (this
+  machine) unless `config.toml` sets `allow_any_shell_on_local = true` (tests do). "Any shell
+  command" means `Bash`, `Bash(*)`-like patterns, permission mode `bypassPermissions` or `auto`,
+  or the same in the profile's settings file. It is a guard against accidents, not a sandbox:
+  `Bash(python:*)` is just as wide and is not caught; and the project's own
+  `.claude/settings.json` (loaded as project context, §7) can widen permissions too. Reviewer `Read Bash(git diff/log/show:*)`, denying edits and the web;
   Claude Code denies a compound shell command unless every part is allowed.
 - Running out of rounds and open disputes do **not** add a separate escalation path: it is the
   normal human check, with that state shown prominently in the review page.

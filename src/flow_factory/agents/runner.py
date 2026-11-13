@@ -1,5 +1,6 @@
 # ABOUTME: Runs one agent call for a flow node (ctx.agent.run): profile checks, a calls row before
 # ABOUTME: the process starts, the raw .jsonl transcript, schema validation with one retry.
+import json
 import os
 import signal
 import sqlite3
@@ -128,7 +129,7 @@ def _checked(config: Config, flow_dir: Path, role: str) -> Profile:
         isolation = resolve_isolation(config, profile.isolation)
         if (
             isolation.executor == "local"
-            and any_shell(profile)
+            and any_shell(profile, flow_dir)
             and not config.allow_any_shell_on_local
         ):
             raise ProfileError(
@@ -141,9 +142,34 @@ def _checked(config: Config, flow_dir: Path, role: str) -> Profile:
     return profile
 
 
-def any_shell(profile: Profile) -> bool:
-    """True if the profile allows every shell command, not just some."""
-    return any(tool in ("Bash", "Bash(*)", "Bash(:*)") for tool in profile.tools.allow)
+# Permission modes that let every tool run without asking.
+_ALLOW_ALL_MODES = ("bypassPermissions", "auto")
+
+
+def _unrestricted_bash(tool: str) -> bool:
+    if tool == "Bash":
+        return True
+    if not (tool.startswith("Bash(") and tool.endswith(")")):
+        return False
+    return set(tool[5:-1].replace(" ", "")) <= {"*", ":"}
+
+
+def any_shell(profile: Profile, flow_dir: Path) -> bool:
+    """True if the profile lets its agent run every shell command, not just some. A guard
+    against running such a profile on this machine by accident, not a sandbox: a narrow-looking
+    pattern such as `Bash(python:*)` is just as wide and is not caught."""
+    if profile.claude.permission_mode in _ALLOW_ALL_MODES:
+        return True
+    allowed = list(profile.tools.allow)
+    if profile.claude.settings:
+        settings = json.loads((flow_dir / profile.claude.settings).read_text())
+        permissions = settings.get("permissions")
+        if not isinstance(permissions, dict):
+            permissions = {}
+        if permissions.get("defaultMode") in _ALLOW_ALL_MODES:
+            return True
+        allowed += [t for t in permissions.get("allow") or [] if isinstance(t, str)]
+    return any(_unrestricted_bash(tool) for tool in allowed)
 
 
 def call_stem(seq: int, node: str, round: int | None) -> str:
