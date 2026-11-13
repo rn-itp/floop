@@ -350,7 +350,11 @@ def delete(
 ) -> None:
     """Delete a run entirely: its folder, database rows, checkpoints and the flow's own cleanup."""
     config = _config()
-    run = db.get_run(db.open_db(engine.db_path(config)), run_id)
+    conn = db.open_db(engine.db_path(config))
+    try:
+        run = db.get_run(conn, run_id)
+    finally:
+        conn.close()
     if run is None:
         _fail(f"no run {run_id}")
     current = _status(run)
@@ -375,7 +379,11 @@ def delete(
     if deletion.needs_force(current) and run.pid is not None:
         deletion.stop_process(run.pid)
     # A dead run's agent may still be working in its sandbox.
-    engine.kill_open_calls(db.open_db(engine.db_path(config)), run.id)
+    conn = db.open_db(engine.db_path(config))
+    try:
+        engine.kill_open_calls(conn, run.id)
+    finally:
+        conn.close()
     try:
         deletion.delete_run(config, spec, run)
     except Exception as exc:

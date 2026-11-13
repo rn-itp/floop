@@ -17,6 +17,8 @@ from flow_factory.discovery import FlowSpec
 from flow_factory.run_status import pid_alive
 
 KILL_GRACE_S = 5.0
+# How long to wait for another process that holds factory.db.
+DB_TIMEOUT_S = 30.0
 
 
 def needs_force(display_status: str) -> bool:
@@ -78,14 +80,11 @@ def delete_run(config: Config, spec: FlowSpec | None, run: db.RunRow) -> None:
             config=config,
         )
         spec.delete(ctx, latest_state(config, run.id))
-    shutil.rmtree(engine.run_dir(config, run.id), ignore_errors=True)
-    conn = sqlite3.connect(engine.db_path(config), timeout=30, isolation_level=None)
+    conn = sqlite3.connect(engine.db_path(config), timeout=DB_TIMEOUT_S, isolation_level=None)
     try:
         SqliteSaver(conn).delete_thread(run.id)
-    finally:
-        conn.close()
-    conn = db.open_db(engine.db_path(config))
-    try:
         db.delete_run(conn, run.id)
     finally:
         conn.close()
+    # Last: until the rows are gone the run is still listed, and a retry needs its folder.
+    shutil.rmtree(engine.run_dir(config, run.id), ignore_errors=True)
