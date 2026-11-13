@@ -52,11 +52,17 @@ class Config:
 
     def template_for(self, workspace: Path) -> str | None:
         """The sbx template for a workspace: its [project."<path>"] table's, else None."""
-        resolved = workspace.resolve()
         for path, settings in self.projects.items():
-            if path.resolve() == resolved:
+            if _same_folder(path, workspace):
                 return settings.template
         return None
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    # samefile also matches a key whose letter case differs on a case-insensitive disk (macOS).
+    if a.exists() and b.exists():
+        return os.path.samefile(a, b)
+    return a.resolve() == b.resolve()
 
 
 def factory_home() -> Path:
@@ -172,6 +178,9 @@ def _projects(path: Path, raw: object) -> dict[Path, ProjectSettings]:
         template = table.get("template")
         if template is not None and not isinstance(template, str):
             raise ConfigError(f"{where}: template must be a string")
+        same = next((p for p in projects if _same_folder(p, project)), None)
+        if same is not None:
+            raise ConfigError(f'{where} is the same folder as [project."{same}"]')
         projects[project] = ProjectSettings(template=template)
     return projects
 

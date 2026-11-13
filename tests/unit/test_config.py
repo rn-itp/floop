@@ -236,3 +236,26 @@ def test_compaction_thresholds_must_be_positive_integers(tmp_path, key, value):
     write_config(tmp_path, f"flow_paths = []\n{key} = {value}\n")
     with pytest.raises(ConfigError, match=key):
         load_config(tmp_path)
+
+
+def test_project_key_matches_through_symlinks_and_letter_case(tmp_path):
+    real = tmp_path / "Repos" / "Proj"
+    real.mkdir(parents=True)
+    (tmp_path / "link").symlink_to(real)
+    write_config(tmp_path, f'flow_paths = []\n[project."{tmp_path}/link"]\ntemplate = "t:1"\n')
+    config = load_config(tmp_path)
+    assert config.template_for(real) == "t:1"
+    if (tmp_path / "repos" / "proj").exists():  # case-insensitive disk (macOS default)
+        assert config.template_for(tmp_path / "repos" / "proj") == "t:1"
+
+
+def test_two_project_keys_for_one_folder_refused(tmp_path):
+    (tmp_path / "p").mkdir()
+    (tmp_path / "q").symlink_to(tmp_path / "p")
+    write_config(
+        tmp_path,
+        f'flow_paths = []\n[project."{tmp_path}/p"]\ntemplate = "a"\n'
+        f'[project."{tmp_path}/q"]\ntemplate = "b"\n',
+    )
+    with pytest.raises(ConfigError, match="same folder"):
+        load_config(tmp_path)

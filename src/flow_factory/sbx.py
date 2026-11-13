@@ -166,18 +166,21 @@ class SbxExecutor:
                 raise ExecutorError(
                     f"sbx create {self.name} failed ({done.returncode}): {done.stderr.strip()}"
                 )
-            if done.returncode == 0:
-                self._set_git_identity()
+
         if found.get("mounts") != expected:
             raise ExecutorError(
                 f"sandbox {self.name} exists with other mounts ({found.get('mounts')}, expected "
                 f"{expected}); remove it with: sbx rm {self.name}"
             )
+        # Every first use per process, not just at creation: a failed or interrupted attempt,
+        # a lost creation race, or an identity changed on the host all heal on the next run.
+        self._sync_git_identity()
         _READY.add((self.name, tuple(expected)))
 
-    def _set_git_identity(self) -> None:
+    def _sync_git_identity(self) -> None:
         """Commits happen in the sandbox, so it needs the identity the host uses for this
-        project (includeIf-aware). Templates carry toolchains only."""
+        project. Templates carry toolchains only. A value the host lacks is left unset (a
+        commit then fails with git's own message)."""
         for key in ("user.name", "user.email"):
             value = host_git_config(self.workspace, key)
             if value:
@@ -259,9 +262,22 @@ class SbxExecutor:
 
 
 def host_git_config(folder: Path, key: str) -> str | None:
-    """A git config value as the host sees it in `folder`; reading config runs no repo code."""
+    """A value from the user's own git config (not the repo's, which an agent can write),
+    with includes resolved for `folder`, so `includeIf "gitdir:…"` identities apply."""
     done = subprocess.run(
-        ["git", "-C", str(folder), "-c", "core.fsmonitor=false", "config", key],
+        [
+            "git",
+            "-C",
+            str(folder),
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+            "config",
+            "--global",
+            "--includes",
+            key,
+        ],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
