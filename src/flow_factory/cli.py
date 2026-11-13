@@ -192,12 +192,7 @@ def _start(config: Config, spec, args: BaseModel) -> None:
     sys.exit(0)
 
 
-@app.command()
-def status() -> None:
-    """List all runs and their status."""
-    config = _config()
-    conn = db.open_db(engine.db_path(config))
-    runs = db.list_runs(conn)
+def _status_rows(conn, runs: list[db.RunRow]) -> list[StatusRow]:
     rows = []
     for r in runs:
         current = _status(r)
@@ -211,6 +206,15 @@ def status() -> None:
                 _activity(conn, r.id, current),
             )
         )
+    return rows
+
+
+@app.command()
+def status() -> None:
+    """List all runs and their status."""
+    config = _config()
+    conn = db.open_db(engine.db_path(config))
+    rows = _status_rows(conn, db.list_runs(conn))
     typer.echo(format_status_table(rows))
 
 
@@ -357,53 +361,76 @@ def graph(
 
 @app.command()
 def delete(
-    run_id: str,
+    run_ids: Annotated[list[str] | None, typer.Argument(help="Runs to delete")] = None,
+    older_than: Annotated[
+        str | None,
+        typer.Option(
+            "--older-than", help="Delete done runs not updated for this long: 30d, 12h, 45m"
+        ),
+    ] = None,
+    include_failed: Annotated[
+        bool, typer.Option("--include-failed", help="With --older-than: also failed and dead runs")
+    ] = False,
     force: Annotated[
-        bool, typer.Option("--force", help="Kill the run's process first if it is running")
+        bool,
+        typer.Option(
+            "--force",
+            help="Kill a running run's process first; skip the cleanup of a flow that cannot load",
+        ),
+    ] = False,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="List the runs, delete nothing")
     ] = False,
     yes: Annotated[bool, typer.Option("--yes", help="Do not ask for confirmation")] = False,
 ) -> None:
-    """Delete a run entirely: its folder, database rows, checkpoints and the flow's own cleanup."""
+    """Delete runs entirely (their folder, database rows, checkpoints and the flows' own cleanup),
+    named by id or picked by age."""
+    if include_failed and older_than is None:
+        _fail("--include-failed needs --older-than", code=2)
+    if bool(run_ids) == (older_than is not None):
+        _fail("give run ids or --older-than, not both or neither", code=2)
+    age_s = 0.0
+    if older_than is not None:
+        try:
+            age_s = deletion.parse_age(older_than)
+        except ValueError as exc:
+            _fail(str(exc), code=2)
     config = _config()
     conn = db.open_db(engine.db_path(config))
     try:
-        run = db.get_run(conn, run_id)
+        by_id = {r.id: r for r in db.list_runs(conn)}
+        if run_ids:
+            runs = deletion.pick_by_id(by_id, run_ids, _status, force)
+        else:
+            rows = _status_rows(conn, list(by_id.values()))
+            picked = deletion.select_older_than(rows, time.time(), age_s, include_failed)
+            runs = [by_id[r.run_id] for r in picked]
+        chosen = deletion.load_flows(runs, force, refuse=bool(run_ids))
+        for warning in chosen.warnings:
+            typer.echo(warning, err=True)
+        if not chosen.runs:
+            typer.echo("nothing to delete")
+            raise typer.Exit(1 if chosen.skipped else 0)
+        typer.echo(format_status_table(_status_rows(conn, chosen.runs)))
+    except deletion.DeleteRefused as exc:
+        _fail(str(exc))
     finally:
         conn.close()
-    if run is None:
-        _fail(f"no run {run_id}")
-    current = _status(run)
-    if deletion.needs_force(current) and not force:
-        _fail(f"run {run.id} is running; stop it first, or use --force")
-    spec = None
-    try:
-        spec = load_flow(run.flow, run.flow_dir)
-    except Exception as exc:
-        if not force:
-            _fail(f"cannot load flow {run.flow}: {exc}; use --force to delete without its cleanup")
-        typer.echo(
-            f"warning: cannot load flow {run.flow} ({exc}); its cleanup was skipped", err=True
-        )
+    count = len(chosen.runs)
+    typer.echo(f"\n{count} run(s) to delete")
+    if dry_run:
+        return
     if not yes:
-        answer = typer.prompt(
-            f"delete run {run.id} ({run.flow}, {current})? [y/N]", default="", show_default=False
-        )
-        if not deletion.is_yes(answer):
+        question = "delete this run? [y/N]" if count == 1 else f"delete these {count} runs? [y/N]"
+        if not deletion.is_yes(typer.prompt(question, default="", show_default=False)):
             typer.echo("aborted", err=True)
             raise typer.Exit(1)
-    if deletion.needs_force(current) and run.pid is not None:
-        deletion.stop_process(run.pid)
-    # A dead run's agent may still be working in its sandbox.
-    conn = db.open_db(engine.db_path(config))
-    try:
-        engine.kill_open_calls(conn, run.id)
-    finally:
-        conn.close()
-    try:
-        deletion.delete_run(config, spec, run)
-    except Exception as exc:
-        _fail(f"cannot delete run {run.id}: {type(exc).__name__}: {exc}")
-    typer.echo(f"deleted run {run.id}")
+    deleted, failures = deletion.delete_runs(config, chosen, _status)
+    for failure in failures:
+        typer.echo(failure, err=True)
+    typer.echo(f"deleted {deleted} run(s)" + (f", failed {len(failures)}" if failures else ""))
+    if failures or chosen.skipped:
+        raise typer.Exit(1)
 
 
 def main() -> None:

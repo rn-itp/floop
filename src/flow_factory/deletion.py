@@ -6,6 +6,8 @@ import signal
 import sqlite3
 import subprocess
 import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -13,17 +15,126 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from flow_factory import db, engine
 from flow_factory.config import Config
 from flow_factory.context import FlowContext
-from flow_factory.discovery import FlowSpec
-from flow_factory.run_status import pid_alive
+from flow_factory.discovery import FlowSpec, load_flow
+from flow_factory.run_status import StatusRow, pid_alive
 
 KILL_GRACE_S = 5.0
 # How long to wait for another process that holds factory.db.
 DB_TIMEOUT_S = 30.0
 
 
+class DeleteRefused(Exception):
+    """The whole command is refused; nothing was deleted."""
+
+
 def needs_force(display_status: str) -> bool:
     """Only a run whose process is alive must be stopped first; every other status is deletable."""
     return display_status == "running"
+
+
+AGE_FORMS = "30d, 12h or 45m (a whole number and one of d, h, m)"
+_UNIT_S = {"d": 86400, "h": 3600, "m": 60}
+
+
+def parse_age(text: str) -> float:
+    """Seconds in `30d`, `12h` or `45m`; ValueError naming the accepted forms otherwise."""
+    number, unit = text[:-1], text[-1:]
+    if unit not in _UNIT_S or not (number.isascii() and number.isdigit()):
+        raise ValueError(f"bad age {text!r}: use {AGE_FORMS}")
+    return int(number) * _UNIT_S[unit]
+
+
+def select_older_than(
+    rows: list[StatusRow], now: float, age_s: float, include_failed: bool
+) -> list[StatusRow]:
+    """Runs last updated before `now - age_s` that are done (or also failed or dead)."""
+    statuses = ("done", "failed", "dead") if include_failed else ("done",)
+    return [r for r in rows if r.status in statuses and r.updated_at < now - age_s]
+
+
+def pick_by_id(
+    runs: Mapping[str, db.RunRow],
+    run_ids: Sequence[str],
+    status_of: Callable[[db.RunRow], str],
+    force: bool,
+) -> list[db.RunRow]:
+    """The named runs, each once, in the order given. Refuses all of them if one is unknown, or
+    if one is running and `force` is not set."""
+    unknown = [i for i in run_ids if i not in runs]
+    if unknown:
+        raise DeleteRefused("; ".join(f"no run {i}" for i in unknown))
+    picked = [runs[i] for i in dict.fromkeys(run_ids)]
+    running = [r for r in picked if needs_force(status_of(r)) and not force]
+    if running:
+        raise DeleteRefused(
+            "; ".join(f"run {r.id} is running; stop it first, or use --force" for r in running)
+        )
+    return picked
+
+
+@dataclass
+class Selection:
+    """The runs to delete, the flow of each (None: cannot load, deleted without its cleanup),
+    warnings for stderr, and how many runs were left out."""
+
+    runs: list[db.RunRow] = field(default_factory=list)
+    specs: dict[str, FlowSpec | None] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+    skipped: int = 0
+
+
+def load_flows(runs: list[db.RunRow], force: bool, refuse: bool) -> Selection:
+    """Load each run's flow for its cleanup hook. A flow that cannot load: with `force` the run is
+    deleted without the hook; otherwise the whole command is refused (`refuse`, runs named by id)
+    or the run is left out with a warning (runs picked by age)."""
+    chosen = Selection()
+    for run in runs:
+        try:
+            spec = load_flow(run.flow, run.flow_dir)
+        except Exception as exc:
+            if force:
+                chosen.warnings.append(
+                    f"warning: cannot load flow {run.flow} ({exc}); its cleanup was skipped"
+                    f" for {run.id}"
+                )
+                spec = None
+            elif refuse:
+                raise DeleteRefused(
+                    f"cannot load flow {run.flow}: {exc}; use --force to delete without its cleanup"
+                ) from exc
+            else:
+                chosen.warnings.append(
+                    f"skipped {run.id}: cannot load flow {run.flow}: {exc}; use --force"
+                )
+                chosen.skipped += 1
+                continue
+        chosen.runs.append(run)
+        chosen.specs[run.id] = spec
+    return chosen
+
+
+def delete_runs(
+    config: Config, chosen: Selection, status_of: Callable[[db.RunRow], str]
+) -> tuple[int, list[str]]:
+    """Delete each chosen run: stop its process if it is running (only chosen with --force), kill
+    its open agent calls, then delete_run. One failure does not stop the others. Returns the
+    number deleted and a message per failure."""
+    deleted, failures = 0, []
+    for run in chosen.runs:
+        try:
+            if needs_force(status_of(run)) and run.pid is not None:
+                stop_process(run.pid)
+            # A dead run's agent may still be working in its sandbox.
+            conn = db.open_db(engine.db_path(config))
+            try:
+                engine.kill_open_calls(conn, run.id)
+            finally:
+                conn.close()
+            delete_run(config, chosen.specs[run.id], run)
+            deleted += 1
+        except Exception as exc:
+            failures.append(f"failed {run.id}: {exc}")
+    return deleted, failures
 
 
 def is_yes(answer: str) -> bool:
