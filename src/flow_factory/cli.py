@@ -1,4 +1,4 @@
-# ABOUTME: The flow-factory command line: run, status, show, respond, resume and graph.
+# ABOUTME: The flow-factory command line: list, run, status, show, respond, resume and graph.
 # ABOUTME: Each command runs in the foreground and exits; all state lives in the factory home.
 import subprocess
 import sys
@@ -20,6 +20,7 @@ from flow_factory.context import FlowContext
 from flow_factory.discovery import FlowError, args_command, find_flow, load_flow
 from flow_factory.flow_hash import flow_hash
 from flow_factory.gate import AnswerError, parse_set_args, resolve_schema, validate_answer
+from flow_factory.listing import format_listing, list_flows
 from flow_factory.run_status import activity_text, display_status, pid_alive
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -129,13 +130,43 @@ def _prompt_answer(schema: type[BaseModel]) -> dict[str, Any]:
     return values
 
 
+def _paths(config: Config) -> str:
+    return ", ".join(str(p) for p in config.flow_paths)
+
+
+@app.command(name="list")
+def list_command() -> None:
+    """List the flows, what they do and their arguments."""
+    config = _config()
+    with _clean_errors():
+        listings = list_flows(config)
+    if not listings:
+        typer.echo(f"no flows found in {_paths(config)}")
+        return
+    typer.echo(format_listing(listings))
+    if any(f.error is not None for f in listings):
+        raise typer.Exit(1)
+
+
 @app.command(
     context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
     add_help_option=False,
 )
-def run(ctx: typer.Context, flow: str) -> None:
+def run(ctx: typer.Context, flow: Annotated[str | None, typer.Argument()] = None) -> None:
     """Start a run of a flow. Flow arguments follow the flow name (see `run <flow> --help`)."""
     config = _config()
+    if flow is None or flow in ("--help", "-h"):
+        with _clean_errors():
+            listings = list_flows(config)
+        typer.echo("Usage: flow-factory run <flow> [flow arguments…]\n")
+        if listings:
+            typer.echo(format_listing(listings, with_args=False) + "\n")
+        else:
+            typer.echo(f"no flows found in {_paths(config)}\n")
+        typer.echo(
+            "See `flow-factory list` for the arguments, or `flow-factory run <flow> --help`."
+        )
+        raise typer.Exit(0 if flow is not None else 2)
     try:
         spec = find_flow(config, flow)
         command = args_command(spec.args_model, lambda args: _start(config, spec, args))

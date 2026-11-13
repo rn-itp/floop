@@ -113,3 +113,24 @@ def test_load_flow_missing_folder_is_flow_error(tmp_path):
 
     with pytest.raises(FlowError, match="gone"):
         load_flow("gone", tmp_path / "gone")
+
+
+def test_list_flows_survives_a_broken_flow(tmp_path):
+    from flow_factory.listing import list_flows
+
+    good = VALID_FLOW.replace(
+        '    name: str = "x"',
+        '    """Say hello."""\n\n    name: str = Field(description="Who")',
+    ).replace("from pydantic import BaseModel", "from pydantic import BaseModel, Field")
+    make_flow(tmp_path, "zeta", good)
+    make_flow(tmp_path, "alpha", "raise RuntimeError('bad import')\n")
+    make_flow(tmp_path, "mid", "def build(ctx):\n    return None\n")
+    listings = list_flows(config_for(tmp_path))
+    assert [f.name for f in listings] == ["alpha", "mid", "zeta"]
+    assert "RuntimeError: bad import" in listings[0].error
+    assert "Args" in listings[1].error
+    assert listings[2].error is None
+    assert listings[2].description == "Say hello."
+    assert [(a.option, a.default, a.description) for a in listings[2].args] == [
+        ("--name", "required", "Who")
+    ]

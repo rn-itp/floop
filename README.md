@@ -38,6 +38,7 @@ mount = "readonly"
 template = "flow-factory-java:latest"
 EOF
 just demo-reset
+uv run flow-factory list   # the flows, what they do and their arguments
 uv run flow-factory run implement-review --project ~/scratch/ff-demo \
   --plan path/to/plan.mdx --key LIB-1 --test-cmd "mvn -B -q test"
 uv run flow-factory respond <run-id> --set decision=approve   # or reject --set note=...
