@@ -3,11 +3,11 @@ model     = "sonnet"
 isolation = "workspace-readwrite"
 
 [tools]
-allow = [
-  "Read", "Edit", "Write",
-  "Bash(mvn:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)",
-]
+# Any shell command: the sandbox is the boundary (refused on `local` unless config.toml sets
+# allow_any_shell_on_local). The denies below are role discipline: the flow commits.
+allow = ["Read", "Edit", "Write", "Bash"]
 deny = [
   "Bash(git commit:*)", "Bash(git push:*)", "Bash(git reset:*)", "Bash(git checkout:*)",
+  "Bash(git switch:*)", "Bash(git rebase:*)", "Bash(git stash:*)",
   "WebFetch", "WebSearch",
 ]

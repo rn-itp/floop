@@ -85,7 +85,39 @@ Done when:
 - A run whose profile resolves below `min_executor` refuses to start.
 - An agent in the sandbox cannot read a file outside the project (checked by a test).
 
+## 5.1. Sandbox templates per project
+
+A project's template comes from `config.toml` `[project."<path>"]`; other projects use the stock
+image (Python + uv). Templates carry toolchains only; the git identity is synced in.
+
+## 5.2. Dogfooding prep
+
+`implement-review` stops assuming Java, so it can run on flow-factory itself.
+
+Done when:
+- The implementer may run any shell command except `git commit/push/reset/checkout` (the sandbox
+  is the boundary). A profile that allows unrestricted `Bash` refuses to run on `local` unless
+  `config.toml` sets `allow_any_shell_on_local = true`.
+- `--test-cmd` is required (no Java default).
+- flow-factory's unit tests pass in a sandbox from the stock image.
+
 ## Dogfooding
 
 From here on, flow-factory runs in a sandbox on its own repo, taking items from
 `improvements.md`.
+
+## 6. Multi-repo runs (to design with Razvan)
+
+For folders like `Trellis/` that hold many repos plus a shared `CLAUDE.md`/`.claude`. Razvan
+(2026-11-13): one run may change several repos. Sketch:
+
+- A `[project."<parent>"]` table applies to the repos below it and makes the parent the mounted
+  workspace.
+- Worktrees per repo, side by side under `<parent>/.worktrees/<run>/<repo>`, one branch name in
+  each; the agent works in `<parent>/.worktrees/<run>/`, so the parent's `CLAUDE.md` loads.
+- Tests, commits and diffs per repo; one review over all diffs; one gate.
+- The repos to change are chosen by the planning agent or the user (the plan or the run lists
+  them); if not, the implementer may pick them as it goes.
+- Single-repo runs are the same flow with one repo.
+
+Open: where per-repo test commands live; one verdict when one repo's tests fail.

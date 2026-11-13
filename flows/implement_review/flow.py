@@ -30,7 +30,9 @@ class Args(BaseModel):
         pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$",
         description="Ticket key, used in the branch name and commit messages",
     )
-    test_cmd: str = Field("mvn -B -q test", description="Command that runs the project's tests")
+    test_cmd: str = Field(
+        description="Command that runs the project's tests, e.g. 'mvn -B -q test'"
+    )
     test_timeout_min: float = Field(
         15, gt=0, description="Minutes the test command may run before the step fails"
     )
@@ -122,6 +124,7 @@ def build(ctx: FlowContext) -> StateGraph:
                 else "The plan is in the first message of this session.",
                 "findings": json.dumps(open_findings, indent=2) if open_findings else "None.",
                 "note": state["note"] or "None.",
+                "test_cmd": args.test_cmd,
             },
             Path(state["worktree"]),
             Session.new() if session_id is None else Session.resume(session_id),

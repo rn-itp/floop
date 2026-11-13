@@ -527,6 +527,7 @@ class Executor(Protocol):
 - The factory home is `~/.flow-factory/`, or `$FLOW_FACTORY_HOME` when set (tests use this to get a
   throwaway home). `flow_paths` entries may use `~` or be relative to the home.
 - `command_timeout_min = <minutes>` (optional, default 10): see §8.
+- `allow_any_shell_on_local = true` (optional, default false): see §10 Profiles.
 - `compact_above_tokens` (default 150 000) and `compact_before_gate_above_tokens` (default
   50 000): see §7 Compaction.
 - `min_executor` (default `local`) and `[isolation.<name>]` tables: see §8.
@@ -573,9 +574,9 @@ setup (deterministic): branch + worktree, copy plan into run dir, empty findings
 human check: approve → done | reject + note → implement | abort → stop
 ```
 
-- Args: `--project`, `--plan`, `--key`, `--test-cmd` (default `mvn -B -q test`),
-  `--test-timeout-min` (default 15), `--base`
-  (default `main`), `--max-rounds` (default 3).
+- Args: `--project`, `--plan`, `--key`, `--test-cmd` (required; the flow assumes no stack, e.g.
+  `mvn -B -q test` or `uv run pytest -m unit`), `--test-timeout-min` (default 15), `--base`
+  (default `main`), `--max-rounds` (default 3). The implementer's prompt names the test command.
 - Max 3 rounds. After a human reject the round counter continues but the limit resets (3 more
   rounds).
 - `--project` must be the top level of a git repository; `--project` and `--plan` are stored as
@@ -599,11 +600,16 @@ human check: approve → done | reject + note → implement | abort → stop
 - approve → `finish` commits anything left uncommitted (an approved blocked round) as that
   round's commit, removes the worktree and keeps the branch (if removal fails the worktree is
   kept). abort → END, keeping branch and worktree for inspection.
-- Profiles (on `local` the shell is the host's, so it is narrow): implementer `Read Edit Write
-  Bash(mvn:*) Bash(git status:*) Bash(git diff:*) Bash(git log:*)`, denying git
-  commit/push/reset/checkout and the web; reviewer `Read Bash(git diff/log/show:*)`, denying
-  edits and the web. Claude Code denies a compound shell command (`a; b`, `a && b`) unless every
-  part is allowed, so the prompts say: one command per Bash call.
+- Profiles: implementer `Read Edit Write Bash` (any shell command: in sbx the sandbox is the
+  boundary), denying `git commit/push/reset/checkout/switch/rebase/stash` and the web (role
+  discipline, not security: `git -C . commit` gets past a prefix deny; the flow commits). The
+  factory refuses a profile that allows any shell command on the `local` executor (this
+  machine) unless `config.toml` sets `allow_any_shell_on_local = true` (tests do). "Any shell
+  command" means `Bash`, `Bash(*)`-like patterns, permission mode `bypassPermissions` or `auto`,
+  or the same in the profile's settings file. It is a guard against accidents, not a sandbox:
+  `Bash(python:*)` is just as wide and is not caught; and the project's own
+  `.claude/settings.json` (loaded as project context, §7) can widen permissions too. Reviewer `Read Bash(git diff/log/show:*)`, denying edits and the web;
+  Claude Code denies a compound shell command unless every part is allowed.
 - Running out of rounds and open disputes do **not** add a separate escalation path: it is the
   normal human check, with that state shown prominently in the review page.
 
