@@ -1,8 +1,18 @@
 # ABOUTME: Unit tests for the pure decisions of `flow-factory delete`: which statuses need --force
-# ABOUTME: and which answers confirm, how an age is parsed and which runs an age selects.
+# ABOUTME: and which answers confirm, how an age is parsed, which runs an age or ids select.
+from pathlib import Path
+
 import pytest
 
-from flow_factory.deletion import is_yes, needs_force, parse_age, select_older_than
+from flow_factory.db import RunRow
+from flow_factory.deletion import (
+    DeleteRefused,
+    is_yes,
+    needs_force,
+    parse_age,
+    pick_by_id,
+    select_older_than,
+)
 from flow_factory.run_status import StatusRow
 
 
@@ -57,3 +67,30 @@ def test_include_failed_adds_failed_and_dead_but_never_waiting_or_running():
 def test_age_boundary_is_strictly_older():
     rows = [row("old", "done", 89.0), row("exact", "done", 90.0), row("new", "done", 95.0)]
     assert [r.run_id for r in select_older_than(rows, 100, 10, False)] == ["old"]
+
+
+def run(run_id, status):
+    return RunRow(run_id, "toy", Path("/f"), "h", "{}", status, None, None, 0.0, 0.0, None)
+
+
+RUNS = {r.id: r for r in (run("a", "done"), run("b", "waiting"), run("c", "running"))}
+
+
+def status_of(r):
+    return r.status
+
+
+def test_ids_pick_their_runs_once_in_the_order_given():
+    picked = pick_by_id(RUNS, ["b", "a", "b"], status_of, force=False)
+    assert [r.id for r in picked] == ["b", "a"]
+
+
+def test_unknown_ids_refuse_everything_and_name_each():
+    with pytest.raises(DeleteRefused, match="no run x; no run y"):
+        pick_by_id(RUNS, ["a", "x", "y"], status_of, force=False)
+
+
+def test_a_running_run_refuses_everything_without_force():
+    with pytest.raises(DeleteRefused, match="run c is running; stop it first, or use --force"):
+        pick_by_id(RUNS, ["a", "c"], status_of, force=False)
+    assert [r.id for r in pick_by_id(RUNS, ["a", "c"], status_of, force=True)] == ["a", "c"]

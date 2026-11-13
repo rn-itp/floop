@@ -400,80 +400,36 @@ def delete(
     try:
         by_id = {r.id: r for r in db.list_runs(conn)}
         if run_ids:
-            unknown = [i for i in run_ids if i not in by_id]
-            if unknown:
-                _fail("; ".join(f"no run {i}" for i in unknown))
-            runs = [by_id[i] for i in dict.fromkeys(run_ids)]
-            running = [r for r in runs if deletion.needs_force(_status(r)) and not force]
-            if running:
-                _fail(
-                    "; ".join(
-                        f"run {r.id} is running; stop it first, or use --force" for r in running
-                    )
-                )
+            runs = deletion.pick_by_id(by_id, run_ids, _status, force)
         else:
-            candidates = _status_rows(conn, list(by_id.values()))
-            picked = deletion.select_older_than(candidates, time.time(), age_s, include_failed)
+            rows = _status_rows(conn, list(by_id.values()))
+            picked = deletion.select_older_than(rows, time.time(), age_s, include_failed)
             runs = [by_id[r.run_id] for r in picked]
-        specs: dict[str, Any] = {}
-        skipped = 0
-        for run in list(runs):
-            try:
-                specs[run.id] = load_flow(run.flow, run.flow_dir)
-            except Exception as exc:
-                specs[run.id] = None
-                if force:
-                    typer.echo(
-                        f"warning: cannot load flow {run.flow} ({exc}); its cleanup was skipped"
-                        f" for {run.id}",
-                        err=True,
-                    )
-                elif run_ids:
-                    _fail(
-                        f"cannot load flow {run.flow}: {exc}; use --force to delete without its "
-                        "cleanup"
-                    )
-                else:
-                    typer.echo(
-                        f"skipped {run.id}: cannot load flow {run.flow}: {exc}; use --force",
-                        err=True,
-                    )
-                    runs.remove(run)
-                    skipped += 1
-        if not runs:
+        chosen = deletion.load_flows(runs, force, refuse=bool(run_ids))
+        for warning in chosen.warnings:
+            typer.echo(warning, err=True)
+        if not chosen.runs:
             typer.echo("nothing to delete")
-            raise typer.Exit(1 if skipped else 0)
-        typer.echo(format_status_table(_status_rows(conn, runs)))
+            raise typer.Exit(1 if chosen.skipped else 0)
+        typer.echo(format_status_table(_status_rows(conn, chosen.runs)))
+    except deletion.DeleteRefused as exc:
+        _fail(str(exc))
     finally:
         conn.close()
-    typer.echo(f"\n{len(runs)} run(s) to delete")
+    count = len(chosen.runs)
+    typer.echo(f"\n{count} run(s) to delete")
     if dry_run:
         return
     if not yes:
-        question = (
-            "delete this run? [y/N]" if len(runs) == 1 else f"delete these {len(runs)} runs? [y/N]"
-        )
+        question = "delete this run? [y/N]" if count == 1 else f"delete these {count} runs? [y/N]"
         if not deletion.is_yes(typer.prompt(question, default="", show_default=False)):
             typer.echo("aborted", err=True)
             raise typer.Exit(1)
-    deleted = failed = 0
-    for run in runs:
-        try:
-            if deletion.needs_force(_status(run)) and run.pid is not None:
-                deletion.stop_process(run.pid)
-            # A dead run's agent may still be working in its sandbox.
-            conn = db.open_db(engine.db_path(config))
-            try:
-                engine.kill_open_calls(conn, run.id)
-            finally:
-                conn.close()
-            deletion.delete_run(config, specs[run.id], run)
-            deleted += 1
-        except Exception as exc:
-            failed += 1
-            typer.echo(f"failed {run.id}: {exc}", err=True)
-    typer.echo(f"deleted {deleted} run(s)" + (f", failed {failed}" if failed else ""))
-    if failed or skipped:
+    deleted, failures = deletion.delete_runs(config, chosen, _status)
+    for failure in failures:
+        typer.echo(failure, err=True)
+    typer.echo(f"deleted {deleted} run(s)" + (f", failed {len(failures)}" if failures else ""))
+    if failures or chosen.skipped:
         raise typer.Exit(1)
 
 
