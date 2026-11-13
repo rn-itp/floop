@@ -4,7 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory.config import ConfigError, IsolationProfile, factory_home, load_config
+from flow_factory.config import (
+    ConfigError,
+    IsolationProfile,
+    ProjectSettings,
+    factory_home,
+    load_config,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -93,19 +99,15 @@ def test_isolation_executor_not_available_refused(tmp_path):
         load_config(tmp_path)
 
 
-def test_sbx_profile_with_mount_and_template(tmp_path):
+def test_sbx_profile_with_mount(tmp_path):
     write_config(
         tmp_path,
         'flow_paths = []\n[isolation.ro]\nexecutor = "sbx"\nmount = "readonly"\n'
-        'template = "flow-factory-java:latest"\n[isolation.rw]\nexecutor = "sbx"\n',
+        '[isolation.rw]\nexecutor = "sbx"\n',
     )
     config = load_config(tmp_path)
-    assert config.isolation["ro"] == IsolationProfile(
-        executor="sbx", mount="readonly", template="flow-factory-java:latest"
-    )
-    assert config.isolation["rw"] == IsolationProfile(executor="sbx")
+    assert config.isolation["ro"] == IsolationProfile(executor="sbx", mount="readonly")
     assert config.isolation["rw"].mount == "readwrite"
-    assert config.isolation["rw"].template is None
 
 
 def test_mount_must_be_readwrite_or_readonly(tmp_path):
@@ -123,18 +125,51 @@ def test_local_executor_cannot_be_readonly(tmp_path):
         load_config(tmp_path)
 
 
-def test_template_only_for_sbx(tmp_path):
+def test_template_is_not_an_isolation_setting(tmp_path):
+    write_config(tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "sbx"\ntemplate = "x"\n')
+    with pytest.raises(ConfigError, match=r"template.*\[project"):
+        load_config(tmp_path)
+
+
+def test_project_templates_keyed_by_absolute_path(tmp_path):
     write_config(
-        tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "local"\ntemplate = "x:1"\n'
+        tmp_path,
+        'flow_paths = []\n[project."~/scratch/ff-demo"]\ntemplate = "flow-factory-java:latest"\n'
+        '[project."/abs/py"]\n',
     )
-    with pytest.raises(ConfigError, match=r"\[isolation.rw\].*template.*sbx"):
+    config = load_config(tmp_path)
+    assert config.projects == {
+        Path.home() / "scratch" / "ff-demo": ProjectSettings(template="flow-factory-java:latest"),
+        Path("/abs/py"): ProjectSettings(template=None),
+    }
+
+
+def test_no_projects_by_default(tmp_path):
+    write_config(tmp_path, "flow_paths = []\n")
+    assert load_config(tmp_path).projects == {}
+
+
+@pytest.mark.parametrize(
+    "table, match",
+    [
+        ('[project."relative/p"]\ntemplate = "t"\n', "absolute"),
+        ('[project."/p"]\ntemplate = 1\n', "template must be a string"),
+        ('[project."/p"]\ntemplat = "t"\n', "unknown keys: templat"),
+        ("project = 1\n", "project must be a table"),
+    ],
+)
+def test_bad_project_tables_refused(tmp_path, table, match):
+    write_config(tmp_path, "flow_paths = []\n" + table)
+    with pytest.raises(ConfigError, match=match):
         load_config(tmp_path)
 
 
-def test_template_must_be_a_string(tmp_path):
-    write_config(tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "sbx"\ntemplate = 1\n')
-    with pytest.raises(ConfigError, match="template"):
-        load_config(tmp_path)
+def test_template_for_a_workspace(tmp_path):
+    write_config(tmp_path, f'flow_paths = []\n[project."{tmp_path}/p"]\ntemplate = "t:1"\n')
+    config = load_config(tmp_path)
+    assert config.template_for(tmp_path / "p") == "t:1"
+    assert config.template_for(tmp_path / "p" / ".." / "p") == "t:1"
+    assert config.template_for(tmp_path / "other") is None
 
 
 def test_min_executor_defaults_to_local(tmp_path):
@@ -200,4 +235,27 @@ def test_compaction_thresholds_have_defaults(tmp_path):
 def test_compaction_thresholds_must_be_positive_integers(tmp_path, key, value):
     write_config(tmp_path, f"flow_paths = []\n{key} = {value}\n")
     with pytest.raises(ConfigError, match=key):
+        load_config(tmp_path)
+
+
+def test_project_key_matches_through_symlinks_and_letter_case(tmp_path):
+    real = tmp_path / "Repos" / "Proj"
+    real.mkdir(parents=True)
+    (tmp_path / "link").symlink_to(real)
+    write_config(tmp_path, f'flow_paths = []\n[project."{tmp_path}/link"]\ntemplate = "t:1"\n')
+    config = load_config(tmp_path)
+    assert config.template_for(real) == "t:1"
+    if (tmp_path / "repos" / "proj").exists():  # case-insensitive disk (macOS default)
+        assert config.template_for(tmp_path / "repos" / "proj") == "t:1"
+
+
+def test_two_project_keys_for_one_folder_refused(tmp_path):
+    (tmp_path / "p").mkdir()
+    (tmp_path / "q").symlink_to(tmp_path / "p")
+    write_config(
+        tmp_path,
+        f'flow_paths = []\n[project."{tmp_path}/p"]\ntemplate = "a"\n'
+        f'[project."{tmp_path}/q"]\ntemplate = "b"\n',
+    )
+    with pytest.raises(ConfigError, match="same folder"):
         load_config(tmp_path)

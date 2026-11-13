@@ -2,6 +2,7 @@
 # ABOUTME: reuse, run/spawn, kills that reach inside the sandbox, staging, and what a sandbox sees.
 import os
 import signal
+import subprocess
 import time
 from pathlib import Path
 
@@ -11,43 +12,50 @@ from flow_factory import sbx
 from flow_factory.config import Config, IsolationProfile
 from flow_factory.executor import ExecutorError, ExecutorTimeout, executor_for, kill_leftover
 from flow_factory.git import run_git
-from tests.sbx_support import TEMPLATE, in_sandbox, remove_sandboxes_mounting
+from tests.sbx_support import in_sandbox, remove_sandboxes_mounting
 
 pytestmark = [pytest.mark.integration, pytest.mark.sbx]
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def root(tmp_path_factory):
     root = tmp_path_factory.mktemp("sbx").resolve()
-    yield root
+    # The host's user git config, as the sandbox identity is read from it (not from the repo).
+    (root / "gitconfig").write_text("[user]\n\tname = FF Test\n\temail = ff@test\n")
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("GIT_CONFIG_GLOBAL", str(root / "gitconfig"))
+        yield root
     remove_sandboxes_mounting(root)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def config(root) -> Config:
     return Config(
         home=root / "ff-home",
         flow_paths=[],
         opener=None,
         isolation={
-            "rw": IsolationProfile(executor="sbx", template=TEMPLATE),
-            "ro": IsolationProfile(executor="sbx", mount="readonly", template=TEMPLATE),
+            "rw": IsolationProfile(executor="sbx"),
+            "ro": IsolationProfile(executor="sbx", mount="readonly"),
         },
         min_executor="sbx",
     )
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def project(root) -> Path:
     project = root / "project"
     project.mkdir()
     (project / "a.txt").write_text("in the project\n")
+    subprocess.run(["git", "-C", str(project), "init", "-q"], check=True)
+    # An agent can write the repo's config; the sandbox identity must not come from there.
+    subprocess.run(["git", "-C", str(project), "config", "user.name", "Agent"], check=True)
     (root / "outside").mkdir()
     (root / "outside" / "secret.txt").write_text("outside the project\n")
     return project
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def rw(config, project):
     ex = executor_for(config, "rw", project)
     ex.ensure_ready()
@@ -144,11 +152,31 @@ def test_stage_copies_a_folder_outside_the_workspace(rw, project, root):
     assert done.stdout == "{}skill"
 
 
-def test_git_runs_in_the_sandbox_with_the_template_identity(rw, project):
-    run_git(rw, project, "init", "-q")
+def test_sandbox_gets_the_hosts_user_git_identity(rw, project):
+    assert in_sandbox(rw.name, "git", "config", "--global", "user.name").stdout == "FF Test\n"
+    assert in_sandbox(rw.name, "git", "config", "--global", "user.email").stdout == "ff@test\n"
     run_git(rw, project, "add", "a.txt")
     run_git(rw, project, "commit", "-q", "-m", "first")
-    assert run_git(rw, project, "log", "--format=%s").stdout == "first\n"
+    assert run_git(rw, project, "log", "--format=%s %ae").stdout == "first ff@test\n"
+
+
+def test_identity_is_synced_into_an_existing_sandbox(config, project, rw, root):
+    (root / "gitconfig").write_text("[user]\n\tname = FF Renamed\n\temail = ff@test\n")
+    try:
+        sbx._READY.clear()
+        executor_for(config, "rw", project).ensure_ready()
+        assert (
+            in_sandbox(rw.name, "git", "config", "--global", "user.name").stdout == "FF Renamed\n"
+        )
+    finally:
+        (root / "gitconfig").write_text("[user]\n\tname = FF Test\n\temail = ff@test\n")
+
+
+def test_stock_image_without_a_project_template(rw, project):
+    # No [project] table: the stock image, Python and uv but no Java.
+    assert rw.template is None
+    assert rw.run(["uv", "--version"], cwd=project).returncode == 0
+    assert rw.run(["sh", "-c", "command -v java"], cwd=project).returncode != 0
 
 
 def test_readonly_profile_can_read_but_not_write(config, project):

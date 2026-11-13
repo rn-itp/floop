@@ -22,8 +22,13 @@ class IsolationProfile:
     executor: str
     mount: str = "readwrite"
     """readonly: the workspace is mounted read-only (sbx only)."""
+
+
+@dataclass(frozen=True)
+class ProjectSettings:
     template: str | None = None
-    """sbx: the template image new sandboxes are created from (default: the claude kit)."""
+    """sbx: the template image this project's sandboxes are created from (None: the stock
+    claude image, which has Python and uv)."""
 
 
 @dataclass(frozen=True)
@@ -42,6 +47,22 @@ class Config:
     """compact_before_gate() compacts a session whose context is at least this big."""
     min_executor: str = "local"
     """Isolation profiles that resolve to a weaker executor than this are refused."""
+    projects: dict[Path, ProjectSettings] = field(default_factory=dict)
+    """Per-project settings, keyed by the project's absolute path."""
+
+    def template_for(self, workspace: Path) -> str | None:
+        """The sbx template for a workspace: its [project."<path>"] table's, else None."""
+        for path, settings in self.projects.items():
+            if _same_folder(path, workspace):
+                return settings.template
+        return None
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    # samefile also matches a key whose letter case differs on a case-insensitive disk (macOS).
+    if a.exists() and b.exists():
+        return os.path.samefile(a, b)
+    return a.resolve() == b.resolve()
 
 
 def factory_home() -> Path:
@@ -86,6 +107,7 @@ def load_config(home: Path) -> Config:
     if min_executor not in AVAILABLE_EXECUTORS:
         raise ConfigError(f"{path}: min_executor must be one of: {', '.join(AVAILABLE_EXECUTORS)}")
     isolation = _isolation_profiles(path, data.get("isolation", {}))
+    projects = _projects(path, data.get("project", {}))
     return Config(
         home=home,
         flow_paths=flow_paths,
@@ -94,6 +116,7 @@ def load_config(home: Path) -> Config:
         model_override=model_override,
         command_timeout_min=timeout,
         min_executor=min_executor,
+        projects=projects,
         **thresholds,
     )
 
@@ -113,7 +136,11 @@ def _isolation_profiles(path: Path, raw: object) -> dict[str, IsolationProfile]:
         where = f"{path}: [isolation.{name}]"
         if not isinstance(table, dict):
             raise ConfigError(f"{where} must be a table")
-        unknown = sorted(set(table) - {"executor", "mount", "template"})
+        if "template" in table:
+            raise ConfigError(
+                f'{where}: template is set per project: [project."<path>"] template = "..."'
+            )
+        unknown = sorted(set(table) - {"executor", "mount"})
         if unknown:
             raise ConfigError(f"{where} has unknown keys: {', '.join(unknown)}")
         executor = table.get("executor")
@@ -130,13 +157,32 @@ def _isolation_profiles(path: Path, raw: object) -> dict[str, IsolationProfile]:
         # local can make nothing read-only; never silently drop isolation.
         if mount == "readonly" and executor != "sbx":
             raise ConfigError(f'{where}: mount = "readonly" needs executor = "sbx"')
+        profiles[name] = IsolationProfile(executor=executor, mount=mount)
+    return profiles
+
+
+def _projects(path: Path, raw: object) -> dict[Path, ProjectSettings]:
+    if not isinstance(raw, dict):
+        raise ConfigError(f'{path}: project must be a table of [project."<path>"] tables')
+    projects = {}
+    for key, table in raw.items():
+        where = f'{path}: [project."{key}"]'
+        project = Path(key).expanduser()
+        if not project.is_absolute():
+            raise ConfigError(f"{where}: the project path must be absolute (or start with ~)")
+        if not isinstance(table, dict):
+            raise ConfigError(f"{where} must be a table")
+        unknown = sorted(set(table) - {"template"})
+        if unknown:
+            raise ConfigError(f"{where} has unknown keys: {', '.join(unknown)}")
         template = table.get("template")
         if template is not None and not isinstance(template, str):
             raise ConfigError(f"{where}: template must be a string")
-        if template is not None and executor != "sbx":
-            raise ConfigError(f'{where}: template needs executor = "sbx"')
-        profiles[name] = IsolationProfile(executor=executor, mount=mount, template=template)
-    return profiles
+        same = next((p for p in projects if _same_folder(p, project)), None)
+        if same is not None:
+            raise ConfigError(f'{where} is the same folder as [project."{same}"]')
+        projects[project] = ProjectSettings(template=template)
+    return projects
 
 
 def _resolve(home: Path, raw: str) -> Path:
