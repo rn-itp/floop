@@ -106,18 +106,45 @@ Done when:
 From here on, flow-factory runs in a sandbox on its own repo, taking items from
 `improvements.md`.
 
-## 6. Multi-repo runs (to design with Razvan)
+## 6. Parallel steps, parent context, project test commands (to refine and confirm)
 
-For folders like `Trellis/` that hold many repos plus a shared `CLAUDE.md`/`.claude`. Razvan
-(2026-11-13): one run may change several repos. Sketch:
+**Status: a first outline (2026-11-13). Still to be refined and confirmed with Razvan before
+work starts.**
 
-- A `[project."<parent>"]` table applies to the repos below it and makes the parent the mounted
-  workspace.
-- Worktrees per repo, side by side under `<parent>/.worktrees/<run>/<repo>`, one branch name in
-  each; the agent works in `<parent>/.worktrees/<run>/`, so the parent's `CLAUDE.md` loads.
-- Tests, commits and diffs per repo; one review over all diffs; one gate.
-- The repos to change are chosen by the planning agent or the user (the plan or the run lists
-  them); if not, the implementer may pick them as it goes.
-- Single-repo runs are the same flow with one repo.
+Goal: the factory pieces a multi-repo flow needs. The multi-repo work itself is a separate flow
+(below), not part of the factory: Razvan (2026-11-13) wants flow-factory to run from a parent
+folder like `Trellis/` (11 git repos, mixed stacks, a shared `CLAUDE.md`, `.claude`, `.agents`,
+not itself a repo) and change several repos in one run.
 
-Open: where per-repo test commands live; one verdict when one repo's tests fail.
+### Factory pieces
+
+1. **Steps that run at the same time.** A flow may fan out (LangGraph `Send`) to several agent
+   calls at once. The engine must handle it: call numbering, `status` activity, `show`, durable
+   resume, and Ctrl-C / kill with several calls open (see `tmp/milestone-4-deferred.md`, parallel
+   Ctrl-C). Tested with a toy flow that fans out.
+2. **The parent's context for an agent working in one repo.** An agent works in its repo's
+   worktree, so the parent's `CLAUDE.md`, `.claude` and `.agents` reach it another way (mounted
+   read-only, or staged like the per-call config). Which one: to decide.
+3. **Test commands from config.** `[project."<path>"] test_cmd = "..."` next to `template`, so
+   runs need no `--test-cmd` (it stays as an override). For a parent folder, one script that is
+   called once per changed repo, told which repo (argument and environment variable, its
+   worktree as the working folder), and picks the right command.
+
+### The multi-repo flow (after this milestone)
+
+- The plan names the repos and gives each its part.
+- One implement-review loop per repo, in parallel: implementer, tests, reviewer, each repo in
+  its own worktree, branch and sandbox (so its own template: Node for `console`, Python for
+  `agents`).
+- When every repo's loop is approved, a cross-repo reviewer reads all diffs together (APIs that
+  no longer match, deploy order); its findings go back to the loops of the repos concerned.
+- One human gate at the end, with every repo's result.
+
+### Open
+
+- Agents in different repos do not see each other's changes while they work; only the
+  cross-repo reviewer catches a mismatch. Is that enough for Trellis tickets, or do repos that
+  depend on each other need to see each other's work?
+- Who picks the repos when the plan does not: the user at `run`, or the implementer.
+- One verdict when one repo's tests fail (guess: the round fails, as for one repo today).
+- Parent context: read-only mount or staged copy.
