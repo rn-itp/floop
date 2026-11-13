@@ -13,9 +13,12 @@ class DisplayRow:
     status: str
 
 
-def format_gate_duration(seconds: float) -> str:
-    """The two largest units: 45s, 6m12s, 1h04m, 2d03h."""
-    total = max(0, int(seconds))
+def format_duration(seconds: float) -> str:
+    """One format for every duration `show` prints: 6.6s under a minute, then the two largest
+    units: 6m12s, 1h04m, 2d03h."""
+    if round(seconds, 1) < 60:
+        return f"{max(0.0, seconds):.1f}s"
+    total = int(round(seconds))
     days, rest = divmod(total, 86400)
     hours, rest = divmod(rest, 3600)
     minutes, secs = divmod(rest, 60)
@@ -23,13 +26,11 @@ def format_gate_duration(seconds: float) -> str:
         return f"{days}d{hours:02d}h"
     if hours:
         return f"{hours}h{minutes:02d}m"
-    if minutes:
-        return f"{minutes}m{secs:02d}s"
-    return f"{secs}s"
+    return f"{minutes}m{secs:02d}s"
 
 
 def _took(s: StepRow) -> str:
-    return "" if s.ended_at is None else f"{s.ended_at - s.started_at:.1f}s"
+    return "" if s.ended_at is None else format_duration(s.ended_at - s.started_at)
 
 
 def merge_gates(steps: list[StepRow], now: float) -> list[DisplayRow]:
@@ -47,12 +48,10 @@ def merge_gates(steps: list[StepRow], now: float) -> list[DisplayRow]:
         since = s.ended_at if s.ended_at is not None else s.started_at
         nxt = next((j for j in range(i + 1, len(steps)) if steps[j].node == s.node), None)
         if nxt is None:
-            rows.append(
-                DisplayRow(s.seq, s.node, format_gate_duration(now - since), "human: waiting")
-            )
+            rows.append(DisplayRow(s.seq, s.node, format_duration(now - since), "human: waiting"))
             continue
         after = steps[nxt]
-        wait = format_gate_duration(after.started_at - since)
+        wait = format_duration(after.started_at - since)
         if after.status == "waiting":  # a second interrupt in the same node: it has its own row
             status = "human: answered"
         else:
