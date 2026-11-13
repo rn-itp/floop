@@ -19,10 +19,6 @@ from flow_factory.run_status import pid_alive
 KILL_GRACE_S = 5.0
 
 
-class DeleteError(Exception):
-    """The run cannot be deleted; nothing was changed."""
-
-
 def needs_force(display_status: str) -> bool:
     """Only a run whose process is alive must be stopped first; every other status is deletable."""
     return display_status == "running"

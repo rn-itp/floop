@@ -356,6 +356,15 @@ def delete(
     current = _status(run)
     if deletion.needs_force(current) and not force:
         _fail(f"run {run.id} is running; stop it first, or use --force")
+    spec = None
+    try:
+        spec = load_flow(run.flow, run.flow_dir)
+    except Exception as exc:
+        if not force:
+            _fail(f"cannot load flow {run.flow}: {exc}; use --force to delete without its cleanup")
+        typer.echo(
+            f"warning: cannot load flow {run.flow} ({exc}); its cleanup was skipped", err=True
+        )
     if not yes:
         answer = typer.prompt(
             f"delete run {run.id} ({run.flow}, {current})? [y/N]", default="", show_default=False
@@ -363,12 +372,11 @@ def delete(
         if not deletion.is_yes(answer):
             typer.echo("aborted", err=True)
             raise typer.Exit(1)
-    if deletion.needs_force(current):
-        if run.pid is not None:
-            deletion.stop_process(run.pid)
-        engine.kill_open_calls(db.open_db(engine.db_path(config)), run.id)
+    if deletion.needs_force(current) and run.pid is not None:
+        deletion.stop_process(run.pid)
+    # A dead run's agent may still be working in its sandbox.
+    engine.kill_open_calls(db.open_db(engine.db_path(config)), run.id)
     try:
-        spec = load_flow(run.flow, run.flow_dir)
         deletion.delete_run(config, spec, run)
     except Exception as exc:
         _fail(f"cannot delete run {run.id}: {type(exc).__name__}: {exc}")
