@@ -385,10 +385,10 @@ def delete(
 ) -> None:
     """Delete runs entirely (their folder, database rows, checkpoints and the flows' own cleanup),
     named by id or picked by age."""
-    if bool(run_ids) == (older_than is not None):
-        _fail("give run ids or --older-than, not both or neither", code=2)
     if include_failed and older_than is None:
         _fail("--include-failed needs --older-than", code=2)
+    if bool(run_ids) == (older_than is not None):
+        _fail("give run ids or --older-than, not both or neither", code=2)
     age_s = 0.0
     if older_than is not None:
         try:

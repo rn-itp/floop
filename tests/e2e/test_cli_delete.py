@@ -190,7 +190,7 @@ def test_nothing_older_prints_nothing_to_delete(ff):
     [
         (["x", "--older-than", "30d"], "not both or neither"),
         ([], "not both or neither"),
-        (["--include-failed"], "not both or neither"),
+        (["--include-failed"], "--include-failed needs --older-than"),
         (["x", "--include-failed"], "--include-failed needs --older-than"),
         (["--older-than", "soon"], "30d, 12h or 45m"),
     ],
