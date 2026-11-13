@@ -11,9 +11,17 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
 - **Open MR step** (`glab mr create`) at the end of `implement-review`.
 - **Plan and plan-review flow** (plan → review → human check) in front of `implement-review`.
 - Reviewer may flag "deviates from the plan, a human should decide" as its own kind of finding.
+- **Reviewer checks the tests itself**: in FF-1 it only read the diff and trusted the reported
+  test result. Ask it to read `test-rN.txt` and the new tests, or to run the new tests.
 
 ## Factory
 
+- **One row per gate in `show`, with the wait**: a gate step is recorded twice (the run up to
+  `interrupt()`, which stays `waiting` forever, and the re-run on `respond`, `done`), both 0.0s.
+  Show one row: `human_check  waited 6m12s  answered`, the wait being from the interrupt to the
+  answer. (Next, decided by Razvan.)
+- **A sandbox's `.venv` in the worktree**: the agent's `uv` writes a Linux `.venv` into the
+  worktree, which host `uv run` then replaces (and back). Harmless, about 1 s each way.
 - **`docker` executor** (needed on WSL if sbx does not run there).
 - **Network rules per isolation profile** (e.g. `network_deny = [...]`, applied with
   `sbx create --deny-network`, which can only narrow the global policy). Today every sandbox
