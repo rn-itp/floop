@@ -234,3 +234,14 @@ def test_status_groups_waiting_before_done(ff):
     assert "── waiting (1) " in out and "── done (1) " in out
     assert out.index("── waiting") < out.index(waiting_id) < out.index("── done")
     assert out.index("── done") < out.index(done_id)
+
+
+def test_show_prints_one_row_per_gate(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    waiting = [x for x in ff("show", run_id).stdout.splitlines() if "human_check" in x]
+    assert len(waiting) == 1 and waiting[0].endswith("human: waiting")
+    ff("respond", run_id, "--set", "decision=approve")
+    steps = ff("show", run_id).stdout.split("calls:")[0]
+    gate = [x for x in steps.splitlines() if "human_check" in x]
+    assert len(gate) == 1 and gate[0].endswith("human: answered")
+    assert not [x for x in steps.splitlines() if x.endswith(" waiting")]
