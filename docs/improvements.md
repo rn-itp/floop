@@ -35,8 +35,6 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
 - **Remove sandboxes that are no longer needed** (`flow-factory sandboxes --prune`): one exists
   per (project, isolation profile) and they are never removed by the factory.
 - **Codex and opencode adapters.**
-- **`prune`**: `flow-factory prune --finished --older-than 30d` removes run folders and LangGraph
-  threads of finished runs.
 - **`run --detach`**: run in the background, log to a file.
 - **Daemon + web UI**: an inbox of runs waiting on you, answering gates from the browser, on top of
   the same SQLite state.

@@ -1,8 +1,10 @@
 # ABOUTME: Integration tests for deleting a run: folder, factory.db rows and checkpoint thread go,
 # ABOUTME: another run stays; the flow's delete hook runs first; implement-review's worktree hook.
 import io
+import re
 import sqlite3
 import subprocess
+import time
 
 import pytest
 
@@ -173,3 +175,56 @@ def test_implement_review_hook_raises_when_the_worktree_cannot_be_removed(config
     with pytest.raises(GitError, match="locked"):
         review_flow.delete(hook_ctx(config), {"project": str(project), "worktree": str(worktree)})
     assert worktree.exists()
+
+
+def finish_toy(ff):
+    run_id = re.search(r"^run (\S+)", ff("run", "toy").stdout, re.M).group(1)
+    ff("respond", run_id, "--set", "decision=approve")
+    return run_id
+
+
+def age(config, run_id, days):
+    conn = sqlite3.connect(config.home / "factory.db")
+    conn.execute(
+        "UPDATE runs SET updated_at = ? WHERE id = ?", (time.time() - days * 86400, run_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_delete_by_age_removes_the_selected_runs_and_keeps_the_others(config, ff):
+    old_a, old_b, recent = finish_toy(ff), finish_toy(ff), finish_toy(ff)
+    _, waiting = start_toy(config)
+    for run_id in (old_a, old_b, waiting):
+        age(config, run_id, 40)
+    kept = {r: counts(config, r) for r in (recent, waiting)}
+
+    result = ff("delete", "--older-than", "30d", "--yes")
+
+    assert "2 run(s) to delete" in result.stdout and "deleted 2 run(s)" in result.stdout
+    for run_id in (old_a, old_b):
+        assert set(counts(config, run_id).values()) == {0}
+        assert not (config.home / "runs" / run_id).exists()
+    for run_id, before in kept.items():
+        assert counts(config, run_id) == before
+        assert (config.home / "runs" / run_id).is_dir()
+
+
+def test_delete_by_age_skips_a_run_whose_flow_cannot_load(config, ff, tmp_path):
+    broken, fine = finish_toy(ff), finish_toy(ff)
+    for run_id in (broken, fine):
+        age(config, run_id, 40)
+    conn = sqlite3.connect(config.home / "factory.db")
+    conn.execute("UPDATE runs SET flow_dir = ? WHERE id = ?", (str(tmp_path / "gone"), broken))
+    conn.commit()
+    conn.close()
+
+    result = ff("delete", "--older-than", "30d", "--yes", check=False)
+
+    assert result.returncode == 1
+    assert f"skipped {broken}: cannot load flow toy" in result.stderr
+    assert "use --force" in result.stderr
+    assert "deleted 1 run(s)" in result.stdout
+    assert set(counts(config, fine).values()) == {0}
+    assert counts(config, broken)["runs"] == 1
+    assert (config.home / "runs" / broken).is_dir()

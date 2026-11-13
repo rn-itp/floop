@@ -25,7 +25,7 @@ def listed(ff):
 def test_delete_a_waiting_run(ff, ff_home):
     run_id = run_id_of(ff("run", "toy").stdout)
     done = ff("delete", run_id, "--yes")
-    assert done.stdout == f"deleted run {run_id}\n"
+    assert done.stdout.endswith("deleted 1 run(s)\n")
     assert run_id not in listed(ff)
     assert not (ff_home / "runs" / run_id).exists()
     shown = ff("show", run_id, check=False)
@@ -36,7 +36,7 @@ def test_answering_no_keeps_the_run(ff, ff_home):
     run_id = run_id_of(ff("run", "toy").stdout)
     refused = ff("delete", run_id, input="n\n", check=False)
     assert refused.returncode == 1
-    assert f"delete run {run_id} (toy, waiting)? [y/N]" in refused.stdout
+    assert "delete this run? [y/N]" in refused.stdout
     assert run_id in listed(ff)
     assert (ff_home / "runs" / run_id).is_dir()
 
@@ -123,7 +123,78 @@ def test_an_unloadable_flow_is_deleted_with_force_and_a_warning(ff, ff_home, tmp
     run_id = run_id_of(ff("run", "toy").stdout)
     break_flow_dir(ff_home, run_id, tmp_path)
     done = ff("delete", run_id, "--yes", "--force")
-    assert done.stdout == f"deleted run {run_id}\n"
+    assert done.stdout.endswith("deleted 1 run(s)\n")
     assert "its cleanup was skipped" in done.stderr
     assert run_id not in listed(ff)
     assert not (ff_home / "runs" / run_id).exists()
+
+
+def finished(ff):
+    run_id = run_id_of(ff("run", "toy").stdout)
+    ff("respond", run_id, "--set", "decision=approve")
+    return run_id
+
+
+def age(ff_home, run_id, days):
+    conn = sqlite3.connect(ff_home / "factory.db")
+    conn.execute(
+        "UPDATE runs SET updated_at = ? WHERE id = ?", (time.time() - days * 86400, run_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_several_ids_are_deleted_at_once(ff, ff_home):
+    ids = [run_id_of(ff("run", "toy").stdout) for _ in range(3)]
+    done = ff("delete", ids[0], ids[1], input="y\n")
+    assert "2 run(s) to delete" in done.stdout
+    assert "delete these 2 runs? [y/N]" in done.stdout
+    assert "deleted 2 run(s)" in done.stdout
+    assert ids[0] not in listed(ff) and ids[1] not in listed(ff) and ids[2] in listed(ff)
+
+
+def test_an_unknown_id_among_several_deletes_nothing(ff):
+    run_id = run_id_of(ff("run", "toy").stdout)
+    result = ff("delete", run_id, "nope", "--yes", check=False)
+    assert result.returncode == 1 and "no run nope" in result.stderr
+    assert run_id in listed(ff)
+
+
+def test_older_than_dry_run_lists_and_changes_nothing(ff, ff_home):
+    run_id = finished(ff)
+    age(ff_home, run_id, 40)
+    result = ff("delete", "--older-than", "30d", "--dry-run")
+    assert run_id in result.stdout and "1 run(s) to delete" in result.stdout
+    assert "deleted" not in result.stdout
+    assert (ff_home / "runs" / run_id).is_dir()
+
+
+def test_older_than_deletes_only_old_done_runs(ff, ff_home):
+    old, recent = finished(ff), finished(ff)
+    waiting = run_id_of(ff("run", "toy").stdout)
+    age(ff_home, old, 40)
+    age(ff_home, waiting, 40)
+    done = ff("delete", "--older-than", "30d", "--yes")
+    assert "deleted 1 run(s)" in done.stdout
+    shown = listed(ff)
+    assert old not in shown and recent in shown and waiting in shown
+
+
+def test_nothing_older_prints_nothing_to_delete(ff):
+    finished(ff)
+    assert ff("delete", "--older-than", "30d", "--yes").stdout == "nothing to delete\n"
+
+
+@pytest.mark.parametrize(
+    "args,message",
+    [
+        (["x", "--older-than", "30d"], "not both or neither"),
+        ([], "not both or neither"),
+        (["--include-failed"], "not both or neither"),
+        (["x", "--include-failed"], "--include-failed needs --older-than"),
+        (["--older-than", "soon"], "30d, 12h or 45m"),
+    ],
+)
+def test_usage_errors(ff, args, message):
+    result = ff("delete", *args, check=False)
+    assert result.returncode == 2 and message in result.stderr

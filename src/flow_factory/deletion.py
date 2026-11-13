@@ -14,7 +14,7 @@ from flow_factory import db, engine
 from flow_factory.config import Config
 from flow_factory.context import FlowContext
 from flow_factory.discovery import FlowSpec
-from flow_factory.run_status import pid_alive
+from flow_factory.run_status import StatusRow, pid_alive
 
 KILL_GRACE_S = 5.0
 # How long to wait for another process that holds factory.db.
@@ -24,6 +24,26 @@ DB_TIMEOUT_S = 30.0
 def needs_force(display_status: str) -> bool:
     """Only a run whose process is alive must be stopped first; every other status is deletable."""
     return display_status == "running"
+
+
+AGE_FORMS = "30d, 12h or 45m (a whole number and one of d, h, m)"
+_UNIT_S = {"d": 86400, "h": 3600, "m": 60}
+
+
+def parse_age(text: str) -> float:
+    """Seconds in `30d`, `12h` or `45m`; ValueError naming the accepted forms otherwise."""
+    number, unit = text[:-1], text[-1:]
+    if unit not in _UNIT_S or not (number.isascii() and number.isdigit()):
+        raise ValueError(f"bad age {text!r}: use {AGE_FORMS}")
+    return int(number) * _UNIT_S[unit]
+
+
+def select_older_than(
+    rows: list[StatusRow], now: float, age_s: float, include_failed: bool
+) -> list[StatusRow]:
+    """Runs last updated before `now - age_s` that are done (or also failed or dead)."""
+    statuses = ("done", "failed", "dead") if include_failed else ("done",)
+    return [r for r in rows if r.status in statuses and r.updated_at < now - age_s]
 
 
 def is_yes(answer: str) -> bool:
