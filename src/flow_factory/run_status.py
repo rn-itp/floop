@@ -1,6 +1,7 @@
 # ABOUTME: Decides the status shown for a run ("running" with a gone process or stale heartbeat
-# ABOUTME: is "dead") and formats an agent call's last activity. Pure, plus a pid liveness check.
+# ABOUTME: is "dead"), formats activity and the grouped `status` table. Pure, plus a pid check.
 import os
+from dataclasses import dataclass
 
 STALE_AFTER_S = 30.0
 
@@ -53,3 +54,44 @@ def parse_etime(etime: str) -> int:
     for part in clock.split(":"):
         seconds = seconds * 60 + int(part)
     return seconds + int(days or 0) * 86400
+
+
+@dataclass(frozen=True)
+class StatusRow:
+    run_id: str
+    flow: str
+    status: str  # the displayed status (see display_status)
+    updated_at: float
+    updated: str
+    activity: str
+
+
+_GROUPS = (
+    ("waiting", ("waiting",)),
+    ("running", ("running",)),
+    ("failed / dead", ("failed", "dead")),
+    ("done", ("done",)),
+)
+_MIN_RUN_WIDTH = 44
+
+
+def format_status_table(rows: list[StatusRow]) -> str:
+    """The `status` text: one header, then a section per group (waiting, running, failed / dead,
+    done, then other for any status none of those name), newest first within a group. Empty
+    groups are left out."""
+    width = max([_MIN_RUN_WIDTH, *(len(r.run_id) for r in rows)])
+    header = f"{'RUN':<{width}} {'FLOW':<18} {'STATUS':<8} {'UPDATED':<19}  ACTIVITY"
+    lines = [header]
+    known = {s for _, statuses in _GROUPS for s in statuses}
+    # A status no group names is still shown, last, rather than silently dropped.
+    groups = [*_GROUPS, ("other", tuple({r.status for r in rows} - known))]
+    for title, statuses in groups:
+        group = sorted((r for r in rows if r.status in statuses), key=lambda r: -r.updated_at)
+        if not group:
+            continue
+        lines.append("")
+        lines.append(f"── {title} ({len(group)}) ".ljust(len(header), "─"))
+        for r in group:
+            line = f"{r.run_id:<{width}} {r.flow:<18} {r.status:<8} {r.updated:<19}"
+            lines.append(f"{line}  {r.activity}" if r.activity else line)
+    return "\n".join(lines)
