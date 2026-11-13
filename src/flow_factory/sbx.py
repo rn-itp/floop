@@ -42,20 +42,24 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:24].strip("-")
 
 
-def sandbox_name(workspace: Path, isolation: str, profile: IsolationProfile) -> str:
+def sandbox_name(
+    workspace: Path, isolation: str, profile: IsolationProfile, template: str | None
+) -> str:
     """One sandbox per (workspace, isolation profile): readable, and stable for a path. The
     hash covers everything the sandbox is made from, so two profiles whose readable parts
     collide never share one, and a changed template or mount gets a fresh sandbox."""
-    made_from = "\0".join([str(workspace), isolation, profile.mount, profile.template or ""])
+    made_from = "\0".join([str(workspace), isolation, profile.mount, template or ""])
     digest = hashlib.sha256(made_from.encode()).hexdigest()[:8]
     return f"ff-{_slug(workspace.name) or 'ws'}-{digest}-{_slug(isolation) or 'profile'}"
 
 
-def create_argv(name: str, workspace: Path, profile: IsolationProfile, scratch: Path) -> list[str]:
+def create_argv(
+    name: str, workspace: Path, profile: IsolationProfile, scratch: Path, template: str | None
+) -> list[str]:
     # --skills off: otherwise sbx mounts its shared skills store into the agent's ~/.claude.
     argv = ["sbx", "create", "--no-input", "--no-progress", "--skills", "off", "--name", name]
-    if profile.template is not None:
-        argv += ["-t", profile.template]
+    if template is not None:
+        argv += ["-t", template]
     argv.append("claude")
     if profile.mount == "readonly":
         # The primary workspace cannot be read-only: an empty scratch folder takes its place.
@@ -135,7 +139,8 @@ class SbxExecutor:
         # sbx mounts real paths: /var/folders/… on macOS is really /private/var/folders/….
         self.workspace = workspace.resolve()
         self.profile = profile
-        self.name = sandbox_name(self.workspace, isolation, profile)
+        self.template = config.template_for(self.workspace)
+        self.name = sandbox_name(self.workspace, isolation, profile, self.template)
         self.scratch = config.home.resolve() / "sandboxes" / self.name
         self.default_timeout_s = config.command_timeout_min * 60
         self._tags: dict[int, str] = {}
@@ -149,7 +154,7 @@ class SbxExecutor:
         if found is None:
             self.scratch.mkdir(parents=True, exist_ok=True)
             done = subprocess.run(
-                create_argv(self.name, self.workspace, self.profile, self.scratch),
+                create_argv(self.name, self.workspace, self.profile, self.scratch, self.template),
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
@@ -161,12 +166,24 @@ class SbxExecutor:
                 raise ExecutorError(
                     f"sbx create {self.name} failed ({done.returncode}): {done.stderr.strip()}"
                 )
+            if done.returncode == 0:
+                self._set_git_identity()
         if found.get("mounts") != expected:
             raise ExecutorError(
                 f"sandbox {self.name} exists with other mounts ({found.get('mounts')}, expected "
                 f"{expected}); remove it with: sbx rm {self.name}"
             )
         _READY.add((self.name, tuple(expected)))
+
+    def _set_git_identity(self) -> None:
+        """Commits happen in the sandbox, so it needs the identity the host uses for this
+        project (includeIf-aware). Templates carry toolchains only."""
+        for key in ("user.name", "user.email"):
+            value = host_git_config(self.workspace, key)
+            if value:
+                done = _sbx("exec", self.name, "git", "config", "--global", key, value)
+                if done.returncode != 0:
+                    raise ExecutorError(f"cannot set {key} in {self.name}: {done.stderr.strip()}")
 
     def run(
         self,
@@ -239,6 +256,17 @@ class SbxExecutor:
         if copied.returncode != 0:
             raise ExecutorError(f"sbx cp to {self.name} failed: {copied.stderr.strip()}")
         return dest
+
+
+def host_git_config(folder: Path, key: str) -> str | None:
+    """A git config value as the host sees it in `folder`; reading config runs no repo code."""
+    done = subprocess.run(
+        ["git", "-C", str(folder), "-c", "core.fsmonitor=false", "config", key],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    return done.stdout.strip() or None if done.returncode == 0 else None
 
 
 def _find(name: str) -> dict[str, Any] | None:

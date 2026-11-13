@@ -5,17 +5,20 @@ import os
 import subprocess
 from pathlib import Path
 
-# Built by `just sbx-template`; sandboxes from it start in seconds and have JDK 25 + Maven.
+# Built by `just sbx-template java`: JDK 25 + Maven, for the demo project.
 TEMPLATE = os.environ.get("FF_TEST_SBX_TEMPLATE", "flow-factory-java:latest")
 
 
-def sbx_isolation_toml(template: str = TEMPLATE) -> str:
+def sbx_isolation_toml() -> str:
     return (
         'min_executor = "sbx"\n'
-        f'[isolation.workspace-readwrite]\nexecutor = "sbx"\ntemplate = "{template}"\n'
-        f'[isolation.workspace-readonly]\nexecutor = "sbx"\nmount = "readonly"\n'
-        f'template = "{template}"\n'
+        '[isolation.workspace-readwrite]\nexecutor = "sbx"\n'
+        '[isolation.workspace-readonly]\nexecutor = "sbx"\nmount = "readonly"\n'
     )
+
+
+def project_template_toml(project: Path, template: str = TEMPLATE) -> str:
+    return f'[project."{project.resolve().as_posix()}"]\ntemplate = "{template}"\n'
 
 
 def sandboxes_mounting(root: Path) -> list[str]:

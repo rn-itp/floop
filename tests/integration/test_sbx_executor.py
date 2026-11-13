@@ -2,6 +2,7 @@
 # ABOUTME: reuse, run/spawn, kills that reach inside the sandbox, staging, and what a sandbox sees.
 import os
 import signal
+import subprocess
 import time
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from flow_factory import sbx
 from flow_factory.config import Config, IsolationProfile
 from flow_factory.executor import ExecutorError, ExecutorTimeout, executor_for, kill_leftover
 from flow_factory.git import run_git
-from tests.sbx_support import TEMPLATE, in_sandbox, remove_sandboxes_mounting
+from tests.sbx_support import in_sandbox, remove_sandboxes_mounting
 
 pytestmark = [pytest.mark.integration, pytest.mark.sbx]
 
@@ -30,8 +31,8 @@ def config(root) -> Config:
         flow_paths=[],
         opener=None,
         isolation={
-            "rw": IsolationProfile(executor="sbx", template=TEMPLATE),
-            "ro": IsolationProfile(executor="sbx", mount="readonly", template=TEMPLATE),
+            "rw": IsolationProfile(executor="sbx"),
+            "ro": IsolationProfile(executor="sbx", mount="readonly"),
         },
         min_executor="sbx",
     )
@@ -42,6 +43,13 @@ def project(root) -> Path:
     project = root / "project"
     project.mkdir()
     (project / "a.txt").write_text("in the project\n")
+    # The identity the host uses for this project; a new sandbox must get it.
+    for args in (
+        ["init", "-q"],
+        ["config", "user.name", "FF Test"],
+        ["config", "user.email", "ff@test"],
+    ):
+        subprocess.run(["git", "-C", str(project), *args], check=True)
     (root / "outside").mkdir()
     (root / "outside" / "secret.txt").write_text("outside the project\n")
     return project
@@ -144,11 +152,20 @@ def test_stage_copies_a_folder_outside_the_workspace(rw, project, root):
     assert done.stdout == "{}skill"
 
 
-def test_git_runs_in_the_sandbox_with_the_template_identity(rw, project):
-    run_git(rw, project, "init", "-q")
+def test_new_sandbox_gets_the_hosts_git_identity_and_commits(rw, project):
+    # Global in the sandbox (not just the repo's own config, which the mount shows anyway).
+    assert in_sandbox(rw.name, "git", "config", "--global", "user.name").stdout == "FF Test\n"
+    assert in_sandbox(rw.name, "git", "config", "--global", "user.email").stdout == "ff@test\n"
     run_git(rw, project, "add", "a.txt")
     run_git(rw, project, "commit", "-q", "-m", "first")
-    assert run_git(rw, project, "log", "--format=%s").stdout == "first\n"
+    assert run_git(rw, project, "log", "--format=%s %an").stdout == "first FF Test\n"
+
+
+def test_stock_image_without_a_project_template(rw, project):
+    # No [project] table: the stock image, Python and uv but no Java.
+    assert rw.template is None
+    assert rw.run(["uv", "--version"], cwd=project).returncode == 0
+    assert rw.run(["sh", "-c", "command -v java"], cwd=project).returncode != 0
 
 
 def test_readonly_profile_can_read_but_not_write(config, project):

@@ -24,17 +24,17 @@ and asks you; and agents, tests and git run in Docker Sandboxes (sbx).
 
 ```bash
 uv sync
-just sbx-template      # once: the sandbox image with JDK 25, Maven and your git identity
+just sbx-template java # once: a sandbox image with JDK 25 + Maven, for Java projects
 mkdir -p ~/.flow-factory
 cat > ~/.flow-factory/config.toml <<EOF
 flow_paths = ["$PWD/flows"]
 min_executor = "sbx"
 [isolation.workspace-readwrite]
 executor = "sbx"
-template = "flow-factory-java:latest"
 [isolation.workspace-readonly]
 executor = "sbx"
 mount = "readonly"
+[project."~/scratch/ff-demo"]
 template = "flow-factory-java:latest"
 EOF
 just demo-reset
@@ -43,6 +43,7 @@ uv run flow-factory run implement-review --project ~/scratch/ff-demo \
 uv run flow-factory respond <run-id> --set decision=approve   # or reject --set note=...
 ```
 
+Projects without a `[project."<path>"]` table use the stock sbx image (Python and uv, no Java).
 sbx needs the global `anthropic` secret (`sbx secret ls`), which agents log in with. Each project
 gets one sandbox per isolation profile (`ff-<project>-<hash>-<profile>`, see `sbx ls`); remove one
 with `sbx rm` to start it fresh. `executor = "local"` runs everything on your machine without

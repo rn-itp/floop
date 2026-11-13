@@ -17,12 +17,12 @@ RW = IsolationProfile(executor="sbx")
 
 
 def test_sandbox_name_is_stable_readable_and_per_profile():
-    name = sandbox_name(WS, "workspace-readwrite", RW)
-    assert name == sandbox_name(WS, "workspace-readwrite", RW)
+    name = sandbox_name(WS, "workspace-readwrite", RW, None)
+    assert name == sandbox_name(WS, "workspace-readwrite", RW, None)
     assert name.startswith("ff-my-demo-")
     assert name.endswith("-workspace-readwrite")
-    assert name != sandbox_name(WS, "workspace-readonly", RW)
-    assert name != sandbox_name(Path("/Users/me/other/My Demo"), "workspace-readwrite", RW)
+    assert name != sandbox_name(WS, "workspace-readonly", RW, None)
+    assert name != sandbox_name(Path("/Users/me/other/My Demo"), "workspace-readwrite", RW, None)
 
 
 @pytest.mark.parametrize(
@@ -31,26 +31,26 @@ def test_sandbox_name_is_stable_readable_and_per_profile():
 )
 def test_profiles_whose_slugs_collide_get_different_sandboxes(a, b):
     # A reviewer must never end up in the implementer's read-write sandbox.
-    assert sandbox_name(WS, a, RW) != sandbox_name(WS, b, RW)
+    assert sandbox_name(WS, a, RW, None) != sandbox_name(WS, b, RW, None)
 
 
 def test_a_different_template_or_mount_means_a_different_sandbox():
     names = {
-        sandbox_name(WS, "p", RW),
-        sandbox_name(WS, "p", IsolationProfile(executor="sbx", template="t:2")),
-        sandbox_name(WS, "p", IsolationProfile(executor="sbx", mount="readonly")),
+        sandbox_name(WS, "p", RW, None),
+        sandbox_name(WS, "p", RW, "t:2"),
+        sandbox_name(WS, "p", IsolationProfile(executor="sbx", mount="readonly"), None),
     }
     assert len(names) == 3
 
 
 def test_sandbox_name_only_uses_allowed_characters():
-    name = sandbox_name(Path("/x/Ünïcode & spaces!!"), "Weird Profile_1", RW)
+    name = sandbox_name(Path("/x/Ünïcode & spaces!!"), "Weird Profile_1", RW, None)
     assert all(c.isascii() and (c.isalnum() or c == "-") for c in name)
     assert name[0].isalpha()
 
 
 def test_create_readwrite_mounts_the_workspace_with_skills_off():
-    argv = create_argv("ff-a", WS, IsolationProfile(executor="sbx"), SCRATCH)
+    argv = create_argv("ff-a", WS, IsolationProfile(executor="sbx"), SCRATCH, None)
     assert argv == [
         "sbx",
         "create",
@@ -66,8 +66,8 @@ def test_create_readwrite_mounts_the_workspace_with_skills_off():
 
 
 def test_create_readonly_uses_a_scratch_primary_and_the_workspace_read_only():
-    profile = IsolationProfile(executor="sbx", mount="readonly", template="t:1")
-    argv = create_argv("ff-a", WS, profile, SCRATCH)
+    profile = IsolationProfile(executor="sbx", mount="readonly")
+    argv = create_argv("ff-a", WS, profile, SCRATCH, "t:1")
     assert argv[-5:] == ["-t", "t:1", "claude", str(SCRATCH), f"{WS}:ro"]
 
 

@@ -446,12 +446,18 @@ class Executor(Protocol):
   skills store into the agent's `~/.claude/skills`). An existing sandbox must have exactly the
   mounts we would create (`sbx ls --json`), otherwise the run fails telling you to `sbx rm` it.
   Ready sandboxes are cached per process.
-- **Template**: the claude image has no Java. `just sbx-template` builds a local template
-  (`flow-factory-java:latest`): the claude kit + JDK 25 + Maven + Java's CA store (without
-  `update-ca-certificates -f` Maven cannot download through the sbx proxy) + your git identity
-  (commits happen in the sandbox) + a Maven cache warmed on `demo/`. A sandbox from it is created
-  in about 10 s (the bare kit: minutes, it is pulled first); installing JDK + Maven per sandbox
-  took 3:45. Rebuild the template to update them.
+- When `ensure_ready` creates a sandbox it sets `git config --global user.name/user.email` in it
+  to what the host's git reports for the workspace (`git -C <workspace> config user.name`, so
+  `includeIf` identities work): commits happen in the sandbox.
+- **Templates are per project**, so a project gets only the toolchain it needs. `config.toml`
+  `[project."<path>"] template = "<tag>"`; a project without a table uses the stock sbx `claude`
+  image (Debian, git, Python 3, `uv`; a sandbox in about 25 s), which is all a Python project
+  needs. `just sbx-template java` builds `flow-factory-java:latest`: the stock image + JDK 25 +
+  Maven + Java's CA store (without `update-ca-certificates -f` Maven cannot download through the
+  sbx proxy) + a Maven cache warmed on `demo/`; a sandbox from it takes about 10 s (installing
+  JDK + Maven per sandbox took 3:45). Other stacks get their own `sbx-template <stack>` when a
+  project needs one. Rebuild a template to update it. A template is a sandbox setting, so it is
+  chosen in `config.toml`, never by the repo.
 - `stage` for sbx: `sbx cp` the call's generated config folder to
   `/home/agent/ff-call/<run>-<call>-<random>/`, a fresh folder per call. The random part matters:
   the agent is root in its sandbox and could otherwise create the folder ahead of time, and
@@ -483,17 +489,19 @@ class Executor(Protocol):
 
   [isolation.workspace-readwrite]
   executor = "sbx"        # on WSL: "docker" (later)
-  template = "flow-factory-java:latest"
 
   [isolation.workspace-readonly]
   executor = "sbx"
   mount    = "readonly"
+
+  [project."~/scratch/ff-demo"]          # a Java project
   template = "flow-factory-java:latest"
   ```
 
 - Keys: `executor` (`local` | `sbx`), `mount` (`readwrite`, default, | `readonly`; sbx only:
-  `local` cannot make anything read-only, so `readonly` on `local` is a config error), `template`
-  (sbx only). Network rules per profile are not there yet (improvements.md); every sandbox
+  `local` cannot make anything read-only, so `readonly` on `local` is a config error). A
+  `[project."<path>"]` table (absolute or `~` path, matched against the workspace) has only
+  `template`. Network rules per profile are not there yet (improvements.md); every sandbox
   follows the global sbx policy.
 
 - `mount = "readonly"` in sbx: the primary workspace cannot be `:ro`, so the sandbox gets an empty
@@ -636,8 +644,8 @@ Your global rules apply: TDD, unit + integration + e2e, **no mocks or test doubl
   (local executor), to the gate, then `respond`.
 - **Slow (`-m slow`)**: the Haiku durability e2e tests (kill -9 / Ctrl-C during a call, then
   `resume`), about a minute each.
-- **Sbx (`-m sbx`)**: real Docker Sandboxes from the `flow-factory-java` template
-  (`FF_TEST_SBX_TEMPLATE` overrides it): the executor, an agent that cannot read outside its
+- **Sbx (`-m sbx`)**: real Docker Sandboxes from the stock image (the demo e2e maps its
+  project to the `flow-factory-java` template; `FF_TEST_SBX_TEMPLATE` overrides it): the executor, an agent that cannot read outside its
   project, kill -9 + resume killing the agent inside the sandbox. Tests only remove sandboxes
   that mount their own temp folders. `just e2e-tests` runs slow + sbx (about 3 min).
 - **Demo (`-m demo`, `just e2e-demo`)**: implement-review on a fresh copy of `demo/` in sbx on

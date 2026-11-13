@@ -5,7 +5,12 @@ import subprocess
 import pytest
 
 from ..conftest import REPO
-from ..sbx_support import remove_sandboxes_mounting, sandboxes_mounting, sbx_isolation_toml
+from ..sbx_support import (
+    project_template_toml,
+    remove_sandboxes_mounting,
+    sandboxes_mounting,
+    sbx_isolation_toml,
+)
 
 pytestmark = [pytest.mark.demo, pytest.mark.sbx]
 
@@ -37,7 +42,10 @@ def in_sbx(ff_home, tmp_path):
     """Every isolation profile runs in sbx; min_executor refuses anything weaker."""
     (ff_home / "config.toml").write_text(
         f'flow_paths = ["{(REPO / "flows").as_posix()}"]\nopener = "true"\n'
-        'model_override = "haiku"\n' + sbx_isolation_toml()
+        'model_override = "haiku"\n'
+        + sbx_isolation_toml()
+        # The demo is a Java project: its sandboxes come from the Java template.
+        + project_template_toml(tmp_path / "ff-demo")
     )
     yield
     remove_sandboxes_mounting(tmp_path)

@@ -31,7 +31,7 @@ start a milestone before the previous one's "done when" checks pass.
 - `uv sync`: install (Python 3.12, pinned deps from `uv.lock`)
 - `just test-unit`, `just test-integration`, `just e2e`, `just test` (all)
 - `just e2e-tests`: the slow Haiku e2e tests and the sbx tests (~3 min; not part of `just test`)
-- `just sbx-template`: build the sbx template the sbx tests and real runs use (JDK 25, Maven)
+- `just sbx-template java`: build the Java sbx template (JDK 25, Maven) the demo e2e uses
 - `just e2e-demo`: implement-review on a copy of the demo project in sbx (Haiku, ~1.5 min, costs money;
   not part of `just test`)
 - `just lint`: `ruff check` + `ruff format --check`
