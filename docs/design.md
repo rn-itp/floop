@@ -72,6 +72,11 @@ this file when a decision changes; do not leave stale decisions in place.
   it **relatively** (`from .render import render`). Two flows can each have a `render.py`.
 - `build(ctx)` gets a `FlowContext`: run id, run folder and parsed args (all `None` when the graph
   is only drawn), plus `ctx.write_artifact(name, content)`, which returns the relative path.
+- A flow may define an optional `delete(ctx, state)` in `flow.py`: cleanup for `flow-factory delete`.
+  It gets a `FlowContext` (run id, run folder, args, config; `agent` is `None`) and the run's latest
+  checkpoint values (`{}` before the first checkpoint). If it raises, nothing is deleted. The
+  factory only knows that a flow may clean up after itself; implement-review's hook removes the
+  run's worktree (`git worktree remove --force`, then `prune`) and keeps the branch.
 - `flows/toy_agent/` makes one Haiku call with an output schema (role `echo`), for testing agent
   calls end to end.
 - `flows/toy/` is a flow with only deterministic steps, a loop and one gate, for testing the
@@ -146,6 +151,7 @@ No background service in v1. Each command runs in the foreground and exits.
 | `flow-factory show <run> --call N` | the trace of one agent call (from its stream-json file) |
 | `flow-factory respond <run> [--set k=v…]` | answers the waiting gate, then continues the run in this terminal |
 | `flow-factory resume <run> [--force]` | continues after a crash/kill/Ctrl-C from the last checkpoint |
+| `flow-factory delete <run> [--force] [--yes]` | removes a run as if it never existed: asks `delete run <id> (<flow>, <status>)? [y/N]` (`--yes` skips it), then the flow's `delete(ctx, state)` hook, the run folder, the run's rows in `runs`, `steps` and `calls`, and its LangGraph checkpoint thread (`delete_thread`). A running run is refused unless `--force`, which SIGTERMs (then SIGKILLs) its process and kills its open agent calls like a resume claim. A raising hook deletes nothing (exit 1). Sandboxes and files staged in them are not removed |
 | `flow-factory graph <flow> [--open]` | a plain edge list (`review -> implement \| human_check`, from `get_graph().edges`) + Mermaid text; `--open` writes a self-contained HTML page with **vendored** mermaid.js and opens it (`open` / `xdg-open` / `wslview`) |
 
 - **Never** use LangGraph's `draw_mermaid_png()` default: it sends the graph to the mermaid.ink web

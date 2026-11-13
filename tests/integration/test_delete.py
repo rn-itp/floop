@@ -1,0 +1,143 @@
+# ABOUTME: Integration tests for deleting a run: folder, factory.db rows and checkpoint thread go,
+# ABOUTME: another run stays; the flow's delete hook runs first; implement-review's worktree hook.
+import io
+import sqlite3
+import subprocess
+
+import pytest
+
+from flow_factory import db
+from flow_factory.config import load_config
+from flow_factory.context import FlowContext
+from flow_factory.deletion import delete_run, latest_state
+from flow_factory.discovery import find_flow
+from flow_factory.engine import start_run
+from flow_factory.executor import LocalExecutor
+from flow_factory.git import run_git
+
+from ..unit.implement_review import flow_module
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def config(ff_home):
+    return load_config(ff_home)
+
+
+def start_toy(config):
+    spec = find_flow(config, "toy")
+    run_id, _ = start_run(config, spec, spec.args_model(), io.StringIO())
+    return spec, run_id
+
+
+def counts(config, run_id):
+    conn = sqlite3.connect(config.home / "factory.db")
+    result = {
+        table: conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {col} = ?", (run_id,)).fetchone()[
+            0
+        ]
+        for table, col in [
+            ("runs", "id"),
+            ("steps", "run_id"),
+            ("calls", "run_id"),
+            ("checkpoints", "thread_id"),
+            ("writes", "thread_id"),
+        ]
+    }
+    conn.close()
+    return result
+
+
+def test_delete_removes_one_run_and_keeps_the_other(config):
+    spec, doomed = start_toy(config)
+    _, kept = start_toy(config)
+    before = counts(config, kept)
+    assert counts(config, doomed)["checkpoints"] > 0
+    run = db.get_run(db.open_db(config.home / "factory.db"), doomed)
+
+    delete_run(config, spec, run)
+
+    assert not (config.home / "runs" / doomed).exists()
+    assert set(counts(config, doomed).values()) == {0}
+    assert counts(config, kept) == before
+    assert (config.home / "runs" / kept).is_dir()
+
+
+def test_hook_gets_the_latest_state_and_a_context(config, tmp_path):
+    spec, run_id = start_toy(config)
+    seen = {}
+
+    def hook(ctx, state):
+        seen.update(state=state, ctx=ctx)
+
+    run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
+    delete_run(config, type(spec)(**{**spec.__dict__, "delete": hook}), run)
+    assert seen["state"]["round"] == 2
+    assert seen["ctx"].run_id == run_id
+    assert seen["ctx"].run_dir == config.home / "runs" / run_id
+    assert seen["ctx"].args == spec.args_model()
+    assert seen["ctx"].agent is None
+
+
+def test_state_is_empty_without_a_checkpoint(config):
+    assert latest_state(config, "no-such-run") == {}
+
+
+def test_a_raising_hook_leaves_everything_in_place(config):
+    spec, run_id = start_toy(config)
+    before = counts(config, run_id)
+
+    def hook(ctx, state):
+        raise RuntimeError("cleanup failed")
+
+    run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
+    with pytest.raises(RuntimeError, match="cleanup failed"):
+        delete_run(config, type(spec)(**{**spec.__dict__, "delete": hook}), run)
+    assert (config.home / "runs" / run_id).is_dir()
+    assert counts(config, run_id) == before
+
+
+# implement-review's hook
+
+steps = flow_module("steps")
+review_flow = flow_module("flow")
+EX = LocalExecutor()
+
+
+@pytest.fixture
+def project(tmp_path):
+    repo = tmp_path / "project"
+    repo.mkdir()
+    for args in (
+        ["init", "-q", "-b", "main"],
+        ["config", "user.name", "t"],
+        ["config", "user.email", "t@t"],
+    ):
+        subprocess.run(["git", "-C", str(repo), *args], check=True)
+    (repo / "README.md").write_text("hello\n")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "base"], check=True)
+    return repo
+
+
+def hook_ctx(config):
+    return FlowContext(run_id="r1", run_dir=config.home / "runs" / "r1", args=None, config=config)
+
+
+def test_implement_review_hook_removes_a_dirty_worktree_and_keeps_the_branch(config, project):
+    worktree = project / ".worktrees" / "r1"
+    steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    (worktree / "README.md").write_text("edited\n")
+    (worktree / "new.txt").write_text("untracked\n")
+
+    review_flow.delete(hook_ctx(config), {"project": str(project), "worktree": str(worktree)})
+
+    assert not worktree.exists()
+    assert "worktree" not in run_git(EX, project, "worktree", "list").stdout.split("\n", 1)[1]
+    assert "ff/K-1" in run_git(EX, project, "branch", "--list", "ff/K-1").stdout
+
+
+@pytest.mark.parametrize("state", [{}, {"project": "/nowhere", "worktree": "/nowhere/wt"}])
+def test_implement_review_hook_does_nothing_without_a_worktree(config, state):
+    review_flow.delete(hook_ctx(config), state)

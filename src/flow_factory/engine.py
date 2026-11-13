@@ -111,6 +111,15 @@ def build_graph(config: Config, spec: FlowSpec, args: BaseModel | None, run_id: 
     return spec.build(ctx).compile(checkpointer=SqliteSaver(saver_conn)), saver_conn
 
 
+def kill_open_calls(conn: sqlite3.Connection, run_id: str) -> None:
+    """Agent calls of a crashed or killed process: their process group may still be working."""
+    for call in db.close_open_calls(conn, run_id):
+        if call.pid is not None:
+            kill_leftover_agent(call.pid, call.started_at)
+        # Inside a sandbox the agent outlives its host `sbx exec` process.
+        kill_leftover(call.kill_ref)
+
+
 def _drive(
     config: Config,
     conn: sqlite3.Connection,
@@ -124,12 +133,7 @@ def _drive(
     if not db.claim_run(conn, run_id, os.getpid(), *expected):
         raise RunClaimedError(f"run {run_id} was taken over by another process")
     db.close_open_steps(conn, run_id, "killed")
-    # Agent calls of a crashed process: their process group may still be working.
-    for call in db.close_open_calls(conn, run_id):
-        if call.pid is not None:
-            kill_leftover_agent(call.pid, call.started_at)
-        # Inside a sandbox the agent outlives its host `sbx exec` process.
-        kill_leftover(call.kill_ref)
+    kill_open_calls(conn, run_id)
     stop = threading.Event()
     beat = threading.Thread(target=_heartbeat_loop, args=(config, run_id, stop), daemon=True)
     beat.start()

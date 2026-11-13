@@ -34,6 +34,8 @@ class FlowSpec:
     module: ModuleType
     args_model: type[BaseModel]
     build: Callable[[FlowContext], StateGraph]
+    delete: Callable[[FlowContext, dict[str, Any]], None] | None = None
+    """Optional cleanup hook `delete(ctx, state)`, called before a run is deleted."""
 
 
 def flow_name(folder: Path) -> str:
@@ -97,7 +99,12 @@ def load_flow(name: str, folder: Path) -> FlowSpec:
         raise FlowError(f"{source} must define `class Args(BaseModel)`")
     if not callable(build):
         raise FlowError(f"{source} must define `build(ctx)`")
-    return FlowSpec(name=name, dir=folder, module=module, args_model=args_model, build=build)
+    delete = getattr(module, "delete", None)
+    if delete is not None and not callable(delete):
+        raise FlowError(f"{source}: `delete` must be a function delete(ctx, state)")
+    return FlowSpec(
+        name=name, dir=folder, module=module, args_model=args_model, build=build, delete=delete
+    )
 
 
 _CLICK_TYPES: dict[Any, click.ParamType] = {

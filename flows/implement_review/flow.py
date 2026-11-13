@@ -281,3 +281,15 @@ def build(ctx: FlowContext) -> StateGraph:
     graph.add_conditional_edges("human_check", routes.after_human, ["implement", "finish", END])
     graph.add_edge("finish", END)
     return graph
+
+
+def delete(ctx: FlowContext, state: dict[str, Any]) -> None:
+    """Cleanup hook for `flow-factory delete`: drop the run's worktree and its uncommitted edits.
+    The branch stays: committed rounds may hold work worth keeping."""
+    if not state.get("worktree") or not state.get("project"):
+        return
+    worktree = Path(state["worktree"])
+    if not worktree.exists():
+        return
+    project = Path(state["project"])
+    steps.remove_worktree(ctx.executor(READWRITE, project), project, worktree, force=True)

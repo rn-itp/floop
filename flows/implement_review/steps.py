@@ -77,7 +77,10 @@ def diff_since(ex: Executor, worktree: Path, base_sha: str) -> tuple[str, str]:
     return stat, patch
 
 
-def remove_worktree(ex: Executor, project: Path, worktree: Path) -> bool:
-    """Remove the worktree, keep its branch. False (and nothing removed) if it has changes."""
-    done = run_git(ex, project, "worktree", "remove", str(worktree), check=False)
+def remove_worktree(ex: Executor, project: Path, worktree: Path, force: bool = False) -> bool:
+    """Remove the worktree, keep its branch. False (and nothing removed) if it has changes,
+    unless `force` discards them."""
+    flags = ["--force"] if force else []
+    done = run_git(ex, project, "worktree", "remove", *flags, str(worktree), check=False)
+    run_git(ex, project, "worktree", "prune")
     return done.returncode == 0
