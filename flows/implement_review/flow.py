@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from flow_factory.agents.runner import Session
 from flow_factory.context import FlowContext
 from flow_factory.gate import gate
+from flow_factory.git import run_git
 
 from . import ledger as ledger_rules
 from . import routes, steps
@@ -292,4 +293,8 @@ def delete(ctx: FlowContext, state: dict[str, Any]) -> None:
     if not worktree.exists():
         return
     project = Path(state["project"])
-    steps.remove_worktree(ctx.executor(READWRITE, project), project, worktree, force=True)
+    ex = ctx.executor(READWRITE, project)
+    # Raises GitError (git's stderr) if the removal fails, e.g. a locked worktree: the factory
+    # then deletes nothing, so the worktree is never orphaned.
+    run_git(ex, project, "worktree", "remove", "--force", str(worktree))
+    run_git(ex, project, "worktree", "prune")

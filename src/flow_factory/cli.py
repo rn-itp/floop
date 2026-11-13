@@ -354,6 +354,8 @@ def delete(
     if run is None:
         _fail(f"no run {run_id}")
     current = _status(run)
+    if deletion.needs_force(current) and not force:
+        _fail(f"run {run.id} is running; stop it first, or use --force")
     if not yes:
         answer = typer.prompt(
             f"delete run {run.id} ({run.flow}, {current})? [y/N]", default="", show_default=False
@@ -362,8 +364,6 @@ def delete(
             typer.echo("aborted", err=True)
             raise typer.Exit(1)
     if deletion.needs_force(current):
-        if not force:
-            _fail(f"run {run.id} is running; stop it first, or use --force")
         if run.pid is not None:
             deletion.stop_process(run.pid)
         engine.kill_open_calls(db.open_db(engine.db_path(config)), run.id)

@@ -13,7 +13,7 @@ from flow_factory.deletion import delete_run, latest_state
 from flow_factory.discovery import find_flow
 from flow_factory.engine import start_run
 from flow_factory.executor import LocalExecutor
-from flow_factory.git import run_git
+from flow_factory.git import GitError, run_git
 
 from ..unit.implement_review import flow_module
 
@@ -141,3 +141,13 @@ def test_implement_review_hook_removes_a_dirty_worktree_and_keeps_the_branch(con
 @pytest.mark.parametrize("state", [{}, {"project": "/nowhere", "worktree": "/nowhere/wt"}])
 def test_implement_review_hook_does_nothing_without_a_worktree(config, state):
     review_flow.delete(hook_ctx(config), state)
+
+
+def test_implement_review_hook_raises_when_the_worktree_cannot_be_removed(config, project):
+    worktree = project / ".worktrees" / "r1"
+    steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    run_git(EX, project, "worktree", "lock", str(worktree))
+
+    with pytest.raises(GitError, match="locked"):
+        review_flow.delete(hook_ctx(config), {"project": str(project), "worktree": str(worktree)})
+    assert worktree.exists()
