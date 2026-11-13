@@ -28,6 +28,7 @@ from flow_factory.run_status import (
     format_status_table,
     pid_alive,
 )
+from flow_factory.step_rows import format_duration, format_step_rows, merge_gates
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -237,13 +238,13 @@ def show(
     if run.error:
         typer.echo(f"error    {run.error}")
     typer.echo("steps:")
-    for s in db.list_steps(db.open_db(engine.db_path(config)), run.id):
-        took = "" if s.ended_at is None else f"{s.ended_at - s.started_at:.1f}s"
-        typer.echo(f"  {s.seq:>3}  {s.node:<20} {took:>8}  {s.status}")
+    steps = db.list_steps(db.open_db(engine.db_path(config)), run.id)
+    for line in format_step_rows(merge_gates(steps, time.time())):
+        typer.echo(line)
     calls = db.list_calls(db.open_db(engine.db_path(config)), run.id)
     typer.echo("calls:" if calls else "calls: none")
     for c in calls:
-        took = "" if c.ended_at is None else f"{c.ended_at - c.started_at:.1f}s"
+        took = "" if c.ended_at is None else format_duration(c.ended_at - c.started_at)
         cost = "" if c.cost_usd is None else f"${c.cost_usd:.4f}"
         label = "-" if c.round is None else f"r{c.round}"
         role = c.role if c.kind == "call" else f"{c.role} [{c.kind}]"
