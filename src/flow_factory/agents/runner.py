@@ -125,10 +125,25 @@ def _checked(config: Config, flow_dir: Path, role: str) -> Profile:
     profile = load_profile(flow_dir, role)
     try:
         check_profile(profile, flow_dir)
-        resolve_isolation(config, profile.isolation)
+        isolation = resolve_isolation(config, profile.isolation)
+        if (
+            isolation.executor == "local"
+            and any_shell(profile)
+            and not config.allow_any_shell_on_local
+        ):
+            raise ProfileError(
+                f"allows any shell command, and isolation {profile.isolation!r} runs on local "
+                "(this machine); use a sandbox, or set allow_any_shell_on_local = true in "
+                "config.toml"
+            )
     except (ProfileError, ExecutorError) as exc:
         raise ProfileError(f"{profile_path(flow_dir, role)}: {exc}") from exc
     return profile
+
+
+def any_shell(profile: Profile) -> bool:
+    """True if the profile allows every shell command, not just some."""
+    return any(tool in ("Bash", "Bash(*)", "Bash(:*)") for tool in profile.tools.allow)
 
 
 def call_stem(seq: int, node: str, round: int | None) -> str:

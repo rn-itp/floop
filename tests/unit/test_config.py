@@ -259,3 +259,13 @@ def test_two_project_keys_for_one_folder_refused(tmp_path):
     )
     with pytest.raises(ConfigError, match="same folder"):
         load_config(tmp_path)
+
+
+def test_any_shell_on_local_is_off_by_default(tmp_path):
+    write_config(tmp_path, "flow_paths = []\n")
+    assert load_config(tmp_path).allow_any_shell_on_local is False
+    write_config(tmp_path, "flow_paths = []\nallow_any_shell_on_local = true\n")
+    assert load_config(tmp_path).allow_any_shell_on_local is True
+    write_config(tmp_path, 'flow_paths = []\nallow_any_shell_on_local = "yes"\n')
+    with pytest.raises(ConfigError, match="allow_any_shell_on_local"):
+        load_config(tmp_path)

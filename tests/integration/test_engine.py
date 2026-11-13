@@ -186,3 +186,18 @@ def test_command_timeout_fails_the_step_and_resume_retries(ff_home, tmp_path):
     assert "ExecutorTimeout" in stderr.getvalue()
     config_file.write_text(original)
     assert continue_run(load_config(ff_home), run_id, io.StringIO()).status == "done"
+
+
+@pytest.mark.parametrize("allow", ['"Bash"', '"Bash(*)"'])
+def test_any_shell_on_local_refuses_to_start(ff_home, tmp_path, allow):
+    text = (ff_home / "config.toml").read_text()
+    (ff_home / "config.toml").write_text(text.replace("allow_any_shell_on_local = true\n", ""))
+    config = load_config(ff_home)
+    flows = tmp_path / "flows"
+    shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
+    profile = flows / "toy_agent" / "agents" / "echo.toml"
+    profile.write_text(profile.read_text() + f"\n[tools]\nallow = [{allow}]\n")
+    spec = load_flow("toy-agent", flows / "toy_agent")
+    with pytest.raises(ProfileError, match="any shell command.*local.*allow_any_shell_on_local"):
+        start_run(config, spec, spec.args_model(cwd=tmp_path / "w"), io.StringIO())
+    assert db.list_runs(db.open_db(config.home / "factory.db")) == []

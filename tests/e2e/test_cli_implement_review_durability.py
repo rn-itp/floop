@@ -31,12 +31,6 @@ def git(repo, *args) -> str:
 def setup(ff_home, tmp_path):
     flows = tmp_path / "my-flows"
     shutil.copytree(REPO / "flows" / "implement_review", flows / "implement_review")
-    profile = flows / "implement_review" / "agents" / "implementer.toml"
-    profile.write_text(profile.read_text().replace('"Write",', '"Write", "Bash(sleep:*)",'))
-    prompt = flows / "implement_review" / "prompts" / "implementer.md"
-    text = prompt.read_text()
-    assert "only run `mvn …`," in text
-    prompt.write_text(text.replace("only run `mvn …`,", "only run `mvn …`, `sleep …`,"))
     config = (ff_home / "config.toml").read_text()
     (ff_home / "config.toml").write_text(
         "compact_before_gate_above_tokens = 1\n"

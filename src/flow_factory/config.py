@@ -47,6 +47,9 @@ class Config:
     """compact_before_gate() compacts a session whose context is at least this big."""
     min_executor: str = "local"
     """Isolation profiles that resolve to a weaker executor than this are refused."""
+    allow_any_shell_on_local: bool = False
+    """Let a profile allow every shell command (`Bash`) on the local executor, i.e. on this
+    machine. For debugging and tests; in a sandbox the sandbox is the boundary."""
     projects: dict[Path, ProjectSettings] = field(default_factory=dict)
     """Per-project settings, keyed by the project's absolute path."""
 
@@ -108,6 +111,9 @@ def load_config(home: Path) -> Config:
         raise ConfigError(f"{path}: min_executor must be one of: {', '.join(AVAILABLE_EXECUTORS)}")
     isolation = _isolation_profiles(path, data.get("isolation", {}))
     projects = _projects(path, data.get("project", {}))
+    any_shell = data.get("allow_any_shell_on_local", False)
+    if not isinstance(any_shell, bool):
+        raise ConfigError(f"{path}: allow_any_shell_on_local must be true or false")
     return Config(
         home=home,
         flow_paths=flow_paths,
@@ -117,6 +123,7 @@ def load_config(home: Path) -> Config:
         command_timeout_min=timeout,
         min_executor=min_executor,
         projects=projects,
+        allow_any_shell_on_local=any_shell,
         **thresholds,
     )
 

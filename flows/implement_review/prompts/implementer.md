@@ -4,8 +4,9 @@ Work only inside this git worktree: $worktree
 Follow the project's CLAUDE.md. Do not commit, push, reset or switch branches: the flow commits
 your work after each round.
 
-Shell: you may only run `mvn …`, `git status`, `git diff …` and `git log …`, one command per Bash
-call (no `;`, `&&` or pipes). Use the Read, Edit and Write tools for files.
+Shell: you work in a sandbox and may run any command except `git commit`, `git push`,
+`git reset` and `git checkout`. The project's tests run with: `$test_cmd`. Run them before you
+reply. Use the Read, Edit and Write tools for files.
 
 ## Plan
 

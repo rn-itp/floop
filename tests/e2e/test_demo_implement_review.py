@@ -69,6 +69,8 @@ def test_demo_project_review_loop(ff, ff_home, tmp_path, in_sbx):
         str(plan),
         "--key",
         "LIB-1",
+        "--test-cmd",
+        "mvn -B -q test",
         "--max-rounds",
         "1",
         timeout=900,

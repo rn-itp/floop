@@ -18,6 +18,8 @@ def ff_home(tmp_path: Path) -> Path:
     (home / "config.toml").write_text(
         f'flow_paths = ["{(REPO / "flows").as_posix()}"]\nopener = "true"\n'
         'model_override = "haiku"\n'
+        # implement-review's implementer may run any command; tests run it on local.
+        "allow_any_shell_on_local = true\n"
         '[isolation.local]\nexecutor = "local"\n'
         '[isolation.workspace-readwrite]\nexecutor = "local"\n'
         '[isolation.workspace-readonly]\nexecutor = "local"\n'
