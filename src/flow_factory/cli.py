@@ -21,7 +21,13 @@ from flow_factory.discovery import FlowError, args_command, find_flow, load_flow
 from flow_factory.flow_hash import flow_hash
 from flow_factory.gate import AnswerError, parse_set_args, resolve_schema, validate_answer
 from flow_factory.listing import format_listing, list_flows
-from flow_factory.run_status import activity_text, display_status, pid_alive
+from flow_factory.run_status import (
+    StatusRow,
+    activity_text,
+    display_status,
+    format_status_table,
+    pid_alive,
+)
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -191,12 +197,20 @@ def status() -> None:
     config = _config()
     conn = db.open_db(engine.db_path(config))
     runs = db.list_runs(conn)
-    typer.echo(f"{'RUN':<44} {'FLOW':<18} {'STATUS':<8} {'UPDATED':<19}  ACTIVITY")
+    rows = []
     for r in runs:
         current = _status(r)
-        line = f"{r.id:<44} {r.flow:<18} {current:<8} {_when(r.updated_at):<19}"
-        activity = _activity(conn, r.id, current)
-        typer.echo(f"{line}  {activity}" if activity else line)
+        rows.append(
+            StatusRow(
+                r.id,
+                r.flow,
+                current,
+                r.updated_at,
+                _when(r.updated_at),
+                _activity(conn, r.id, current),
+            )
+        )
+    typer.echo(format_status_table(rows))
 
 
 @app.command()

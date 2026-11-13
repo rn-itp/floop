@@ -224,3 +224,13 @@ def test_missing_flow_folder_is_clean_error(ff, ff_home, tmp_path):
         assert result.returncode == 1, args
         assert "error: " in result.stderr, args
         assert "Traceback" not in result.stderr, args
+
+
+def test_status_groups_waiting_before_done(ff):
+    done_id = run_id_of(ff("run", "toy"))
+    ff("respond", done_id, "--set", "decision=approve")
+    waiting_id = run_id_of(ff("run", "toy"))
+    out = ff("status").stdout
+    assert "── waiting (1) " in out and "── done (1) " in out
+    assert out.index("── waiting") < out.index(waiting_id) < out.index("── done")
+    assert out.index("── done") < out.index(done_id)

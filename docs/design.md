@@ -146,7 +146,7 @@ No background service in v1. Each command runs in the foreground and exits.
 |---|---|
 | `flow-factory list` | every flow in `flow_paths`, sorted: name, description (the `Args` docstring) and its arguments (option, type, `required` or default, description), read from the same click command as `run <flow> --help`. A flow that cannot load is listed with `cannot load: <error>` and the exit code is 1. `run` without a flow, or `run --help`, prints names and descriptions only |
 | `flow-factory run <flow> [flow args…]` | starts a run, streams one log line per step, exits at a gate or the end |
-| `flow-factory status` | all runs: running / waiting / done / failed / dead, plus the last activity of an agent call that has not finished |
+| `flow-factory status` | all runs under one header, grouped `waiting`, `running`, `failed / dead`, `done` (empty groups left out, newest first within a group, grouped by the displayed status), plus the last activity of an agent call that has not finished |
 | `flow-factory show <run>` | the steps the run went through (node, times, status), the agent calls (node, role, status, round, duration, cost, session id), current gate message, registered artifact paths. Opens nothing |
 | `flow-factory show <run> --call N` | the trace of one agent call (from its stream-json file) |
 | `flow-factory respond <run> [--set k=v…]` | answers the waiting gate, then continues the run in this terminal |
