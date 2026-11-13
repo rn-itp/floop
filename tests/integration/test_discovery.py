@@ -119,8 +119,8 @@ def test_list_flows_survives_a_broken_flow(tmp_path):
     from flow_factory.listing import list_flows
 
     good = VALID_FLOW.replace(
-        "    name: str",
-        '    """Say hello."""\n\n    name: str = Field(description="Who")\n    _x: str',
+        '    name: str = "x"',
+        '    """Say hello."""\n\n    name: str = Field(description="Who")',
     ).replace("from pydantic import BaseModel", "from pydantic import BaseModel, Field")
     make_flow(tmp_path, "zeta", good)
     make_flow(tmp_path, "alpha", "raise RuntimeError('bad import')\n")

@@ -38,6 +38,7 @@ def test_list_without_flows(ff, ff_home, tmp_path):
 @pytest.mark.parametrize("args", [["run", "--help"], ["run"]])
 def test_run_without_a_flow_lists_flows(ff, args):
     result = ff(*args, check=False)
+    assert result.returncode == (0 if args[-1] == "--help" else 2)
     assert "implement-review  Implement a plan" in result.stdout
     assert "toy  " in result.stdout
     assert "--rounds" not in result.stdout

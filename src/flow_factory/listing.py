@@ -46,7 +46,7 @@ def arg_rows(command: click.Command) -> tuple[ArgRow, ...]:
         if param.required:
             default = "required"
         else:
-            default = f"default {'' if param.default is None else param.default}".rstrip()
+            default = f"default {'-' if param.default is None else param.default}"
         rows.append(ArgRow(param.opts[0], _type_label(param), default, _one_line(param.help)))
     return tuple(rows)
 
