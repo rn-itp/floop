@@ -106,17 +106,30 @@ Done when:
 From here on, flow-factory runs in a sandbox on its own repo, taking items from
 `improvements.md`.
 
-## 6. Parallel steps, parent context, project test commands (to refine and confirm)
+## 6. A multi-repo flow: plan, implement, review (to refine and confirm)
 
-**Status: a first outline (2026-11-13). Still to be refined and confirmed with Razvan before
+**Status: redefined by Razvan on 2026-11-16. Still to be refined and confirmed with him before
 work starts.**
 
-Goal: the factory pieces a multi-repo flow needs. The multi-repo work itself is a separate flow
-(below), not part of the factory: Razvan (2026-11-13) wants flow-factory to run from a parent
-folder like `Trellis/` (11 git repos, mixed stacks, a shared `CLAUDE.md`, `.claude`, `.agents`,
-not itself a repo) and change several repos in one run.
+Goal: figure out, then build, a flow for work that spans several repos under one parent folder,
+like `Trellis/` (11 git repos, mixed stacks, a shared `CLAUDE.md`, `.claude`, `.agents`, not
+itself a repo), in three stages: **plan, implement, review**. One run may change several repos.
+The multi-repo work is a flow, not part of the factory; the factory gets only the generic
+pieces the flow needs.
 
-### Factory pieces
+### The flow (first sketch)
+
+- **Plan.** A planning agent reads the ticket and the parent folder and writes a plan that names
+  the repos and gives each its part. A human gate approves the plan or sends it back with a
+  note. The user may also name the repos at `run`.
+- **Implement.** One implement-review loop per repo, in parallel: implementer, tests, reviewer,
+  each repo in its own worktree, branch and sandbox (so its own template: Node for `console`,
+  Python for `agents`).
+- **Review.** When every repo's loop is approved, a cross-repo reviewer reads all diffs together
+  (APIs that no longer match, deploy order); its findings go back to the loops of the repos
+  concerned. One human gate at the end, with every repo's result.
+
+### Factory pieces it needs
 
 1. **Steps that run at the same time.** A flow may fan out (LangGraph `Send`) to several agent
    calls at once. The engine must handle it: call numbering, `status` activity, `show`, durable
@@ -130,21 +143,38 @@ not itself a repo) and change several repos in one run.
    called once per changed repo, told which repo (argument and environment variable, its
    worktree as the working folder), and picks the right command.
 
-### The multi-repo flow (after this milestone)
+### Improvement in this milestone: responses from files in the codebase
 
-- The plan names the repos and gives each its part.
-- One implement-review loop per repo, in parallel: implementer, tests, reviewer, each repo in
-  its own worktree, branch and sandbox (so its own template: Node for `console`, Python for
-  `agents`).
-- When every repo's loop is approved, a cross-repo reviewer reads all diffs together (APIs that
-  no longer match, deploy order); its findings go back to the loops of the repos concerned.
-- One human gate at the end, with every repo's result.
+The flow also gathers a human's responses from files in the codebase, not only from `respond`,
+ideally **deterministically** (a step that parses them, not an agent that reads them). My reading,
+to confirm with Razvan: you answer by writing in the files themselves (notes in the plan or
+review file, or marked comments in the code), and a deterministic step collects them into the
+gate's answer. This takes over the "Answer gates from a file" item from `improvements.md`.
 
 ### Open
 
 - Agents in different repos do not see each other's changes while they work; only the
   cross-repo reviewer catches a mismatch. Is that enough for Trellis tickets, or do repos that
   depend on each other need to see each other's work?
-- Who picks the repos when the plan does not: the user at `run`, or the implementer.
+- Who picks the repos when neither the plan nor the user names them: the planner, or the
+  implementer.
 - One verdict when one repo's tests fail (guess: the round fails, as for one repo today).
 - Parent context: read-only mount or staged copy.
+- Responses from files: which files, and what marks a response (a heading, a comment tag, a
+  fenced block), so that parsing them needs no agent.
+
+## 7. A UI to manage runs (to refine and confirm)
+
+**Status: added by Razvan on 2026-11-16, to be refined.**
+
+Goal: manage everything without remembering run ids and commands.
+
+- **A UI or TUI** over the same SQLite state: the runs (running, waiting on you, failed, done),
+  answering gates, following an agent's activity, opening artifacts and transcripts. TUI or web
+  UI: to decide.
+- **Run aliases**: a short, readable name for a run (given at `run`, or made from the flow and
+  `--key`), accepted wherever a run id is today and shown in `status`.
+- **Detached runs**: `run --detach` runs in the background and logs to a file; the UI is where
+  you follow and answer them.
+- Candidates from `improvements.md`: the daemon + web UI inbox, `show <run> --open` with the
+  current node highlighted.
