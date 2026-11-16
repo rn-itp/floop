@@ -1,5 +1,6 @@
 # ABOUTME: Integration tests for the sbx executor on real Docker Sandboxes: sandbox creation and
 # ABOUTME: reuse, run/spawn, kills that reach inside the sandbox, staging, and what a sandbox sees.
+import dataclasses
 import os
 import signal
 import subprocess
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from flow_factory import sbx
-from flow_factory.config import Config, IsolationProfile
+from flow_factory.config import Config, IsolationProfile, ProjectSettings
 from flow_factory.executor import ExecutorError, ExecutorTimeout, executor_for, kill_leftover
 from flow_factory.git import run_git
 from tests.sbx_support import in_sandbox, remove_sandboxes_mounting
@@ -80,6 +81,17 @@ def test_run_passes_env_stdin_stderr_and_exit_codes(rw, project):
         ["sh", "-c", 'cat; echo "$FF_X"; echo err >&2; exit 3'], project, {"FF_X": "y"}, "in\n"
     )
     assert (done.returncode, done.stdout, done.stderr) == (3, "in\ny\n", "err\n")
+
+
+def test_run_sees_the_project_env_and_the_call_env_wins(config, project, rw):
+    with_env = dataclasses.replace(
+        config, projects={project: ProjectSettings(env={"PROJ_P": "project", "PROJ_Q": "project"})}
+    )
+    ex = executor_for(with_env, "rw", project)
+    assert ex.name == rw.name  # env is per command, not per sandbox
+    ex.ensure_ready()
+    done = ex.run(["sh", "-c", 'echo "$PROJ_P $PROJ_Q"'], cwd=project, env={"PROJ_Q": "call"})
+    assert done.stdout == "project call\n"
 
 
 def test_files_outside_the_workspace_do_not_exist_in_the_sandbox(rw, project, root):

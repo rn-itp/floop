@@ -1,6 +1,7 @@
 # ABOUTME: Locates the factory home (FLOW_FACTORY_HOME or ~/.flow-factory) and loads its
 # ABOUTME: config.toml. Security-relevant settings only ever come from this file.
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +30,8 @@ class ProjectSettings:
     template: str | None = None
     """sbx: the template image this project's sandboxes are created from (None: the stock
     claude image, which has Python and uv)."""
+    env: dict[str, str] = field(default_factory=dict)
+    """Environment variables every command run for this project gets (not FF_*: the factory's)."""
 
 
 @dataclass(frozen=True)
@@ -53,12 +56,20 @@ class Config:
     projects: dict[Path, ProjectSettings] = field(default_factory=dict)
     """Per-project settings, keyed by the project's absolute path."""
 
-    def template_for(self, workspace: Path) -> str | None:
-        """The sbx template for a workspace: its [project."<path>"] table's, else None."""
+    def settings_for(self, workspace: Path) -> ProjectSettings:
+        """The [project."<path>"] table for a workspace (the same folder), else the defaults."""
         for path, settings in self.projects.items():
             if _same_folder(path, workspace):
-                return settings.template
-        return None
+                return settings
+        return ProjectSettings()
+
+    def template_for(self, workspace: Path) -> str | None:
+        """The sbx template for a workspace: its [project."<path>"] table's, else None."""
+        return self.settings_for(workspace).template
+
+    def env_for(self, workspace: Path) -> dict[str, str]:
+        """The environment variables for a workspace's commands, else {}."""
+        return dict(self.settings_for(workspace).env)
 
 
 def _same_folder(a: Path, b: Path) -> bool:
@@ -179,7 +190,7 @@ def _projects(path: Path, raw: object) -> dict[Path, ProjectSettings]:
             raise ConfigError(f"{where}: the project path must be absolute (or start with ~)")
         if not isinstance(table, dict):
             raise ConfigError(f"{where} must be a table")
-        unknown = sorted(set(table) - {"template"})
+        unknown = sorted(set(table) - {"template", "env"})
         if unknown:
             raise ConfigError(f"{where} has unknown keys: {', '.join(unknown)}")
         template = table.get("template")
@@ -188,8 +199,26 @@ def _projects(path: Path, raw: object) -> dict[Path, ProjectSettings]:
         same = next((p for p in projects if _same_folder(p, project)), None)
         if same is not None:
             raise ConfigError(f'{where} is the same folder as [project."{same}"]')
-        projects[project] = ProjectSettings(template=template)
+        projects[project] = ProjectSettings(
+            template=template, env=_project_env(where, table.get("env", {}))
+        )
     return projects
+
+
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _project_env(where: str, raw: object) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{where}: env must be a table of strings")
+    for key, value in raw.items():
+        if not _ENV_NAME.fullmatch(key):
+            raise ConfigError(f"{where}: env key {key!r} is not a valid variable name")
+        if key.startswith("FF_"):
+            raise ConfigError(f"{where}: env key {key} is refused: FF_* names are the factory's")
+        if not isinstance(value, str):
+            raise ConfigError(f"{where}: env {key} must be a string")
+    return dict(raw)
 
 
 def _resolve(home: Path, raw: str) -> Path:

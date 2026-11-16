@@ -506,13 +506,24 @@ class Executor(Protocol):
 
   [project."~/scratch/ff-demo"]          # a Java project
   template = "flow-factory-java:latest"
+  env = { UV_PROJECT_ENVIRONMENT = ".venv-sbx" }   # variables for every command of the project
   ```
 
 - Keys: `executor` (`local` | `sbx`), `mount` (`readwrite`, default, | `readonly`; sbx only:
   `local` cannot make anything read-only, so `readonly` on `local` is a config error). A
-  `[project."<path>"]` table (absolute or `~` path) has only `template`; it applies to the
+  `[project."<path>"]` table (absolute or `~` path) has `template` and `env`; it applies to the
   workspace that is the same folder (symlinks and, on macOS, letter case do not matter). Two
-  tables for one folder are a config error. Network rules per profile are not there yet (improvements.md); every sandbox
+  tables for one folder are a config error. `env` is a table of string to string: keys are valid
+  variable names and not `FF_*` (the factory's own, e.g. `FF_TAG`); anything else is a config
+  error. Like every security-relevant setting it comes only from config.toml. Every command an
+  executor runs for the workspace (agent calls, tests, git) gets it; the factory knows nothing
+  about the variables, and a relative value is resolved by the program that reads it, against the
+  command's cwd (e.g. `UV_PROJECT_ENVIRONMENT = ".venv-sbx"` keeps the sandbox's Linux venv apart
+  from the host's). Precedence, lowest first: host environment (local only), the project's `env`,
+  the `env` the caller passes to `run`/`spawn`, and for sbx `FF_TAG`. The sandbox name does not
+  depend on `env`. `env` never holds secrets: it is plain text in config.toml and its values
+  are on the `sbx exec` command line, visible in `ps`. A secret a command needs is provided
+  through 1Password (`op`). Network rules per profile are not there yet (improvements.md); every sandbox
   follows the global sbx policy.
 
 - `mount = "readonly"` in sbx: the primary workspace cannot be `:ro`, so the sandbox gets an empty

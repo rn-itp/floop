@@ -84,7 +84,9 @@ class LocalExecutor:
         self,
         default_timeout_s: float = DEFAULT_COMMAND_TIMEOUT_MIN * 60,
         workspace: Path | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> None:
+        self.project_env = dict(env or {})
         self.agent_home = Path.home()
         self.default_timeout_s = default_timeout_s
         self.workspace = workspace
@@ -135,9 +137,8 @@ class LocalExecutor:
         # The run folder is already outside the workspace and the agent runs as the host user.
         return folder
 
-    @staticmethod
-    def _env(extra: Mapping[str, str] | None) -> dict[str, str]:
-        return {**os.environ, **(extra or {})}
+    def _env(self, extra: Mapping[str, str] | None) -> dict[str, str]:
+        return {**os.environ, **self.project_env, **(extra or {})}
 
 
 KILL_DRAIN_S = 5.0
@@ -249,7 +250,11 @@ def executor_for(config: Config, isolation: str, workspace: Path) -> Executor:
     profile = resolve_isolation(config, isolation)
     check_workspace(config, workspace)
     if profile.executor == "local":
-        return LocalExecutor(default_timeout_s=config.command_timeout_min * 60, workspace=workspace)
+        return LocalExecutor(
+            default_timeout_s=config.command_timeout_min * 60,
+            workspace=workspace,
+            env=config.env_for(workspace),
+        )
     if profile.executor == "sbx":
         from flow_factory.sbx import SbxExecutor  # sbx builds on this module
 

@@ -74,6 +74,14 @@ def expected_mounts(workspace: Path, profile: IsolationProfile, scratch: Path) -
     return [f"{workspace}:{workspace}"]
 
 
+def merged_env(
+    project_env: Mapping[str, str] | None, env: Mapping[str, str] | None, tag: str
+) -> dict[str, str]:
+    """What a command sees, lowest precedence first: the project's env, the caller's, and the
+    factory's own tag, which nothing overrides."""
+    return {**(project_env or {}), **(env or {}), TAG_VAR: tag}
+
+
 def exec_argv(
     name: str,
     argv: Sequence[str],
@@ -81,12 +89,13 @@ def exec_argv(
     env: Mapping[str, str] | None,
     tag: str,
     interactive: bool,
+    project_env: Mapping[str, str] | None = None,
 ) -> list[str]:
-    out = ["sbx", "exec", "-w", str(cwd), "-e", f"{TAG_VAR}={tag}"]
+    out = ["sbx", "exec", "-w", str(cwd)]
+    for key, value in merged_env(project_env, env, tag).items():
+        out += ["-e", f"{key}={value}"]
     if interactive:
         out.append("-i")
-    for key, value in (env or {}).items():
-        out += ["-e", f"{key}={value}"]
     return [*out, name, *argv]
 
 
@@ -139,7 +148,9 @@ class SbxExecutor:
         # sbx mounts real paths: /var/folders/… on macOS is really /private/var/folders/….
         self.workspace = workspace.resolve()
         self.profile = profile
-        self.template = config.template_for(self.workspace)
+        settings = config.settings_for(self.workspace)
+        self.template = settings.template
+        self.project_env = dict(settings.env)
         self.name = sandbox_name(self.workspace, isolation, profile, self.template)
         self.scratch = config.home.resolve() / "sandboxes" / self.name
         self.default_timeout_s = config.command_timeout_min * 60
@@ -200,7 +211,15 @@ class SbxExecutor:
         limit = self.default_timeout_s if timeout is None else timeout
         tag = str(uuid.uuid4())
         done = run_captured(
-            exec_argv(self.name, argv, cwd.resolve(), env, tag, interactive=stdin is not None),
+            exec_argv(
+                self.name,
+                argv,
+                cwd.resolve(),
+                env,
+                tag,
+                interactive=stdin is not None,
+                project_env=self.project_env,
+            ),
             self.workspace,
             None,
             stdin,
@@ -225,7 +244,13 @@ class SbxExecutor:
         check_cwd(self.workspace, cwd)
         tag = str(uuid.uuid4())
         command = exec_argv(
-            self.name, argv, cwd.resolve(), env, tag, interactive=stdin_path is not None
+            self.name,
+            argv,
+            cwd.resolve(),
+            env,
+            tag,
+            interactive=stdin_path is not None,
+            project_env=self.project_env,
         )
         with stderr_path.open("w") as stderr, open_stdin(stdin_path) as stdin:
             proc = subprocess.Popen(

@@ -177,6 +177,19 @@ def test_stage_uses_the_folder_in_place(tmp_path):
     assert LocalExecutor().stage(tmp_path, "001-call") == tmp_path
 
 
+def test_project_env_reaches_run_and_spawn_and_the_call_env_overrides_it(tmp_path):
+    ex = LocalExecutor(env={"PROJ_P": "project", "PROJ_Q": "project"})
+    done = ex.run(["sh", "-c", 'echo "$PROJ_P $PROJ_Q"'], cwd=tmp_path, env={"PROJ_Q": "call"})
+    assert done.stdout == "project call\n"
+    with ex.spawn(
+        ["sh", "-c", 'echo "$PROJ_P $PROJ_Q"'],
+        cwd=tmp_path,
+        stderr_path=tmp_path / "err",
+        env={"PROJ_Q": "call"},
+    ) as proc:
+        assert proc.stdout.read() == "project call\n"
+
+
 def _alive(pid: int) -> bool:
     ps = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
     return ps.returncode == 0 and not ps.stdout.strip().startswith("Z")

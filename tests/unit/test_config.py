@@ -269,3 +269,41 @@ def test_any_shell_on_local_is_off_by_default(tmp_path):
     write_config(tmp_path, 'flow_paths = []\nallow_any_shell_on_local = "yes"\n')
     with pytest.raises(ConfigError, match="allow_any_shell_on_local"):
         load_config(tmp_path)
+
+
+def test_project_env_parsed_and_missing_is_empty(tmp_path):
+    write_config(
+        tmp_path,
+        'flow_paths = []\n[project."/a"]\nenv = { UV_PROJECT_ENVIRONMENT = ".venv-sbx" }\n'
+        '[project."/b"]\ntemplate = "t"\n',
+    )
+    projects = load_config(tmp_path).projects
+    assert projects[Path("/a")].env == {"UV_PROJECT_ENVIRONMENT": ".venv-sbx"}
+    assert projects[Path("/b")].env == {}
+
+
+@pytest.mark.parametrize(
+    ("env", "match"),
+    [
+        ('"x"', "env must be a table"),
+        ("{ A = 1 }", "env A must be a string"),
+        ('{ "A-B" = "x" }', "A-B"),
+        ('{ "1A" = "x" }', "1A"),
+        ('{ FF_TAG = "x" }', "FF_TAG"),
+        ('{ FF_OTHER = "x" }', "FF_OTHER"),
+    ],
+)
+def test_bad_project_env_refused_naming_the_key(tmp_path, env, match):
+    write_config(tmp_path, f'flow_paths = []\n[project."/p"]\nenv = {env}\n')
+    with pytest.raises(ConfigError, match=match):
+        load_config(tmp_path)
+
+
+def test_env_for_a_workspace_also_through_a_symlink(tmp_path):
+    (tmp_path / "p").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "p")
+    write_config(tmp_path, f'flow_paths = []\n[project."{tmp_path}/p"]\nenv = {{ A = "1" }}\n')
+    config = load_config(tmp_path)
+    assert config.env_for(tmp_path / "p") == {"A": "1"}
+    assert config.env_for(tmp_path / "link") == {"A": "1"}
+    assert config.env_for(tmp_path / "other") == {}

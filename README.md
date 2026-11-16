@@ -36,6 +36,7 @@ executor = "sbx"
 mount = "readonly"
 [project."~/scratch/ff-demo"]
 template = "flow-factory-java:latest"
+env = { UV_PROJECT_ENVIRONMENT = ".venv-sbx" }   # optional: variables for every command of this project
 EOF
 just demo-reset
 uv run flow-factory list   # the flows, what they do and their arguments
