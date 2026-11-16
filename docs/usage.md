@@ -2,6 +2,7 @@
 
 How to run `implement-review` and follow it. Set the factory up first: [`setup.md`](setup.md). The
 reasoning behind it is in [`design.md`](design.md) (§4 flows, §5 gates, §10 `implement-review`).
+The same visually, with annotated output and a gate helper: [`explainers/usage.html`](explainers/usage.html).
 
 ## Concepts
 

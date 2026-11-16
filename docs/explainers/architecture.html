@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<!-- ABOUTME: Visual explainer of flow-factory's architecture and isolation: the layers, the two
+     ABOUTME: boundaries, what each sandbox sees, who decides what, and one agent call step by step. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flow-factory · Architecture &amp; isolation</title>
+<style>
+:root {
+  --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #6b6560; --line: #d6d3d1;
+  --soft: #f1efed; --accent: #2563eb; --accent-soft: #dbe7fd; --agent: #7c3aed;
+  --agent-soft: #ede5fd; --human: #c2410c; --human-soft: #fde8dc; --ok: #15803d;
+  --ok-soft: #dcf3e3; --warn: #b45309; --warn-soft: #fdf0d5; --bad: #b91c1c; --bad-soft: #fde2e2;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161514; --panel: #1f1d1c; --ink: #ecebea; --muted: #a29d98; --line: #3a3735;
+    --soft: #282624; --accent: #6b9bf7; --accent-soft: #1d2b47; --agent: #a78bfa;
+    --agent-soft: #2c2342; --human: #f08a55; --human-soft: #3d2618; --ok: #4ade80;
+    --ok-soft: #173322; --warn: #f2b84b; --warn-soft: #3a2c12; --bad: #f87171; --bad-soft: #3d1c1c;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 80px; }
+nav.top { font-size: 14px; color: var(--muted); margin-bottom: 24px; }
+nav.top a { color: var(--accent); text-decoration: none; }
+h1 { font-size: 34px; margin: 0 0 8px; letter-spacing: -0.02em; }
+h2 { font-size: 24px; margin: 56px 0 8px; letter-spacing: -0.01em; }
+p.lead { font-size: 18px; color: var(--muted); max-width: 760px; margin: 0 0 28px; }
+p.sub { color: var(--muted); max-width: 780px; margin: 0 0 20px; }
+code { white-space: nowrap; font-family: var(--mono); font-size: 0.9em; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+footer { margin-top: 64px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+footer a { color: var(--accent); }
+
+/* layers */
+.layers { display: grid; grid-template-columns: minmax(0, 1fr) 380px; }
+@media (max-width: 900px) { .layers { grid-template-columns: 1fr; } }
+.stack { padding: 20px; display: flex; flex-direction: column; gap: 8px; }
+.layer {
+  display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 10px;
+  border: 1.5px solid var(--line); background: var(--soft); cursor: pointer; text-align: left;
+  font: inherit; color: inherit; transition: all .2s;
+}
+.layer:hover { border-color: var(--accent); }
+.layer.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); }
+.layer .name { font: 600 15px var(--mono); min-width: 150px; }
+.layer .what { font-size: 14px; color: var(--muted); }
+.layer.agent { border-color: var(--agent); background: var(--agent-soft); }
+.layer.box { border-style: dashed; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.arrow { text-align: center; color: var(--muted); font-size: 13px; line-height: 1; }
+.detail { padding: 22px 24px; border-left: 1px solid var(--line); }
+@media (max-width: 900px) { .detail { border-left: 0; border-top: 1px solid var(--line); } }
+.detail h3 { margin: 0 0 4px; font: 600 18px var(--mono); }
+.detail .where { font-family: var(--mono); font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+.detail ul { margin: 0; padding-left: 18px; font-size: 14.5px; }
+.detail li { margin: 4px 0; }
+.hint { font-size: 13px; color: var(--muted); padding: 0 20px 16px; }
+
+/* boundaries */
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+.bound { padding: 20px; border-top: 4px solid; }
+.bound h3 { margin: 0 0 2px; font-size: 18px; }
+.bound .kind { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+.bound ul { margin: 0; padding-left: 18px; font-size: 14.5px; }
+.b-hard { border-top-color: var(--ok); } .b-soft { border-top-color: var(--warn); }
+
+/* sandboxes */
+.toggle { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.toggle button {
+  font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+}
+.toggle button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.boxes { padding: 16px; }
+.boxes svg { width: 100%; height: auto; display: block; }
+.hostbox { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.vm { fill: var(--soft); stroke: var(--line); stroke-width: 1.5; transition: all .25s; }
+.vm.agentvm { fill: var(--agent-soft); stroke: var(--agent); }
+.folder { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; transition: all .25s; }
+.folder.rw { stroke: var(--ok); } .folder.ro { stroke: var(--warn); stroke-dasharray: 5 3; }
+.folder.secret { stroke: var(--bad); }
+.t { font: 13px -apple-system, sans-serif; fill: var(--ink); }
+.tm { font: 12.5px var(--mono); fill: var(--ink); }
+.ts { font: 11.5px -apple-system, sans-serif; fill: var(--muted); }
+.tb { font: 600 14px -apple-system, sans-serif; fill: var(--ink); }
+.mount { fill: none; stroke-width: 2; transition: opacity .25s; }
+.mount.rw { stroke: var(--ok); marker-end: url(#m-ok); }
+.mount.ro { stroke: var(--warn); stroke-dasharray: 6 4; marker-end: url(#m-warn); }
+.mount.net { stroke: var(--accent); marker-end: url(#m-accent); }
+.dim { opacity: .18; }
+.boxlegend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); padding: 4px 4px 0; }
+.boxlegend i { display: inline-block; width: 22px; height: 0; border-top: 2.5px solid; margin-right: 6px; vertical-align: 3px; }
+.explain { padding: 0 18px 18px; font-size: 14.5px; min-height: 66px; }
+
+/* who decides */
+table.decide { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.decide th, .decide td { padding: 10px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.decide th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
+.decide td:first-child { font-weight: 600; }
+.decide tr:last-child td { border-bottom: 0; }
+.who { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+.w-config { background: var(--ok-soft); color: var(--ok); }
+.w-flow { background: var(--agent-soft); color: var(--agent); }
+.w-repo { background: var(--warn-soft); color: var(--warn); }
+.w-you { background: var(--human-soft); color: var(--human); }
+.rule { padding: 14px 18px; margin-top: 14px; background: var(--ok-soft); border-radius: 10px; font-size: 14.5px; }
+.rule b { color: var(--ok); }
+
+/* call timeline */
+ol.timeline { list-style: none; margin: 0; padding: 8px 0 0; counter-reset: s; position: relative; }
+ol.timeline::before { content: ""; position: absolute; left: 17px; top: 18px; bottom: 18px; width: 2px; background: var(--line); }
+ol.timeline li { counter-increment: s; position: relative; padding: 0 0 18px 52px; }
+ol.timeline li::before {
+  content: counter(s); position: absolute; left: 0; top: 0; width: 36px; height: 36px; border-radius: 50%;
+  background: var(--panel); border: 2px solid var(--line); display: grid; place-items: center;
+  font: 600 14px var(--mono); color: var(--muted);
+}
+ol.timeline li.host::before { border-color: var(--accent); color: var(--accent); }
+ol.timeline li.vmside::before { border-color: var(--agent); color: var(--agent); }
+ol.timeline h3 { margin: 6px 0 2px; font-size: 16px; }
+ol.timeline p { margin: 0; font-size: 14.5px; color: var(--muted); }
+.side { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-left: 8px; padding: 1px 7px; border-radius: 999px; vertical-align: 2px; }
+.s-host { background: var(--accent-soft); color: var(--accent); }
+.s-vm { background: var(--agent-soft); color: var(--agent); }
+
+/* durability */
+.dur { padding: 20px; }
+.dur svg { width: 100%; height: auto; display: block; }
+.cp { fill: var(--ok); }
+.dnode { fill: var(--soft); stroke: var(--line); stroke-width: 1.5; }
+.dnode.crash { fill: var(--bad-soft); stroke: var(--bad); }
+.dline { stroke: var(--line); stroke-width: 2; fill: none; }
+.dres { stroke: var(--accent); stroke-width: 2; fill: none; stroke-dasharray: 6 4; marker-end: url(#m-accent2); }
+.cases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+@media (max-width: 800px) { .cases { grid-template-columns: 1fr; } }
+.case { font-size: 14px; padding: 12px 14px; background: var(--soft); border-radius: 8px; }
+.case b { display: block; margin-bottom: 2px; }
+</style>
+</head>
+<body>
+<main>
+<nav class="top"><a href="index.html">flow-factory explainers</a> › Architecture &amp; isolation</nav>
+<h1>Architecture &amp; isolation</h1>
+<p class="lead">flow-factory is a CLI on your machine that runs flows on LangGraph, keeps every step in
+SQLite, and runs agents, tests and git inside Docker Sandboxes. Nothing leaves the machine except
+the agents' own model calls.</p>
+
+<h2>The layers</h2>
+<p class="sub">Click a layer to see what it does and where it lives.</p>
+<section class="card layers">
+  <div>
+    <div class="stack" id="stack">
+      <button class="layer" data-k="you"><span class="name">you</span><span class="what">the terminal: run, status, show, respond</span></button>
+      <div class="arrow">▼</div>
+      <button class="layer" data-k="cli"><span class="name">CLI</span><span class="what">flow-factory: commands, config, discovery</span></button>
+      <div class="arrow">▼</div>
+      <button class="layer" data-k="engine"><span class="name">engine</span><span class="what">LangGraph + SQLite checkpoints (factory.db)</span></button>
+      <div class="arrow">▼</div>
+      <button class="layer" data-k="flow"><span class="name">flow</span><span class="what">flows/&lt;name&gt;/flow.py: the graph and its nodes</span></button>
+      <div class="arrow">▼ a node uses either ▼</div>
+      <div class="split">
+        <button class="layer agent" data-k="runner"><span class="name">ctx.agent</span><span class="what">agent calls</span></button>
+        <button class="layer" data-k="exec"><span class="name">ctx.executor</span><span class="what">tests, git</span></button>
+      </div>
+      <div class="arrow">▼ both run through ▼</div>
+      <button class="layer" data-k="executor"><span class="name">executor</span><span class="what">sbx (or local, for debugging)</span></button>
+      <div class="arrow">▼</div>
+      <button class="layer box" data-k="sandbox"><span class="name">sandbox</span><span class="what">a Docker Sandboxes microVM per (project, profile)</span></button>
+    </div>
+  </div>
+  <div class="detail" aria-live="polite">
+    <h3 id="d-title"></h3>
+    <div class="where" id="d-where"></div>
+    <ul id="d-list"></ul>
+  </div>
+</section>
+
+<h2>Two boundaries</h2>
+<p class="sub">Isolation has two layers. Only the outer one is security; the inner one keeps each role
+to its job.</p>
+<div class="two">
+  <div class="card bound b-hard">
+    <h3>The sandbox</h3>
+    <div class="kind">hard boundary · enforced by sbx · set in config.toml</div>
+    <ul>
+      <li>which host folders exist inside it, and whether they are writable</li>
+      <li>its own <code>$HOME</code> and <code>~/.claude</code>: your host login, memory and skills are not there</li>
+      <li>the network policy (sbx's global one)</li>
+      <li>holds even if an agent misbehaves</li>
+    </ul>
+  </div>
+  <div class="card bound b-soft">
+    <h3>The agent profile</h3>
+    <div class="kind">soft boundary · enforced by Claude Code · set by the flow</div>
+    <ul>
+      <li>allowed and denied tools (<code>agents/&lt;role&gt;.toml</code>)</li>
+      <li>MCP servers and skills: only the listed ones load</li>
+      <li>the model and the prompt</li>
+      <li>role discipline (the reviewer doesn't edit; the implementer doesn't commit), not security</li>
+    </ul>
+  </div>
+</div>
+
+<h2>What each sandbox sees</h2>
+<p class="sub">One sandbox per (project, isolation profile), created on first use and reused. Each
+mounts the project at the <b>same absolute path</b> as on your machine, so no paths are ever
+translated.</p>
+<section class="card">
+  <div class="boxes">
+    <div class="toggle" id="view">
+      <button data-v="all" class="on">Everything</button>
+      <button data-v="impl">Implementer &amp; tests</button>
+      <button data-v="rev">Reviewer</button>
+      <button data-v="secret">The login</button>
+    </div>
+    <svg viewBox="0 0 1000 400" role="img" aria-label="Host folders and the sandboxes that mount them">
+      <defs>
+        <marker id="m-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--ok)"/></marker>
+        <marker id="m-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--warn)"/></marker>
+        <marker id="m-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker>
+      </defs>
+      <!-- host -->
+      <rect class="hostbox" x="10" y="10" width="390" height="380" rx="14"/>
+      <text class="tb" x="30" y="38">your machine</text>
+      <g id="f-project"><rect class="folder" x="30" y="60" width="350" height="96" rx="8"/>
+        <text class="tm" x="46" y="84">~/code/my-project/</text>
+        <text class="ts" x="46" y="104">the git repo, with .git/</text>
+        <text class="tm" x="46" y="128">  .worktrees/&lt;run&gt;/</text>
+        <text class="ts" x="230" y="128">where agents work</text></g>
+      <g id="f-home"><rect class="folder" x="30" y="176" width="350" height="96" rx="8"/>
+        <text class="tm" x="46" y="200">~/.flow-factory/</text>
+        <text class="ts" x="46" y="220">config.toml, factory.db, runs/ (never mounted)</text>
+        <text class="tm" x="46" y="244">  sandboxes/&lt;name&gt;/</text>
+        <text class="ts" x="230" y="244">empty scratch folder</text></g>
+      <g id="f-rest"><rect class="folder" x="30" y="292" width="350" height="78" rx="8"/>
+        <text class="tm" x="46" y="316">~/.claude, ~/.ssh, other repos…</text>
+        <text class="ts" x="46" y="338">never mounted: they do not exist</text>
+        <text class="ts" x="46" y="356">inside any sandbox</text></g>
+      <!-- sandboxes -->
+      <g id="vm-rw"><rect class="vm agentvm" x="560" y="30" width="420" height="150" rx="14"/>
+        <text class="tb" x="580" y="56">ff-my-project-…-workspace-readwrite</text>
+        <text class="ts" x="580" y="76">implementer · verify · commit · finish (all deterministic steps)</text>
+        <text class="tm" x="580" y="108">~/code/my-project/</text><text class="ts" x="800" y="108">read-write</text>
+        <text class="tm" x="580" y="134">/home/agent</text><text class="ts" x="800" y="134">its own $HOME, ~/.claude</text>
+        <text class="tm" x="580" y="160">/home/agent/ff-call/…</text><text class="ts" x="800" y="160">per-call config (sbx cp)</text></g>
+      <g id="vm-ro"><rect class="vm agentvm" x="560" y="210" width="420" height="120" rx="14"/>
+        <text class="tb" x="580" y="236">ff-my-project-…-workspace-readonly</text>
+        <text class="ts" x="580" y="256">reviewer</text>
+        <text class="tm" x="580" y="286">~/code/my-project/</text><text class="ts" x="800" y="286">read-only</text>
+        <text class="tm" x="580" y="312">scratch (primary)</text><text class="ts" x="800" y="312">writable, empty</text></g>
+      <g id="proxy"><rect class="folder secret" x="560" y="350" width="420" height="40" rx="8"/>
+        <text class="t" x="580" y="375">sbx proxy: swaps a placeholder for the real <tspan font-weight="600">anthropic</tspan> secret</text></g>
+      <!-- mounts -->
+      <path id="m1" class="mount rw" d="M380,100 C470,100 470,105 556,105"/>
+      <path id="m2" class="mount ro" d="M380,120 C480,120 470,282 556,282"/>
+      <path id="m3" class="mount rw" d="M380,240 C480,240 480,306 556,306"/>
+      <path id="m5" class="mount net" d="M940,330 L940,346"/>
+      <path id="m6" class="mount net" d="M980,150 L992,150 L992,370 L986,370"/>
+    </svg>
+    <div class="boxlegend">
+      <span><i style="border-color:var(--ok)"></i>mounted read-write</span>
+      <span><i style="border-color:var(--warn);border-top-style:dashed"></i>mounted read-only</span>
+      <span><i style="border-color:var(--accent)"></i>model calls through the proxy</span>
+    </div>
+  </div>
+  <div class="explain" id="explain"></div>
+</section>
+
+<h2>Who decides what</h2>
+<p class="sub">Agents can edit repos, this one included when it builds itself, so nothing a repo or a
+flow contains can lower isolation.</p>
+<section class="card" style="padding: 4px 6px">
+  <table class="decide">
+    <tr><th>Setting</th><th>Decided by</th><th>Where</th></tr>
+    <tr><td>Which executor a profile means (sbx, local)</td><td><span class="who w-config">config.toml</span></td><td><code>[isolation.&lt;name&gt;] executor</code></td></tr>
+    <tr><td>The weakest executor allowed</td><td><span class="who w-config">config.toml</span></td><td><code>min_executor = "sbx"</code> refuses <code>local</code></td></tr>
+    <tr><td>Read-only or read-write</td><td><span class="who w-config">config.toml</span></td><td><code>[isolation.&lt;name&gt;] mount</code></td></tr>
+    <tr><td>The sandbox image and env variables</td><td><span class="who w-config">config.toml</span></td><td><code>[project."&lt;path&gt;"] template</code>, <code>env</code></td></tr>
+    <tr><td>Which isolation profile a role uses</td><td><span class="who w-flow">flow</span></td><td><code>agents/&lt;role&gt;.toml isolation</code> (only a name)</td></tr>
+    <tr><td>Tools, MCP servers, skills, model, prompt</td><td><span class="who w-flow">flow</span></td><td><code>agents/&lt;role&gt;.toml</code>; <code>model_override</code> in config.toml wins</td></tr>
+    <tr><td>Project context: CLAUDE.md, .claude/ skills and settings</td><td><span class="who w-repo">repo</span></td><td>accepted as context; the sandbox bounds what it can do</td></tr>
+    <tr><td>Plan, test command, base branch, rounds</td><td><span class="who w-you">you</span></td><td><code>run &lt;flow&gt; --plan … --test-cmd …</code></td></tr>
+  </table>
+</section>
+<div class="rule"><b>Ground rule.</b> Security settings come only from <code>~/.flow-factory/config.toml</code>.
+A flow names an isolation profile; your config decides what that name means on this machine. An
+unknown name, or one that resolves below <code>min_executor</code>, stops the run before it starts.</div>
+
+<h2>One agent call, step by step</h2>
+<p class="sub">What happens between <code>ctx.agent.run("reviewer", …)</code> in a flow node and the
+result coming back.</p>
+<section class="card" style="padding: 24px 24px 8px">
+  <ol class="timeline">
+    <li class="host"><h3>Check the profile<span class="side s-host">host</span></h3>
+      <p>The role's <code>agents/reviewer.toml</code> is validated again. Anything the adapter can't honour (an unknown tool, a flag outside the allowlist, a file outside the flow folder) refuses the call.</p></li>
+    <li class="host"><h3>Record the call<span class="side s-host">host</span></h3>
+      <p>A row in <code>factory.db</code> exists before any process starts, so no call ever runs unrecorded.</p></li>
+    <li class="host"><h3>Render the prompt and generate the config<span class="side s-host">host</span></h3>
+      <p><code>calls/NNN-review-r2.prompt.md</code>, plus a settings file that leaves out your <code>~/.claude</code>, a strict MCP config and the listed skills.</p></li>
+    <li class="host"><h3>Stage the config<span class="side s-host">host</span></h3>
+      <p>A fresh copy of the config goes into the sandbox, to a random folder outside the project (<code>sbx cp</code>), so an agent can't edit what its next call reads.</p></li>
+    <li class="vmside"><h3>Run Claude Code<span class="side s-vm">sandbox</span></h3>
+      <p><code>sbx exec -w &lt;worktree&gt; -e FF_TAG=… &lt;sandbox&gt; claude -p --output-format stream-json …</code>, with the prompt on stdin and its own process group.</p></li>
+    <li class="host"><h3>Stream and record<span class="side s-host">host</span></h3>
+      <p>Each event goes to <code>calls/NNN-review-r2.jsonl</code> as it arrives, and the latest tool use shows in <code>status</code>.</p></li>
+    <li class="host"><h3>Validate the output<span class="side s-host">host</span></h3>
+      <p>The structured result is checked against the flow's pydantic schema. On a mismatch the same session is asked once to fix it; a second mismatch fails the step.</p></li>
+    <li class="vmside"><h3>Clean up<span class="side s-vm">sandbox</span></h3>
+      <p>Anything the agent left running (a server, a watcher) is killed by its <code>FF_TAG</code>, so it can't reach into the next call in the reused sandbox.</p></li>
+  </ol>
+</section>
+
+<h2>Durability</h2>
+<p class="sub">LangGraph writes a checkpoint after every node. A run can stop at any moment and continue
+from its last checkpoint.</p>
+<section class="card dur">
+  <svg viewBox="0 0 960 180" role="img" aria-label="Checkpoints after each node and a resume">
+    <defs><marker id="m-accent2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker></defs>
+    <path class="dline" d="M20,60 L940,60"/>
+    <rect class="dnode" x="40" y="40" width="120" height="40" rx="8"/><text class="tm" x="100" y="65" text-anchor="middle">implement</text>
+    <circle class="cp" cx="190" cy="60" r="7"/>
+    <rect class="dnode" x="220" y="40" width="120" height="40" rx="8"/><text class="tm" x="280" y="65" text-anchor="middle">verify</text>
+    <circle class="cp" cx="370" cy="60" r="7"/>
+    <rect class="dnode" x="400" y="40" width="120" height="40" rx="8"/><text class="tm" x="460" y="65" text-anchor="middle">commit</text>
+    <circle class="cp" cx="550" cy="60" r="7"/>
+    <rect class="dnode crash" x="580" y="40" width="120" height="40" rx="8"/><text class="tm" x="640" y="65" text-anchor="middle">review ✕</text>
+    <text class="ts" x="712" y="64">← Ctrl-C, kill, reboot</text>
+    <path class="dres" d="M550,72 C550,150 640,150 640,86"/>
+    <text class="ts" x="595" y="166" text-anchor="middle">resume: from the last checkpoint</text>
+    <text class="ts" x="160" y="30">● checkpoint in factory.db</text>
+  </svg>
+  <div class="cases">
+    <div class="case"><b>A dead or failed run</b><code>flow-factory resume &lt;run&gt;</code> continues from the last checkpoint. <code>status</code> shows a run whose process is gone as <code>dead</code>.</div>
+    <div class="case"><b>Killed in the middle of an agent call</b>Resuming continues that call's own session instead of starting the task over.</div>
+    <div class="case"><b>Waiting at a gate</b>No process is needed while a run waits. <code>respond</code> starts one and continues from the checkpoint, hours or days later.</div>
+  </div>
+</section>
+
+<footer>
+  Every decision and its reasoning: <code>docs/design.md</code> §3 (engine), §7 (agents), §8 (executors and
+  isolation), §9 (configuration). Previous: <a href="run-flow.html">How a run flows</a> · Next:
+  <a href="setup.html">Setup walkthrough</a>.
+</footer>
+</main>
+
+<script>
+const LAYERS = {
+  you: { title: "you", where: "your terminal", items: [
+    "start runs, follow them, answer gates",
+    "<code>run</code>, <code>status</code>, <code>show</code>, <code>respond</code>, <code>resume</code>, <code>delete</code>, <code>list</code>, <code>graph</code>",
+    "a run started from the terminal keeps running there; Ctrl-C is safe" ] },
+  cli: { title: "CLI", where: "src/flow_factory/cli.py", items: [
+    "loads <code>~/.flow-factory/config.toml</code> (or <code>$FLOW_FACTORY_HOME</code>)",
+    "finds flows in <code>flow_paths</code> and turns a flow's <code>Args</code> model into CLI options",
+    "checks every agent profile of the flow before a run starts" ] },
+  engine: { title: "engine", where: "src/flow_factory/engine.py · factory.db", items: [
+    "LangGraph runs the flow's graph; a checkpoint after every node",
+    "<code>interrupt()</code> for gates: the run waits with no process",
+    "SQLite holds runs, steps, agent calls and the checkpoints",
+    "the factory is generic: it knows nothing about plans, branches or approvals" ] },
+  flow: { title: "flow", where: "flows/<name>/flow.py · agents/ · prompts/", items: [
+    "builds a LangGraph <code>StateGraph</code>; its nodes are plain Python",
+    "the state holds small data; big data goes to write-once artifacts",
+    "owns everything flow-specific: arguments, gate schema, review page",
+    "optional <code>delete(ctx, state)</code> hook for cleanup" ] },
+  runner: { title: "ctx.agent", where: "src/flow_factory/agents/", items: [
+    "<code>ctx.agent.run(role, inputs, cwd, session, schema)</code>",
+    "the role's profile picks the prompt, model, tools and isolation profile",
+    "every call names its session: a new one or a resumed one",
+    "validates structured output; compacts big sessions when asked" ] },
+  exec: { title: "ctx.executor", where: "a deterministic step's handle", items: [
+    "<code>ctx.executor(\"workspace-readwrite\", project)</code>",
+    "runs the test command and git, never on the host directly",
+    "host git, when needed, runs with hooks and fsmonitor switched off" ] },
+  executor: { title: "executor", where: "src/flow_factory/executor.py · sbx.py", items: [
+    "bound to a workspace: the host folder it mounts; commands outside it are refused",
+    "<code>sbx</code>: <code>sbx exec</code> into the project's sandbox",
+    "<code>local</code>: plain subprocesses with no isolation, for debugging; <code>min_executor = \"sbx\"</code> refuses it",
+    "every command has a timeout (default 10 min) and its own process group" ] },
+  sandbox: { title: "sandbox", where: "ff-<project>-<hash>-<profile> · sbx ls", items: [
+    "a Docker Sandboxes microVM: Debian, user <code>agent</code>",
+    "image from <code>[project] template</code>, or the stock one (Python, uv)",
+    "created on first use, then reused; never removed by the factory",
+    "logs in through sbx's global <code>anthropic</code> secret" ] },
+};
+const VIEWS = {
+  all: { on: ["f-project", "f-home", "f-rest", "vm-rw", "vm-ro", "proxy", "m1", "m2", "m3", "m5", "m6"],
+    text: "Two sandboxes for one project. Your factory home, your <code>~/.claude</code>, your keys and your other repos are never mounted, so they don't exist inside any sandbox." },
+  impl: { on: ["f-project", "vm-rw", "m1", "proxy", "m6"],
+    text: "The implementer, the test command and the flow's git commands share the <b>read-write</b> sandbox. It mounts the whole project, because a worktree needs the project's <code>.git</code>. Commits happen in here, with your git name and email copied in." },
+  rev: { on: ["f-project", "f-home", "vm-ro", "m2", "m3", "proxy", "m5"],
+    text: "The reviewer gets the project <b>read-only</b>. sbx can't make the primary workspace read-only, so an empty scratch folder from <code>~/.flow-factory/sandboxes/</code> is the primary mount and the project is a read-only extra mount at its usual path. Writes fail." },
+  secret: { on: ["vm-rw", "vm-ro", "proxy", "m5", "m6"],
+    text: "Agents log in with your subscription through sbx's global <code>anthropic</code> secret. Inside a sandbox the token is only a placeholder; the sbx proxy swaps in the real one, so an agent can't read it. No <code>/login</code> per sandbox." },
+};
+const $ = (id) => document.getElementById(id);
+function showLayer(k) {
+  document.querySelectorAll(".layer").forEach((b) => b.classList.toggle("on", b.dataset.k === k));
+  const d = LAYERS[k];
+  $("d-title").textContent = d.title;
+  $("d-where").textContent = d.where;
+  $("d-list").innerHTML = d.items.map((x) => `<li>${x}</li>`).join("");
+}
+document.querySelectorAll(".layer").forEach((b) => (b.onclick = () => showLayer(b.dataset.k)));
+showLayer("engine");
+const ALL = VIEWS.all.on;
+function showView(v) {
+  document.querySelectorAll("#view button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  for (const id of ALL) $(id).classList.toggle("dim", !VIEWS[v].on.includes(id));
+  $("explain").innerHTML = VIEWS[v].text;
+}
+document.querySelectorAll("#view button").forEach((b) => (b.onclick = () => showView(b.dataset.v)));
+showView("all");
+</script>
+</body>
+</html>
