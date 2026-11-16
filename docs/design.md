@@ -521,7 +521,9 @@ class Executor(Protocol):
   command's cwd (e.g. `UV_PROJECT_ENVIRONMENT = ".venv-sbx"` keeps the sandbox's Linux venv apart
   from the host's). Precedence, lowest first: host environment (local only), the project's `env`,
   the `env` the caller passes to `run`/`spawn`, and for sbx `FF_TAG`. The sandbox name does not
-  depend on `env`. Network rules per profile are not there yet (improvements.md); every sandbox
+  depend on `env`. `env` never holds secrets: it is plain text in config.toml and its values
+  are on the `sbx exec` command line, visible in `ps`. A secret a command needs is provided
+  through 1Password (`op`). Network rules per profile are not there yet (improvements.md); every sandbox
   follows the global sbx policy.
 
 - `mount = "readonly"` in sbx: the primary workspace cannot be `:ro`, so the sandbox gets an empty
