@@ -14,13 +14,6 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
 
 ## Factory
 
-- **Guides: setting it up and using it.** A setup guide (install the CLI with
-  `uv tool install --editable .`, `~/.flow-factory/config.toml` with isolation profiles,
-  `min_executor` and `[project]` tables, sbx login with the global `anthropic` secret, building a
-  template with `just sbx-template`) and a usage guide (writing a plan, `run`, following a run
-  with `status` / `show` / the `.jsonl` transcripts, answering gates with `respond`, `resume`,
-  `delete` by id or age, `list` and `graph`). Today this knowledge is spread over the README,
-  `docs/design.md` and conversations.
 - **One row per gate in `show`, with the wait**: a gate step is recorded twice (the run up to
   `interrupt()`, which stays `waiting` forever, and the re-run on `respond`, `done`), both 0.0s.
   Show one row: `human_check  waited 6m12s  answered`, the wait being from the interrupt to the
