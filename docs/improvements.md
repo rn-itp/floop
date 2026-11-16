@@ -4,8 +4,6 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
 
 ## Flows
 
-- **Answer gates from a file**: edit the review file, add notes or changes, then
-  `respond <run> --from <file>`.
 - **HTML review page**: a second render step (Jinja template) from the same flow state.
 - **Squash the round commits into one** before an MR is opened.
 - **Open MR step** (`glab mr create`) at the end of `implement-review`.
@@ -14,10 +12,6 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
 
 ## Factory
 
-- **One row per gate in `show`, with the wait**: a gate step is recorded twice (the run up to
-  `interrupt()`, which stays `waiting` forever, and the re-run on `respond`, `done`), both 0.0s.
-  Show one row: `human_check  waited 6m12s  answered`, the wait being from the interrupt to the
-  answer. (Next, decided by Razvan.)
 - **`docker` executor** (needed on WSL if sbx does not run there).
 - **Network rules per isolation profile** (e.g. `network_deny = [...]`, applied with
   `sbx create --deny-network`, which can only narrow the global policy). Today every sandbox
@@ -31,10 +25,6 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
 - **Remove sandboxes that are no longer needed** (`flow-factory sandboxes --prune`): one exists
   per (project, isolation profile) and they are never removed by the factory.
 - **Codex and opencode adapters.**
-- **`run --detach`**: run in the background, log to a file.
-- **Daemon + web UI**: an inbox of runs waiting on you, answering gates from the browser, on top of
-  the same SQLite state.
-- **`show <run> --open`**: the graph page with the run's current node highlighted.
 - Per-flow concurrency limit; visible queueing.
 - **Agent budgets**: bound agents by cost (`--max-budget-usd`) and turns, not time. The profile
   sets what a role normally needs; `config.toml` sets ceilings the profile cannot exceed (an agent
