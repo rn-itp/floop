@@ -16,8 +16,6 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
 - **Network rules per isolation profile** (e.g. `network_deny = [...]`, applied with
   `sbx create --deny-network`, which can only narrow the global policy). Today every sandbox
   follows the global sbx policy. A literal "no network" cannot work: the agent needs its API.
-- **Protect `.git/hooks` and `.git/config` in read-write sandboxes** by mounting them `:ro`
-  (sbx can mount a single file read-only; not tested). Host git already ignores hooks.
 - **Decide whether the project's `.claude/settings.json` may widen an agent's permissions.** It
   loads through `--setting-sources project,local` (accepted as project context, design §7), so a
   repo, or an agent that edited it in an earlier merged change, can allow more tools than the

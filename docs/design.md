@@ -456,6 +456,17 @@ class Executor(Protocol):
   claude <workspace>` if the sandbox is missing (`--skills off`: otherwise sbx mounts its shared
   skills store into the agent's `~/.claude/skills`). An existing sandbox must have exactly the
   mounts we would create (`sbx ls --json`), otherwise the run fails telling you to `sbx rm` it.
+  A sandbox made before `.git` protection (below) has other mounts and must be `sbx rm`'d once.
+  Read-write sandboxes also mount `<workspace>/.git/hooks` and `<workspace>/.git/config`
+  read-only (`protected_git_paths`; only when `.git` is a folder, a missing `hooks` is created
+  first; spike 22). Why: the host user's own git would otherwise run what an agent wrote there
+  (hooks, `core.fsmonitor`, `core.hooksPath`, aliases, filter drivers) at their next `git
+  checkout` or `git commit`. Normal git work in the sandbox is unaffected. Not covered: other
+  files under `.git` (`info/attributes`, `worktrees/<name>/config.worktree`, refs) stay
+  writable. Attributes can only name filter drivers, which must be defined in the (protected)
+  config; `config.worktree` is only read when `extensions.worktreeConfig` is set in it. A
+  workspace whose `.git` is a file (linked worktree, submodule) gets no extra mounts: its git
+  folder is outside the workspace and not mounted.
   Ready sandboxes are cached per process.
 - Commits happen in the sandbox, so on its first use in each flow-factory process
   `ensure_ready` sets `git config --global user.name/user.email` in the sandbox to the host

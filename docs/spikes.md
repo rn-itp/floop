@@ -186,3 +186,13 @@ showed the Python child running `lg_driver.py … start`, and it was killed by h
 == mounts  `sbx ls --json`: mounts/workspaces; read-only extra mount shows as `<p>:<p>:ro`;
            without `--skills off` sbx adds `<sbx support>/agent-skills:/home/agent/.claude/skills:ro`
 ```
+
+### 22: protect `.git/hooks` and `.git/config` (2026-11-16, host, sbx)
+```
+== 22 sbx create … claude <ws> <ws>/.git/hooks:ro <ws>/.git/config:ro works (a single file can be
+           mounted :ro); `sbx ls --json` lists "<ws>:<ws>" then "<p>:<p>:ro", in the order given
+           in the sandbox: writing a hook, `git config core.fsmonitor …`, appending to .git/config,
+           moving .git/hooks all fail (read-only / busy); as root too, even after root unmounted
+           the mount inside the VM: the host's files did not change
+           git add, git commit, git worktree add still work
+```

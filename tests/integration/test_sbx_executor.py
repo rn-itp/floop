@@ -76,6 +76,27 @@ def test_sandbox_is_created_once_with_the_workspace_at_its_own_path(config, proj
     assert done.stdout.splitlines() == [str(project), "in the project", "/home/agent", "agent"]
 
 
+def test_git_hooks_and_config_are_read_only_but_git_work_is_not(rw, project):
+    config_before = (project / ".git" / "config").read_bytes()
+    hook = rw.run(["sh", "-c", "echo x > .git/hooks/post-checkout"], cwd=project)
+    fsmonitor = rw.run(["git", "config", "core.fsmonitor", "x"], cwd=project)
+    append = rw.run(["sh", "-c", "echo '[core]' >> .git/config"], cwd=project)
+    assert hook.returncode != 0
+    assert fsmonitor.returncode != 0
+    assert append.returncode != 0
+    assert not (project / ".git" / "hooks" / "post-checkout").exists()
+    committed = rw.run(
+        [
+            "sh",
+            "-c",
+            "echo p > protected.txt && git add protected.txt && git commit -q -m protected",
+        ],
+        cwd=project,
+    )
+    assert committed.returncode == 0, committed.stderr
+    assert (project / ".git" / "config").read_bytes() == config_before
+
+
 def test_run_passes_env_stdin_stderr_and_exit_codes(rw, project):
     done = rw.run(
         ["sh", "-c", 'cat; echo "$FF_X"; echo err >&2; exit 3'], project, {"FF_X": "y"}, "in\n"
@@ -169,7 +190,7 @@ def test_sandbox_gets_the_hosts_user_git_identity(rw, project):
     assert in_sandbox(rw.name, "git", "config", "--global", "user.email").stdout == "ff@test\n"
     run_git(rw, project, "add", "a.txt")
     run_git(rw, project, "commit", "-q", "-m", "first")
-    assert run_git(rw, project, "log", "--format=%s %ae").stdout == "first ff@test\n"
+    assert run_git(rw, project, "log", "-1", "--format=%s %ae").stdout == "first ff@test\n"
 
 
 def test_identity_is_synced_into_an_existing_sandbox(config, project, rw, root):

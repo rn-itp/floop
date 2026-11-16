@@ -116,3 +116,36 @@ def test_exec_argv_passes_project_env_under_the_call_env():
     )
     envs = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
     assert envs == ["A=p", "B=call", "FF_TAG=t"]
+
+
+HOOKS = WS / ".git" / "hooks"
+CONFIG = WS / ".git" / "config"
+
+
+def test_create_readwrite_mounts_protected_git_paths_read_only_after_the_workspace():
+    profile = IsolationProfile(executor="sbx")
+    argv = create_argv("ff-a", WS, profile, SCRATCH, None, [HOOKS, CONFIG])
+    assert argv[-3:] == [str(WS), f"{HOOKS}:ro", f"{CONFIG}:ro"]
+    assert create_argv("ff-a", WS, profile, SCRATCH, None, []) == create_argv(
+        "ff-a", WS, profile, SCRATCH, None
+    )
+
+
+def test_create_readonly_ignores_protected_git_paths():
+    profile = IsolationProfile(executor="sbx", mount="readonly")
+    argv = create_argv("ff-a", WS, profile, SCRATCH, None, [HOOKS, CONFIG])
+    assert argv[-2:] == [str(SCRATCH), f"{WS}:ro"]
+
+
+def test_expected_mounts_with_protected_git_paths():
+    rw = IsolationProfile(executor="sbx")
+    assert expected_mounts(WS, rw, SCRATCH, [HOOKS, CONFIG]) == [
+        f"{WS}:{WS}",
+        f"{HOOKS}:{HOOKS}:ro",
+        f"{CONFIG}:{CONFIG}:ro",
+    ]
+    readonly = IsolationProfile(executor="sbx", mount="readonly")
+    assert expected_mounts(WS, readonly, SCRATCH, [HOOKS, CONFIG]) == [
+        f"{SCRATCH}:{SCRATCH}",
+        f"{WS}:{WS}:ro",
+    ]
