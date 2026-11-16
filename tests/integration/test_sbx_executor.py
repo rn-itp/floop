@@ -85,7 +85,14 @@ def test_git_hooks_and_config_are_read_only_but_git_work_is_not(rw, project):
     assert fsmonitor.returncode != 0
     assert append.returncode != 0
     assert not (project / ".git" / "hooks" / "post-checkout").exists()
-    committed = rw.run(["sh", "-c", "git add a.txt && git commit -q -m protected"], cwd=project)
+    committed = rw.run(
+        [
+            "sh",
+            "-c",
+            "echo p > protected.txt && git add protected.txt && git commit -q -m protected",
+        ],
+        cwd=project,
+    )
     assert committed.returncode == 0, committed.stderr
     assert (project / ".git" / "config").read_bytes() == config_before
 
@@ -183,7 +190,7 @@ def test_sandbox_gets_the_hosts_user_git_identity(rw, project):
     assert in_sandbox(rw.name, "git", "config", "--global", "user.email").stdout == "ff@test\n"
     run_git(rw, project, "add", "a.txt")
     run_git(rw, project, "commit", "-q", "-m", "first")
-    assert run_git(rw, project, "log", "--format=%s %ae").stdout == "first ff@test\n"
+    assert run_git(rw, project, "log", "-1", "--format=%s %ae").stdout == "first ff@test\n"
 
 
 def test_identity_is_synced_into_an_existing_sandbox(config, project, rw, root):
