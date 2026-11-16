@@ -260,7 +260,6 @@ from a repo or a flow.</p>
     <button data-c="python" class="on">Python (uv)</button>
     <button data-c="java">Java / Maven</button>
     <button data-c="node">Node / other</button>
-    <button data-c="secret">Needs a secret</button>
   </div>
   <div class="answer">
     <div class="term"><pre id="c-toml"></pre></div>
@@ -328,7 +327,7 @@ const CFG = [
   ['<span class="h">[project."~/code/my-api"]</span>', '[project."<path>"]', ["sec"],
    "A second project: a Python one. Each project gets only what it needs; this one keeps the stock image.", ""],
   ['<span class="k">env</span> = { <span class="k">UV_PROJECT_ENVIRONMENT</span> = <span class="s">".venv-sbx"</span> }', "env", ["sec"],
-   "Variables that every command of this project gets: agent calls, tests, git. A relative value is resolved against the command's working directory, here the worktree. <b>Never put secrets here</b>: it's plain text, and the values are visible in <code>ps</code>. Secrets come through 1Password <code>op</code>.", "Default {}. FF_* names are refused: they're the factory's own."],
+   "Variables that every command of this project gets: agent calls, tests, git. A relative value is resolved against the command's working directory, here the worktree. <b>Never put secrets here</b>: it's plain text, and the values are visible in <code>ps</code>. Secrets for project commands aren't properly handled yet.", "Default {}. FF_* names are refused: they're the factory's own."],
   ['', null],
   ['<span class="c"># optional, with their defaults</span>', null],
   ['<span class="k">command_timeout_min</span> = 10', "command_timeout_min", ["opt"],
@@ -369,8 +368,6 @@ const CHOICES = {
     "Build the template once with <code>just sbx-template java</code> (JDK 25, Maven, Java's CA store so Maven can download through the sbx proxy, and a warm Maven cache).<ul><li>A sandbox from it is ready in about 10 s.</li><li><code>--test-cmd \"mvn -B -q test\"</code></li></ul>"],
   node: ['[project."~/code/my-web-app"]\ntemplate = "flow-factory-<stack>:latest"',
     "Only Java has a template today. A stack the stock image lacks needs its own <code>sbx-template &lt;stack&gt;</code> recipe first: the stock image plus that toolchain.<ul><li>Give each project only the toolchain it needs, never a Java toolchain for a Python project.</li><li>Rebuild a template to update it; the next run gets a fresh sandbox.</li></ul>"],
-  secret: ['# never in config.toml:\n# env = { API_TOKEN = "…" }   ✗',
-    "<code>env</code> is plain text in a file, and its values appear on the <code>sbx exec</code> command line, where <code>ps</code> shows them. A secret a command needs comes through 1Password <code>op</code>, not from <code>env</code>.<ul><li>The Claude login is already handled by sbx's <code>anthropic</code> secret.</li></ul>"],
 };
 function choose(c) {
   document.querySelectorAll("#choices button").forEach((b) => b.classList.toggle("on", b.dataset.c === c));

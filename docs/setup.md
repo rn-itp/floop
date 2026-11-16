@@ -107,8 +107,8 @@ Every key:
 | `[project."<path>"]` | `template` (sbx image) and `env` (variables for the project's commands). |
 
 `env` never holds secrets: it is plain text in a file, and every command of the project sees it
-(`FF_*` names are refused, they are the factory's). Secrets come through 1Password `op`, outside
-the config.
+(`FF_*` names are refused, they are the factory's). Secrets for project commands are not properly
+handled yet.
 
 Security settings (`min_executor`, the isolation profiles, `allow_any_shell_on_local`, the
 templates and `env`) only ever come from this file, never from a repo or a flow. A flow names an
