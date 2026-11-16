@@ -22,30 +22,21 @@ a kill or Ctrl-C mid agent call); flow nodes call Claude Code (`ctx.agent.run`) 
 executor; the `implement-review` flow implements a plan in a git worktree, reviews it in a loop
 and asks you; and agents, tests and git run in Docker Sandboxes (sbx).
 
+Quick start (the full steps are in [`docs/setup.md`](docs/setup.md)):
+
 ```bash
 uv sync
-just sbx-template java # once: a sandbox image with JDK 25 + Maven, for Java projects
-mkdir -p ~/.flow-factory
-cat > ~/.flow-factory/config.toml <<EOF
-flow_paths = ["$PWD/flows"]
-min_executor = "sbx"
-[isolation.workspace-readwrite]
-executor = "sbx"
-[isolation.workspace-readonly]
-executor = "sbx"
-mount = "readonly"
-[project."~/scratch/ff-demo"]
-template = "flow-factory-java:latest"
-env = { UV_PROJECT_ENVIRONMENT = ".venv-sbx" }   # optional: variables for every command of this project
-EOF
-just demo-reset
-uv run flow-factory list   # the flows, what they do and their arguments
-uv run flow-factory run implement-review --project ~/scratch/ff-demo \
+uv tool install --editable .     # flow-factory on your PATH
+sbx secret set anthropic         # once: agents in sandboxes log in with it
+mkdir -p ~/.flow-factory         # then write ~/.flow-factory/config.toml, see docs/setup.md
+flow-factory list                # the flows, what they do and their arguments
+flow-factory run implement-review --project ~/scratch/ff-demo \
   --plan path/to/plan.mdx --key LIB-1 --test-cmd "mvn -B -q test"
-uv run flow-factory respond <run-id> --set decision=approve   # or reject --set note=...
-uv run flow-factory delete <run-id>...   # removes runs entirely (--force kills a running one, --yes skips the question, --dry-run lists only)
-uv run flow-factory delete --older-than 30d   # removes done runs not updated for 30d (also 12h, 45m); --include-failed adds failed and dead
+flow-factory respond <run-id> --set decision=approve   # or reject --set note=...
 ```
+
+[`docs/usage.md`](docs/usage.md) covers writing a plan, following a run, answering gates, `resume`
+and `delete`.
 
 Projects without a `[project."<path>"]` table use the stock sbx image (Python and uv, no Java).
 sbx needs the global `anthropic` secret (`sbx secret ls`), which agents log in with. Each project
@@ -55,6 +46,8 @@ isolation, for debugging the factory (`min_executor = "sbx"` refuses it).
 
 See:
 
+- [`docs/setup.md`](docs/setup.md): installing, sbx and `config.toml`
+- [`docs/usage.md`](docs/usage.md): writing a plan, running, following and answering a run
 - [`docs/design.md`](docs/design.md): every decision and its reasoning (source of truth)
 - [`docs/milestones.md`](docs/milestones.md): build order, with "done when" checks
 - [`docs/spikes.md`](docs/spikes.md): open questions for milestone 0

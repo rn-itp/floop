@@ -1,0 +1,164 @@
+# Using flow-factory
+
+How to run `implement-review` and follow it. Set the factory up first: [`setup.md`](setup.md). The
+reasoning behind it is in [`design.md`](design.md) (§4 flows, §5 gates, §10 `implement-review`).
+
+## Concepts
+
+- **Flow**: a named, ordered process (`implement-review`), with typed arguments. `flow-factory list`
+  shows them.
+- **Run**: one execution of a flow, with the id `<flow>-<date>-<time>-<hex>`, for example
+  `implement-review-20261116-114335-3228`. Runs survive crashes and can wait for days.
+- **Step**: one node of the flow (set up, implement, verify, commit, review, …).
+- **Agent call**: one Claude Code invocation with a role (implementer, reviewer) inside a step.
+- **Gate**: a step where the run stops and waits for your answer.
+- **Artifact**: a write-once file a step leaves in the run folder (`review-r2.md`, `diff-r2.patch`).
+- **Isolation profile**: what an agent may touch (`workspace-readwrite`, `workspace-readonly`);
+  your `config.toml` decides how it is enforced.
+
+## Write a plan
+
+`implement-review` starts from a plan file, usually `plan.mdx`. The implementer only knows what is
+in it, and the reviewer checks the work against it. A good plan has:
+
+- **Behaviour**: what changes, in terms a reader can check, and what must stay as it is.
+- **Tests to write**, per tier (unit, integration, e2e): the cases, by name or by what they assert.
+- **Docs to update**: README, design notes, comments.
+
+````markdown
+# LIB-1: reject a loan when the book is already out
+
+## Behaviour
+`LoanService.borrow(bookId, memberId)` throws `BookUnavailableException` when the book has an open
+loan. Other calls are unchanged.
+
+## Tests
+- Unit: `borrowing a book twice throws`, `borrowing after the return works`.
+- Integration: none (no storage involved).
+
+## Docs
+- Add the rule to the "Loans" section of the README.
+````
+
+The reviewer checks that the planned tests exist, are meaningful (they call the code and assert on
+the result) and are run by `--test-cmd`. A test file the command does not run is a blocking
+finding, so name the tests the command runs, or make `--test-cmd` run them.
+
+## Start a run
+
+```bash
+flow-factory list                          # the flows and their arguments
+flow-factory run implement-review --help   # the arguments of one flow
+```
+
+```bash
+flow-factory run implement-review \
+  --project ~/scratch/ff-demo --plan ~/scratch/plan.mdx --key LIB-1 \
+  --test-cmd "mvn -B -q test"
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `--project` | The git repository to change (its top level). |
+| `--plan` | The plan file. |
+| `--key` | Ticket key, used in the branch name and the commit messages. |
+| `--test-cmd` | Command that runs the project's tests, run with `sh -c` in the worktree. |
+| `--test-timeout-min` | Minutes the test command may take (default 15); a timeout fails the step. |
+| `--base` | Branch or commit to start from (default `main`). |
+| `--max-rounds` | Review rounds before the flow asks you (default 3). |
+
+The run works in a git worktree at `<project>/.worktrees/<run>`, on a new branch
+`ff/<KEY>-<run id without the flow name>` made from `--base`. Your own checkout is not touched.
+Each round is: the implementer works → the flow runs `--test-cmd` → the flow commits
+(`<KEY>: round N`) → a fresh reviewer reviews the diff. The loop ends when the reviewer approves
+or the rounds run out, and then the run stops at a gate and waits for you. The command stays in
+your terminal while it works; `Ctrl-C` is safe (see below).
+
+## Follow a run
+
+```bash
+flow-factory status                        # every run, grouped: waiting, running, failed / dead, done
+flow-factory show implement-review-20261116-114335-3228
+flow-factory show implement-review-20261116-114335-3228 --call 3   # the trace of agent call 3
+```
+
+`status` shows what each running run is doing right now. `show <run>` lists the steps, the agent
+calls (role, status, time, cost, session) and, for a waiting run, the gate and the paths of its
+artifacts.
+
+Everything of a run is in `~/.flow-factory/runs/<run id>/`:
+
+- `calls/*.jsonl`: the raw transcript of each agent call (`tail -f` one to watch it live), with
+  `.prompt.md` (what the agent was asked) and `.stderr` next to it.
+- `artifacts/`: `review-rN.md` (the review page: outcome, tests, assumptions, findings),
+  `diff-rN.patch` (the diff against the base) and `test-rN.txt` (the test output) for each round.
+
+## Answer a gate
+
+When the run waits, it prints the gate and the path of `review-rN.md`. Read that, then the change
+itself: the diff is in the worktree.
+
+```bash
+git -C ~/scratch/ff-demo/.worktrees/<run> log --oneline
+git -C ~/scratch/ff-demo/.worktrees/<run> diff main
+```
+
+To check a change on the host before approving, run the project's tests in the worktree itself
+(`cd <worktree>`, then your test command). The branch is checked out in the worktree, so your own
+checkout cannot switch to it until the worktree is gone (after `approve`).
+
+Then answer:
+
+```bash
+flow-factory respond <run-id> --set decision=approve
+flow-factory respond <run-id> --set decision=reject --set note="keep the old constructor"
+flow-factory respond <run-id> --set decision=abort
+```
+
+- `approve`: commits anything left over, removes the worktree and keeps the branch. The run is
+  done.
+- `reject` with a `note`: the note goes to the implementer, who gets another set of rounds (up to
+  `--max-rounds` more), then the gate comes again.
+- `abort`: stops the run and keeps the branch and the worktree, so you can look around.
+
+Without `--set`, `respond` asks for each field.
+
+## When something goes wrong
+
+A run that is `dead` (its process is gone: a killed terminal, a reboot) or `failed` continues
+from its last checkpoint:
+
+```bash
+flow-factory resume <run-id>
+```
+
+`Ctrl-C` in the middle of an agent call is the same as a kill: `resume` continues that call's
+session. If the flow's files changed since the run started, `resume` refuses; `--force` continues
+anyway.
+
+Delete runs you no longer need (their folder, database rows and worktree):
+
+```bash
+flow-factory delete <run-id> --dry-run               # list what would go
+flow-factory delete <run-id> --yes                   # no question asked
+flow-factory delete <run-id> --force --yes           # kills a running run first
+flow-factory delete --older-than 30d                 # done runs not updated for 30 days (12h, 45m)
+flow-factory delete --older-than 30d --include-failed
+```
+
+To see a flow's shape:
+
+```bash
+flow-factory graph implement-review                  # an edge list and Mermaid text
+flow-factory graph implement-review --open           # a local HTML page
+```
+
+## After approval
+
+The branch `ff/<KEY>-…` is yours: merge it, or open an MR from it. Nothing is pushed by the
+factory.
+
+```bash
+git -C ~/scratch/ff-demo log --oneline main..ff/LIB-1-20261116-114335-3228
+git -C ~/scratch/ff-demo merge ff/LIB-1-20261116-114335-3228
+```
