@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from flow_factory.config import IsolationProfile
-from flow_factory.sbx import create_argv, exec_argv, expected_mounts, sandbox_name
+from flow_factory.sbx import create_argv, exec_argv, expected_mounts, merged_env, sandbox_name
 
 pytestmark = pytest.mark.unit
 
@@ -85,9 +85,9 @@ def test_exec_argv_tags_the_command_and_passes_cwd_and_env():
         "-w",
         str(WS / "sub"),
         "-e",
-        "FF_TAG=tag-1",
-        "-e",
         "A=1",
+        "-e",
+        "FF_TAG=tag-1",
         "ff-a",
         "mvn",
         "test",
@@ -97,3 +97,22 @@ def test_exec_argv_tags_the_command_and_passes_cwd_and_env():
 def test_exec_argv_interactive_keeps_stdin_open():
     argv = exec_argv("ff-a", ["cat"], WS, None, "t", interactive=True)
     assert argv[argv.index("ff-a") - 1] == "-i"
+
+
+def test_merged_env_call_wins_over_project_and_the_tag_over_both():
+    merged = merged_env({"A": "project", "B": "project"}, {"B": "call", "FF_TAG": "x"}, "tag-1")
+    assert merged == {"A": "project", "B": "call", "FF_TAG": "tag-1"}
+
+
+def test_exec_argv_passes_project_env_under_the_call_env():
+    argv = exec_argv(
+        "ff-a",
+        ["env"],
+        WS,
+        {"B": "call"},
+        "t",
+        interactive=False,
+        project_env={"A": "p", "B": "p"},
+    )
+    envs = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
+    assert envs == ["A=p", "B=call", "FF_TAG=t"]

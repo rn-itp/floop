@@ -180,3 +180,16 @@ def test_stage_uses_the_folder_in_place(tmp_path):
 def _alive(pid: int) -> bool:
     ps = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
     return ps.returncode == 0 and not ps.stdout.strip().startswith("Z")
+
+
+def test_project_env_reaches_run_and_spawn_and_the_call_env_overrides_it(tmp_path):
+    ex = LocalExecutor(env={"FF_P": "project", "FF_Q": "project"})
+    done = ex.run(["sh", "-c", 'echo "$FF_P $FF_Q"'], cwd=tmp_path, env={"FF_Q": "call"})
+    assert done.stdout == "project call\n"
+    with ex.spawn(
+        ["sh", "-c", 'echo "$FF_P $FF_Q"'],
+        cwd=tmp_path,
+        stderr_path=tmp_path / "err",
+        env={"FF_Q": "call"},
+    ) as proc:
+        assert proc.stdout.read() == "project call\n"

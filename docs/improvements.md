@@ -27,8 +27,6 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
   `interrupt()`, which stays `waiting` forever, and the re-run on `respond`, `done`), both 0.0s.
   Show one row: `human_check  waited 6m12s  answered`, the wait being from the interrupt to the
   answer. (Next, decided by Razvan.)
-- **A sandbox's `.venv` in the worktree**: the agent's `uv` writes a Linux `.venv` into the
-  worktree, which host `uv run` then replaces (and back). Harmless, about 1 s each way.
 - **`docker` executor** (needed on WSL if sbx does not run there).
 - **Network rules per isolation profile** (e.g. `network_deny = [...]`, applied with
   `sbx create --deny-network`, which can only narrow the global policy). Today every sandbox

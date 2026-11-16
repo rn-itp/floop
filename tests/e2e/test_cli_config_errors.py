@@ -35,3 +35,12 @@ def test_broken_config_exits_2(tmp_path):
     assert result.returncode == 2
     assert "config.toml" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+def test_project_env_with_a_factory_name_exits_2(tmp_path):
+    (tmp_path / "config.toml").write_text('flow_paths = []\n[project."/p"]\nenv = { FF_X = "1" }\n')
+    result = run_cli(tmp_path, "status")
+    assert result.returncode == 2
+    assert result.stderr.startswith("error:")
+    assert "FF_X" in result.stderr
+    assert "Traceback" not in result.stderr
