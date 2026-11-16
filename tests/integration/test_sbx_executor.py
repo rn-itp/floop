@@ -85,12 +85,12 @@ def test_run_passes_env_stdin_stderr_and_exit_codes(rw, project):
 
 def test_run_sees_the_project_env_and_the_call_env_wins(config, project, rw):
     with_env = dataclasses.replace(
-        config, projects={project: ProjectSettings(env={"FF_P": "project", "FF_Q": "project"})}
+        config, projects={project: ProjectSettings(env={"PROJ_P": "project", "PROJ_Q": "project"})}
     )
     ex = executor_for(with_env, "rw", project)
     assert ex.name == rw.name  # env is per command, not per sandbox
     ex.ensure_ready()
-    done = ex.run(["sh", "-c", 'echo "$FF_P $FF_Q"'], cwd=project, env={"FF_Q": "call"})
+    done = ex.run(["sh", "-c", 'echo "$PROJ_P $PROJ_Q"'], cwd=project, env={"PROJ_Q": "call"})
     assert done.stdout == "project call\n"
 
 
