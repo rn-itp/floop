@@ -2,6 +2,7 @@
 
 For someone who knows git, a terminal and Claude Code. This guide describes what exists today; the
 reasoning is in [`design.md`](design.md) (the source of truth). Next: [`usage.md`](usage.md).
+The same visually, with a checklist and an annotated config: [`explainers/setup.html`](explainers/setup.html).
 
 ## Prerequisites
 

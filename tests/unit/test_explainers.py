@@ -1,0 +1,102 @@
+# ABOUTME: Unit tests for the HTML explainers in docs/explainers: finding `flow-factory` commands in
+# ABOUTME: HTML; every page has ABOUTME lines, loads nothing remote and links to real pages.
+import re
+
+import pytest
+
+from ..explainers import EXPLAINERS, html_command_lines, local_links, remote_loads
+
+pytestmark = pytest.mark.unit
+
+
+def test_finds_a_command_in_a_code_element_and_stops_at_its_end():
+    html = "<p>Then <code>flow-factory respond &lt;run&gt; --set x=1</code>, and later --force.</p>"
+    assert html_command_lines(html) == ["flow-factory respond <run> --set x=1"]
+
+
+def test_finds_commands_across_pre_lines_and_continuations():
+    html = (
+        '<pre><span class="g">$</span> flow-factory run toy \\\n'
+        '    --rounds 3 <span class="pin">1</span> \\\n    --sleep 0\n'
+        "flow-factory status   # all runs</pre>"
+    )
+    assert html_command_lines(html) == [
+        "flow-factory run toy --rounds 3 --sleep 0",
+        "flow-factory status",
+    ]
+
+
+def test_finds_commands_in_script_strings():
+    html = (
+        "<script>const A = ['flow-factory respond <run> --set decision=reject \\\\\\n"
+        '  --set note="x"\', "flow-factory abort\\nflow-factory delete <run> --yes"];</script>'
+    )
+    assert html_command_lines(html) == [
+        'flow-factory respond <run> --set decision=reject --set note="x"',
+        "flow-factory delete <run> --yes",
+    ]
+
+
+def test_finds_commands_in_markup_inside_script_strings():
+    html = (
+        '<script>const T = "then <code>flow-factory respond &lt;run&gt; --set a=b</code>.";'
+        "</script>"
+    )
+    assert html_command_lines(html) == ["flow-factory respond <run> --set a=b"]
+
+
+def test_ignores_words_that_are_not_commands():
+    html = '<nav><a href="index.html">flow-factory explainers</a></nav><p>flow-factory --help</p>'
+    assert html_command_lines(html) == []
+
+
+def test_remote_loads_are_found():
+    html = (
+        '<script src="https://cdn.example/x.js"></script><link href="//fonts.example/a.css">'
+        "<style>@import url(http://x/y.css);</style><img src='x.png'>"
+    )
+    assert len(remote_loads(html)) == 3
+    assert remote_loads('<a href="index.html">x</a><img src="data:image/png;base64,AA">') == []
+
+
+def test_local_links_drop_fragments_and_skip_remote_and_anchors():
+    html = '<a href="run-flow.html#step=3">a</a><a href="#gate">b</a><a href="https://x.y">c</a>'
+    assert local_links(html) == ["run-flow.html"]
+
+
+def test_there_are_five_pages():
+    assert sorted(p.name for p in EXPLAINERS) == [
+        "architecture.html",
+        "index.html",
+        "run-flow.html",
+        "setup.html",
+        "usage.html",
+    ]
+
+
+@pytest.mark.parametrize("page", EXPLAINERS, ids=lambda p: p.name)
+def test_page_starts_with_two_aboutme_lines(page):
+    head = page.read_text().splitlines()[:4]
+    assert sum(1 for line in head if "ABOUTME: " in line) == 2
+
+
+@pytest.mark.parametrize("page", EXPLAINERS, ids=lambda p: p.name)
+def test_page_loads_nothing_from_the_network(page):
+    assert remote_loads(page.read_text()) == []
+
+
+@pytest.mark.parametrize("page", EXPLAINERS, ids=lambda p: p.name)
+def test_page_links_only_to_pages_that_exist(page):
+    for link in local_links(page.read_text()):
+        assert (page.parent / link).is_file(), f"{page.name} links to missing {link}"
+
+
+def test_the_index_links_every_other_page():
+    index = next(p for p in EXPLAINERS if p.name == "index.html")
+    linked = set(local_links(index.read_text()))
+    assert {p.name for p in EXPLAINERS} - {"index.html"} <= linked
+
+
+def test_every_page_has_a_dark_scheme():
+    for page in EXPLAINERS:
+        assert re.search(r"prefers-color-scheme:\s*dark", page.read_text()), page.name

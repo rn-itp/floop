@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<!-- ABOUTME: Start page of the flow-factory explainers: what flow-factory is in one picture, and
+     ABOUTME: links to the four visual explainers (run flow, architecture, setup, usage). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flow-factory · Explainers</title>
+<style>
+:root {
+  --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #6b6560; --line: #d6d3d1;
+  --soft: #f1efed; --accent: #2563eb; --accent-soft: #dbe7fd; --agent: #7c3aed;
+  --agent-soft: #ede5fd; --human: #c2410c; --human-soft: #fde8dc; --ok: #15803d; --ok-soft: #dcf3e3;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161514; --panel: #1f1d1c; --ink: #ecebea; --muted: #a29d98; --line: #3a3735;
+    --soft: #282624; --accent: #6b9bf7; --accent-soft: #1d2b47; --agent: #a78bfa;
+    --agent-soft: #2c2342; --human: #f08a55; --human-soft: #3d2618; --ok: #4ade80; --ok-soft: #173322;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 1120px; margin: 0 auto; padding: 48px 24px 80px; }
+h1 { font-size: 40px; margin: 0 0 8px; letter-spacing: -0.02em; }
+p.lead { font-size: 19px; color: var(--muted); max-width: 780px; margin: 0 0 32px; }
+code { font-family: var(--mono); font-size: 0.9em; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.hero { padding: 20px 24px; margin-bottom: 36px; }
+.hero svg { width: 100%; height: auto; display: block; }
+.box { fill: var(--soft); stroke: var(--line); stroke-width: 1.5; }
+.box.agent { fill: var(--agent-soft); stroke: var(--agent); }
+.box.human { fill: var(--human-soft); stroke: var(--human); }
+.box.out { fill: var(--ok-soft); stroke: var(--ok); }
+.t { font: 600 14px var(--mono); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+.ts { font: 12px -apple-system, sans-serif; fill: var(--muted); text-anchor: middle; }
+.e { fill: none; stroke: var(--muted); stroke-width: 1.6; marker-end: url(#a); }
+.loop { fill: none; stroke: var(--agent); stroke-width: 1.6; marker-end: url(#aa); stroke-dasharray: 5 4; }
+.sbx { fill: none; stroke: var(--line); stroke-dasharray: 6 4; stroke-width: 1.5; }
+.pages { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+@media (max-width: 760px) { .pages { grid-template-columns: 1fr; } }
+a.page { display: block; padding: 22px 24px; text-decoration: none; color: inherit; transition: border-color .2s, transform .2s; }
+a.page:hover { border-color: var(--accent); transform: translateY(-2px); }
+a.page .n { font: 600 12px var(--mono); color: var(--accent); }
+a.page h2 { margin: 4px 0 6px; font-size: 21px; }
+a.page p { margin: 0; color: var(--muted); font-size: 15px; }
+a.page .has { margin-top: 12px; font-size: 13px; color: var(--muted); }
+a.page .has span { display: inline-block; background: var(--soft); border-radius: 999px; padding: 2px 9px; margin: 2px 4px 2px 0; }
+.text { margin-top: 36px; font-size: 14.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<h1>flow-factory</h1>
+<p class="lead">A small, fully local software factory. It runs <b>flows</b>: agent calls, deterministic steps,
+review loops and human gates, durably on LangGraph and SQLite, with every agent, test and git command
+inside a Docker Sandbox.</p>
+
+<section class="card hero">
+  <svg viewBox="0 0 1040 216" role="img" aria-label="A plan goes in, agents loop in a sandbox, you decide at the gate, a branch comes out">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+      <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--agent)"/></marker>
+    </defs>
+    <rect class="box human" x="10" y="70" width="130" height="56" rx="10"/><text class="t" x="75" y="98">plan.mdx</text>
+    <text class="ts" x="75" y="146">you write it</text>
+    <path class="e" d="M140,98 L196,98"/>
+    <rect class="sbx" x="200" y="20" width="520" height="186" rx="16"/>
+    <text class="ts" x="460" y="42">a sandbox per project · tests and commits by the flow</text>
+    <rect class="box agent" x="230" y="70" width="140" height="56" rx="10"/><text class="t" x="300" y="98">implementer</text>
+    <path class="e" d="M370,98 L410,98"/>
+    <rect class="box" x="414" y="70" width="100" height="56" rx="10"/><text class="t" x="464" y="98">test+commit</text>
+    <path class="e" d="M514,98 L552,98"/>
+    <rect class="box agent" x="556" y="70" width="140" height="56" rx="10"/><text class="t" x="626" y="98">reviewer</text>
+    <path class="loop" d="M626,126 C626,168 300,168 300,130"/>
+    <text class="ts" x="463" y="190">revise: findings go back</text>
+    <path class="e" d="M720,98 L766,98"/>
+    <rect class="box human" x="770" y="70" width="110" height="56" rx="10"/><text class="t" x="825" y="98">you: gate</text>
+    <text class="ts" x="825" y="146">approve · reject · abort</text>
+    <path class="e" d="M880,98 L916,98"/>
+    <rect class="box out" x="920" y="70" width="110" height="56" rx="10"/><text class="t" x="975" y="98">branch</text>
+    <text class="ts" x="975" y="146">yours to merge</text>
+  </svg>
+</section>
+
+<div class="pages">
+  <a class="card page" href="run-flow.html">
+    <div class="n">1</div><h2>How a run flows</h2>
+    <p>Step through one implement-review run, node by node, and watch the ledger, commits and artifacts change.</p>
+    <div class="has"><span>interactive graph</span><span>findings ledger</span><span>gate answers</span></div>
+  </a>
+  <a class="card page" href="architecture.html">
+    <div class="n">2</div><h2>Architecture &amp; isolation</h2>
+    <p>The layers from CLI to sandbox, what each sandbox can see, who decides which setting, and one agent call step by step.</p>
+    <div class="has"><span>clickable layers</span><span>sandbox views</span><span>durability</span></div>
+  </a>
+  <a class="card page" href="setup.html">
+    <div class="n">3</div><h2>Setup walkthrough</h2>
+    <p>From nothing to your first run at a gate: a checklist that saves your progress, plus config.toml line by line.</p>
+    <div class="has"><span>checklist</span><span>annotated config</span><span>template chooser</span></div>
+  </a>
+  <a class="card page" href="usage.html">
+    <div class="n">4</div><h2>Day-to-day usage</h2>
+    <p>Writing a plan, reading <code>status</code> and <code>show</code>, what to answer at a gate, and recovering runs.</p>
+    <div class="has"><span>annotated output</span><span>gate helper</span><span>recovery</span></div>
+  </a>
+</div>
+
+<p class="text">These pages are self-contained and load nothing from the network. The same material as text:
+<code>docs/setup.md</code> and <code>docs/usage.md</code>; every decision and its reasoning:
+<code>docs/design.md</code>.</p>
+</main>
+</body>
+</html>
