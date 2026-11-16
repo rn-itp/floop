@@ -11,8 +11,6 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
 - **Open MR step** (`glab mr create`) at the end of `implement-review`.
 - **Plan and plan-review flow** (plan → review → human check) in front of `implement-review`.
 - Reviewer may flag "deviates from the plan, a human should decide" as its own kind of finding.
-- **Reviewer checks the tests itself**: in FF-1 it only read the diff and trusted the reported
-  test result. Ask it to read `test-rN.txt` and the new tests, or to run the new tests.
 
 ## Factory
 

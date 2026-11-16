@@ -19,7 +19,7 @@ from .schemas import ImplementerOutput, ReviewerOutput
 
 READWRITE = "workspace-readwrite"
 DIFF_LIMIT = 60_000
-TEST_TAIL = 3_000
+TEST_LIMIT = 20_000
 
 
 class Args(BaseModel):
@@ -178,7 +178,7 @@ def build(ctx: FlowContext) -> StateGraph:
         stat, patch = steps.diff_since(executor(state), Path(state["worktree"]), state["base_sha"])
         ctx.write_artifact(f"diff-r{state['round']}.patch", patch)
         diff = patch if len(patch) <= DIFF_LIMIT else patch[:DIFF_LIMIT] + "\n[diff truncated]"
-        tests = read(state["test_artifact"])[-TEST_TAIL:]
+        tests = steps.test_excerpt(read(state["test_artifact"]), TEST_LIMIT)
         result = ctx.agent.run(
             "reviewer",
             {
@@ -188,6 +188,7 @@ def build(ctx: FlowContext) -> StateGraph:
                 "base_sha": state["base_sha"],
                 "plan": read(state["plan"]),
                 "diff": diff or "(no changes)",
+                "test_cmd": args.test_cmd,
                 "tests": ("passed" if state["test_passed"] else "FAILED") + f"\n\n{tests}",
                 "ledger": json.dumps(state["ledger"], indent=2) if state["ledger"] else "Empty.",
             },
