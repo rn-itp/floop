@@ -6,6 +6,7 @@ import re
 from .conftest import REPO
 
 EXPLAINERS = sorted((REPO / "docs" / "explainers").glob("*.html"))
+EXAMPLE_FLOWS = REPO / "docs" / "examples" / "flows"
 COMMANDS = {"list", "run", "status", "show", "respond", "resume", "graph", "delete"}
 
 _SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script>", re.DOTALL)
@@ -18,6 +19,9 @@ _REMOTE = [
     re.compile(r"""url\(\s*["']?(?:https?:)?//""", re.IGNORECASE),
     re.compile(r"""@import\s+["'](?:https?:)?//""", re.IGNORECASE),
 ]
+_SHOWN = re.compile(
+    r'<pre class="code"[^>]*\bdata-(file|from)="([^"]+)"[^>]*>(.*?)</pre>', re.DOTALL
+)
 _HREF = re.compile(r"""\bhref\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 
 
@@ -58,3 +62,9 @@ def local_links(page: str) -> list[str]:
             continue
         links.append(target.split("#", 1)[0])
     return links
+
+
+def shown_code(page: str) -> list[tuple[str, str, str]]:
+    """The example code a page shows: (`file` or `from`, the path under docs/examples/flows,
+    the text). `file` blocks show a whole file, `from` blocks a piece of one."""
+    return [(kind, path, html_lib.unescape(text)) for kind, path, text in _SHOWN.findall(page)]

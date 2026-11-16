@@ -4,7 +4,14 @@ import re
 
 import pytest
 
-from ..explainers import EXPLAINERS, html_command_lines, local_links, remote_loads
+from ..explainers import (
+    EXAMPLE_FLOWS,
+    EXPLAINERS,
+    html_command_lines,
+    local_links,
+    remote_loads,
+    shown_code,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -64,10 +71,11 @@ def test_local_links_drop_fragments_and_skip_remote_and_anchors():
     assert local_links(html) == ["run-flow.html"]
 
 
-def test_there_are_five_pages():
+def test_there_are_six_pages():
     assert sorted(p.name for p in EXPLAINERS) == [
         "architecture.html",
         "index.html",
+        "new-flow.html",
         "run-flow.html",
         "setup.html",
         "usage.html",
@@ -89,6 +97,39 @@ def test_page_loads_nothing_from_the_network(page):
 def test_page_links_only_to_pages_that_exist(page):
     for link in local_links(page.read_text()):
         assert (page.parent / link).is_file(), f"{page.name} links to missing {link}"
+
+
+def test_shown_code_finds_whole_files_and_pieces():
+    html = (
+        '<pre class="code" data-file="a/flow.py">x = 1 &lt; 2</pre>'
+        '<pre class="code" data-tab="t" data-from="a/routes.py">def f():</pre><pre>skip</pre>'
+    )
+    assert shown_code(html) == [
+        ("file", "a/flow.py", "x = 1 < 2"),
+        ("from", "a/routes.py", "def f():"),
+    ]
+
+
+NEW_FLOW = next(p for p in EXPLAINERS if p.name == "new-flow.html")
+SHOWN = shown_code(NEW_FLOW.read_text())
+
+
+def test_the_new_flow_page_shows_the_example_flows():
+    assert {path for _, path, _ in SHOWN} >= {
+        "hello/flow.py",
+        "release_notes/flow.py",
+        "release_notes/routes.py",
+        "tests/test_release_notes.py",
+    }
+
+
+@pytest.mark.parametrize(("kind", "path", "text"), SHOWN, ids=[f"{k}:{p}" for k, p, _ in SHOWN])
+def test_code_on_the_new_flow_page_matches_the_example(kind, path, text):
+    source = (EXAMPLE_FLOWS / path).read_text()
+    if kind == "file":
+        assert text == source.rstrip("\n"), f"{path} on the page differs from the file"
+    else:
+        assert text in source, f"a piece of {path} on the page is not in the file"
 
 
 def test_the_index_links_every_other_page():
