@@ -47,7 +47,8 @@ isolation, for debugging the factory (`min_executor = "sbx"` refuses it).
 See:
 
 - [`docs/explainers/index.html`](docs/explainers/index.html): visual explainers (open in a browser):
-  how a run flows, architecture and isolation, setup, day-to-day usage
+  how a run flows, architecture and isolation, setup, day-to-day usage, writing a new flow
+- [`docs/examples/flows/`](docs/examples/flows/): example flows from that explainer, with their tests
 - [`docs/setup.md`](docs/setup.md): installing, sbx and `config.toml`
 - [`docs/usage.md`](docs/usage.md): writing a plan, running, following and answering a run
 - [`docs/design.md`](docs/design.md): every decision and its reasoning (source of truth)

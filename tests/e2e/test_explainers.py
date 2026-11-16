@@ -1,11 +1,25 @@
 # ABOUTME: E2E check that every `flow-factory` command the HTML explainers show names a real command
 # ABOUTME: and only options its --help lists (no LLM, the CLI as a process).
+from pathlib import Path
+
 import pytest
 
-from ..explainers import EXPLAINERS, html_command_lines
+from ..conftest import REPO
+from ..explainers import EXAMPLE_FLOWS, EXPLAINERS, html_command_lines
 from ..guides import split_command
 
 pytestmark = pytest.mark.e2e
+
+
+@pytest.fixture
+def ff_home(tmp_path: Path) -> Path:
+    """The shipped flows and the example flows, so `run <flow> --help` works for both."""
+    home = tmp_path / "ff-home"
+    home.mkdir()
+    paths = ", ".join(f'"{p.as_posix()}"' for p in (REPO / "flows", EXAMPLE_FLOWS))
+    (home / "config.toml").write_text(f"flow_paths = [{paths}]\n")
+    return home
+
 
 LINES = [(p.name, line) for p in EXPLAINERS for line in html_command_lines(p.read_text())]
 

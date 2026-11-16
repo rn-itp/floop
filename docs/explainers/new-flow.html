@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<!-- ABOUTME: Visual guide to writing a new flow: what a flow folder holds, the building blocks
+     ABOUTME: (commands, artifacts, agents, gates, loops, parallel, cleanup), a worked example, testing. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flow-factory · Writing a new flow</title>
+<style>
+:root {
+  --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #6b6560; --line: #d6d3d1;
+  --soft: #f1efed; --accent: #2563eb; --accent-soft: #dbe7fd; --agent: #7c3aed;
+  --agent-soft: #ede5fd; --human: #c2410c; --human-soft: #fde8dc; --ok: #15803d;
+  --ok-soft: #dcf3e3; --warn: #b45309; --warn-soft: #fdf0d5; --bad: #b91c1c; --bad-soft: #fde2e2;
+  --term: #1c1917; --term-ink: #ecebea; --term-muted: #a29d98;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161514; --panel: #1f1d1c; --ink: #ecebea; --muted: #a29d98; --line: #3a3735;
+    --soft: #282624; --accent: #6b9bf7; --accent-soft: #1d2b47; --agent: #a78bfa;
+    --agent-soft: #2c2342; --human: #f08a55; --human-soft: #3d2618; --ok: #4ade80;
+    --ok-soft: #173322; --warn: #f2b84b; --warn-soft: #3a2c12; --bad: #f87171; --bad-soft: #3d1c1c;
+    --term: #0f0e0d;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 80px; }
+nav.top { font-size: 14px; color: var(--muted); margin-bottom: 24px; }
+nav.top a { color: var(--accent); text-decoration: none; }
+h1 { font-size: 34px; margin: 0 0 8px; letter-spacing: -0.02em; }
+h2 { font-size: 24px; margin: 56px 0 8px; letter-spacing: -0.01em; }
+h3 { font-size: 19px; margin: 0 0 4px; }
+p.lead { font-size: 18px; color: var(--muted); max-width: 780px; margin: 0 0 28px; }
+p.sub { color: var(--muted); max-width: 800px; margin: 0 0 20px; }
+code { white-space: nowrap; font-family: var(--mono); font-size: 0.9em; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+footer { margin-top: 64px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+footer a, p a, li a { color: var(--accent); }
+.code { background: var(--term); color: var(--term-ink); border-radius: 10px; padding: 12px 14px; font: 13px/1.6 var(--mono); overflow-x: auto; margin: 0; white-space: pre; }
+.code + .code { margin-top: 10px; }
+.code .c { color: var(--term-muted); }
+.code .p { color: #86efac; user-select: none; }
+.cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
+.rules { margin: 0; padding-left: 18px; font-size: 15px; }
+.rules li { margin-bottom: 6px; }
+.note, .trap, .gap { font-size: 14.5px; border-radius: 10px; padding: 12px 14px; margin-top: 12px; }
+.note { background: var(--accent-soft); }
+.note b { color: var(--accent); }
+.trap { background: var(--warn-soft); }
+.trap b { color: var(--warn); }
+.gap { background: var(--soft); }
+.gap b { color: var(--muted); }
+.label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 14px 0 6px; }
+
+/* needs picker */
+.picker { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 0; }
+@media (max-width: 900px) { .picker { grid-template-columns: 1fr; } }
+.needs { padding: 18px 20px; }
+.need { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+.need:hover { background: var(--soft); }
+.need input { margin-top: 4px; accent-color: var(--accent); }
+.need b { display: block; font-size: 15px; }
+.need span { color: var(--muted); font-size: 13.5px; }
+.need.fixed { cursor: default; }
+.need.fixed:hover { background: none; }
+#tree { white-space: pre; }
+.tree { background: var(--term); color: var(--term-ink); border-radius: 0 12px 12px 0; padding: 18px 20px; font: 13.5px/1.75 var(--mono); }
+@media (max-width: 900px) { .tree { border-radius: 0 0 12px 12px; } }
+.tree .d { color: #93c5fd; } .tree .c { color: var(--term-muted); } .tree .new { color: #86efac; }
+.tree .read { margin-top: 14px; font-family: -apple-system, sans-serif; font-size: 13.5px; color: var(--term-muted); }
+.tree .read a { color: #93c5fd; margin-right: 10px; white-space: nowrap; }
+
+/* blocks */
+.block { padding: 20px 22px; margin-bottom: 18px; transition: opacity .25s; scroll-margin-top: 16px; }
+.block.dim { opacity: .45; }
+.block .kicker { font: 600 12px var(--mono); color: var(--accent); }
+.block .why { color: var(--muted); margin: 0 0 14px; font-size: 15px; }
+/* In a block the code gets the full width (nothing cut off); the rules sit below it in two columns. */
+.block .cols { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.block .rules { columns: 2; column-gap: 32px; }
+.block .rules li { break-inside: avoid; }
+@media (max-width: 860px) { .block .rules { columns: 1; } }
+.rules code { white-space: normal; }
+.chip { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-left: 8px; vertical-align: 2px; }
+.chip.agent { background: var(--agent-soft); color: var(--agent); }
+.chip.human { background: var(--human-soft); color: var(--human); }
+.chip.det { background: var(--soft); color: var(--muted); }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+td code { white-space: nowrap; }
+
+/* graph */
+.graph svg { width: 100%; height: auto; display: block; }
+.box { fill: var(--soft); stroke: var(--line); stroke-width: 1.5; }
+.box.agent { fill: var(--agent-soft); stroke: var(--agent); }
+.box.human { fill: var(--human-soft); stroke: var(--human); }
+.box.end { fill: var(--ok-soft); stroke: var(--ok); }
+.t { font: 600 14px var(--mono); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+.ts { font: 12px -apple-system, sans-serif; fill: var(--muted); text-anchor: middle; }
+.e { fill: none; stroke: var(--muted); stroke-width: 1.6; marker-end: url(#a); }
+.loop { fill: none; stroke: var(--human); stroke-width: 1.6; marker-end: url(#ah); stroke-dasharray: 5 4; }
+
+/* files */
+.files { display: grid; grid-template-columns: 230px minmax(0, 1fr); }
+@media (max-width: 860px) { .files { grid-template-columns: 1fr; } }
+.filelist { padding: 12px; border-right: 1px solid var(--line); }
+.filelist button {
+  display: block; width: 100%; text-align: left; font: 13px var(--mono); padding: 6px 10px; border-radius: 8px;
+  border: 0; background: none; color: var(--ink); cursor: pointer;
+}
+.filelist button:hover { background: var(--soft); }
+.filelist button.on { background: var(--accent-soft); color: var(--accent); }
+.filelist .grp { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 10px 10px 4px; }
+.fileview { padding: 14px; min-width: 0; }
+.fileview .about { font-size: 14px; color: var(--muted); margin: 0 0 10px; }
+.fileview pre.code { display: none; max-height: 560px; overflow: auto; }
+.fileview pre.code.on { display: block; }
+
+/* lifecycle */
+.loopsteps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+@media (max-width: 860px) { .loopsteps { grid-template-columns: 1fr 1fr; } }
+.ls { padding: 14px; }
+.ls b { font: 600 14px var(--mono); display: block; margin-bottom: 4px; }
+.ls span { font-size: 13.5px; color: var(--muted); }
+.ls .n { font: 600 12px var(--mono); color: var(--accent); }
+.tests { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.tests code { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 860px) { .tests { grid-template-columns: 1fr; } }
+.tests .card { padding: 16px 18px; }
+.tests h3 { font-size: 17px; }
+.tests p { font-size: 14.5px; margin: 4px 0 0; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<nav class="top"><a href="index.html">flow-factory explainers</a> › Writing a new flow</nav>
+<h1>Writing a new flow</h1>
+<p class="lead">A flow is a folder with a <code>flow.py</code>. It can be a single step, or a graph of commands,
+agent calls, loops, parallel branches and human gates. This page shows each piece on its own, so you
+only take the pieces your flow needs.</p>
+
+<h2>What does your flow need?</h2>
+<p class="sub">Tick what your flow does. The folder on the right grows with it, and the sections you
+don't need fade out below.</p>
+<section class="card picker">
+  <div class="needs" id="needs">
+    <label class="need fixed"><input type="checkbox" checked disabled><div><b>Arguments and a graph</b><span>Every flow: <code>Args</code> and <code>build(ctx)</code> in <code>flow.py</code>, and its tests.</span></div></label>
+    <label class="need"><input type="checkbox" data-n="commands"><div><b>Runs commands in a project</b><span>git, tests, a build: anything that runs the project's code.</span></div></label>
+    <label class="need"><input type="checkbox" data-n="artifacts"><div><b>Produces files</b><span>Logs, diffs, a page for a human, anything too big for the state.</span></div></label>
+    <label class="need"><input type="checkbox" data-n="agents"><div><b>Calls an agent</b><span>A Claude Code session with its own role, prompt, tools and sandbox.</span></div></label>
+    <label class="need"><input type="checkbox" data-n="gates"><div><b>Waits for a human</b><span>Pauses until someone answers; holds no process meanwhile.</span></div></label>
+    <label class="need"><input type="checkbox" data-n="routing"><div><b>Branches or loops</b><span>Picks the next step from the state: retry, revise, stop.</span></div></label>
+    <label class="need"><input type="checkbox" data-n="parallel"><div><b>Does things in parallel</b><span>Two steps at once that meet again later.</span></div></label>
+    <label class="need"><input type="checkbox" data-n="cleanup"><div><b>Leaves things behind</b><span>A worktree, a branch, a sandbox file that <code>delete</code> should remove.</span></div></label>
+  </div>
+  <div class="tree"><div id="tree"></div><div class="read" id="read"></div></div>
+</section>
+
+<h2 id="where">Where a flow lives</h2>
+<p class="sub">Any folder you list in <code>flow_paths</code>. Each subfolder with a <code>flow.py</code> is a flow;
+anything else is skipped, so a <code>tests/</code> folder can sit next to your flows.</p>
+<div class="cols">
+  <pre class="code"><span class="c"># ~/.flow-factory/config.toml</span>
+flow_paths = [
+  "~/Repos/WorkRepos/flow-factory/flows",   <span class="c"># the shipped flows</span>
+  "~/my-flows",                             <span class="c"># yours</span>
+]
+
+<span class="c"># ~/my-flows/</span>
+release_notes/        <span class="c"># → the flow "release-notes"</span>
+  flow.py
+  ...
+tests/                <span class="c"># no flow.py: skipped</span>
+  test_release_notes.py</pre>
+  <ul class="rules">
+    <li>The flow's name is the folder's with <code>_</code> → <code>-</code>: <code>release_notes</code> runs as <code>release-notes</code>.</li>
+    <li>The same name in two folders is an error naming both. Nothing silently wins.</li>
+    <li><code>flow-factory list</code> shows every flow with its arguments, or the error that stops it from loading. A broken flow doesn't break the others.</li>
+    <li><code>flow.py</code> is imported as the package <code>flow_factory_flows.&lt;folder&gt;</code>, so files next to it are imported <b>relatively</b>: <code>from .routes import after_check</code>.</li>
+    <li>At run start the whole folder is hashed. Edit it while a run waits and <code>respond</code>/<code>resume</code> ask for <code>--force</code>.</li>
+  </ul>
+</div>
+
+<h2 id="smallest">The smallest flow</h2>
+<p class="sub">Two names make a flow: a pydantic <code>Args</code> and a <code>build(ctx)</code> that returns a LangGraph
+<code>StateGraph</code>. This one runs as-is:</p>
+<div class="cols">
+<pre class="code" data-file="hello/flow.py"># ABOUTME: The smallest flow: one node that writes one artifact.
+# ABOUTME: Shown in the new-flow explainer as the least a flow needs.
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel
+
+from flow_factory.context import FlowContext
+
+
+class Args(BaseModel):
+    """Say hello."""
+
+
+def build(ctx: FlowContext) -&gt; StateGraph:
+    def hello(state: dict) -&gt; dict:
+        return {"page": ctx.write_artifact("hello.txt", "hello\n")}
+
+    graph = StateGraph(dict)
+    graph.add_node("hello", hello)
+    graph.add_edge(START, "hello")
+    graph.add_edge("hello", END)
+    return graph</pre>
+  <ul class="rules">
+    <li>The <code>Args</code> docstring is the flow's description in <code>flow-factory list</code>.</li>
+    <li><code>build(ctx)</code> also runs for <code>flow-factory graph</code>, which only draws the graph. Then <code>ctx.args</code>, the run folder and <code>ctx.agent</code> are <code>None</code>, so do argument-dependent work <b>inside the nodes</b>, not in <code>build</code>.</li>
+    <li>A node gets the state and returns only the keys it changes.</li>
+    <li>Run it with <code>flow-factory run hello</code>: one step, then <code>run hello-… done</code>, and <code>hello.txt</code> in the run's <code>artifacts/</code>.</li>
+  </ul>
+</div>
+
+<h2 id="args">Arguments become CLI options</h2>
+<p class="sub">The factory builds <code>flow-factory run &lt;flow&gt;</code>'s options and <code>--help</code> from <code>Args</code>,
+and validates the input, without knowing what the arguments mean.</p>
+<section class="card" style="padding: 6px 12px;">
+<table>
+  <tr><th>In <code>Args</code></th><th>On the command line</th><th>Note</th></tr>
+  <tr><td><code>since: str = "HEAD~10"</code></td><td><code>--since TEXT</code></td><td><code>foo_bar</code> becomes <code>--foo-bar</code></td></tr>
+  <tr><td><code>rounds: int = 3</code> · <code>limit: float = 0.5</code></td><td><code>--rounds INTEGER</code> · <code>--limit FLOAT</code></td><td></td></tr>
+  <tr><td><code>dry_run: bool = False</code></td><td><code>--dry-run / --no-dry-run</code></td><td></td></tr>
+  <tr><td><code>project: Path</code></td><td><code>--project PATH</code></td><td>No default: required</td></tr>
+  <tr><td><code>audience: Literal["users", "developers"]</code></td><td><code>--audience [users|developers]</code></td><td>A choice</td></tr>
+  <tr><td><code>Field(…, description="…")</code></td><td>the option's help text</td><td></td></tr>
+  <tr><td>any other type (<code>list</code>, <code>dict</code>, a model)</td><td>error when the flow loads</td><td>Pass a file path instead</td></tr>
+</table>
+</section>
+
+<h2 id="blocks">The building blocks</h2>
+<p class="sub">Every code block below is from a working example flow, <code>release-notes</code>: it reads a
+project's git log, has an agent draft release notes, and loops on a human gate until they're
+approved. The whole flow is <a href="#example">further down</a>.</p>
+
+<section class="card block" data-b="state">
+  <div class="kicker">STATE</div>
+  <h3>State: small, structured data</h3>
+  <p class="why">The state is what's checkpointed after every step, so a run survives a crash, a reboot or a gate that waits for days.</p>
+  <div class="cols">
+<pre class="code" data-from="release_notes/flow.py">class State(TypedDict, total=False):
+    round: int
+    log: str
+    authors: list[str]
+    notes: dict
+    session: str
+    page: str
+    decision: str
+    note: str</pre>
+    <ul class="rules">
+      <li>A <code>TypedDict</code> with <code>total=False</code>: nodes fill it in as they go.</li>
+      <li>Keep it small and plain: counters, decisions, ids, short strings, <b>paths</b> to files. Big data goes into artifacts.</li>
+      <li>A node returns only the keys it sets. A returned list <b>replaces</b> the old one; append by returning <code>[*state["x"], new]</code>.</li>
+      <li>Routing functions read only the state, never files.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="card block" data-b="commands" id="commands">
+  <div class="kicker">COMMANDS</div>
+  <h3>Running commands in a project <span class="chip det">deterministic</span></h3>
+  <p class="why">Everything that runs project code goes through an <b>executor</b>: git, tests, builds. Then it runs in the project's sandbox, never as a bare subprocess on your machine.</p>
+  <div class="cols">
+    <div>
+<pre class="code" data-from="release_notes/flow.py">ISOLATION = "workspace-readonly"  # an isolation name config.toml defines</pre>
+<pre class="code" data-from="release_notes/flow.py">    def collect(state: State) -&gt; State:
+        ex = ctx.executor(ISOLATION, args.project)
+        done = run_git(ex, args.project, "log", "--oneline", f"{args.since}..HEAD")
+        rel = ctx.write_artifact("log.txt", done.stdout)
+        return {"round": 0, "log": rel}</pre>
+    </div>
+    <ul class="rules">
+      <li><code>ctx.executor(isolation, workspace)</code>: an isolation <b>name</b> from <code>config.toml</code> (<code>[isolation.&lt;name&gt;]</code>), and the folder that gets mounted. Commands run in it or below it.</li>
+      <li><code>run_git(ex, cwd, *args)</code> adds the safe flags (repo hooks and fsmonitor off) and raises <code>GitError</code> on a non-zero exit.</li>
+      <li>Anything else: <code>ex.run(["sh", "-c", cmd], cwd=…, timeout=…)</code>. It returns <code>Completed(returncode, stdout, stderr)</code> and doesn't raise on a failing command, so you decide what failure means. Past the timeout (default <code>command_timeout_min</code>) it kills the command and raises <code>ExecutorTimeout</code>.</li>
+      <li>Your flow names the isolation; <code>config.toml</code> decides what it means (sbx or local, read-only or not). A flow can't make itself less isolated.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="card block" data-b="artifacts" id="artifacts">
+  <div class="kicker">ARTIFACTS</div>
+  <h3>Artifacts: files, written once</h3>
+  <p class="why">A log, a diff, a page for the human. They live in the run's folder on the host, outside any sandbox mount, so an agent can't edit them.</p>
+  <div class="cols">
+<pre class="code" data-from="release_notes/flow.py">    def render(state: State) -&gt; State:
+        page = render_page(state["notes"], state["authors"])
+        return {"page": ctx.write_artifact(f"notes-r{state['round']}.md", page)}</pre>
+    <ul class="rules">
+      <li><code>ctx.write_artifact(name, content)</code> writes <code>artifacts/&lt;name&gt;</code> and returns that relative path. Store the <b>path</b> in the state.</li>
+      <li>Write-once: put the round in the name (<code>notes-r2.md</code>) so a resumed checkpoint still sees the file as it was. Writing the same content again is fine; different content is an <code>ArtifactExistsError</code>.</li>
+      <li>Read one back with <code>ctx.artifact_path(rel).read_text()</code>.</li>
+      <li>Keep the logic that builds the content in a pure module (<code>render.py</code> here), so it's easy to unit test.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="card block" data-b="agents" id="agents">
+  <div class="kicker">AGENTS</div>
+  <h3>Calling an agent <span class="chip agent">agent</span></h3>
+  <p class="why">One role = one profile in <code>agents/&lt;role&gt;.toml</code> and a prompt template in <code>prompts/</code>. The node calls <code>ctx.agent.run</code>; the factory handles the sandbox, the transcript, the cost and crash recovery.</p>
+  <div class="cols">
+    <div>
+      <div class="label">agents/writer.toml</div>
+<pre class="code" data-file="release_notes/agents/writer.toml">prompt    = "prompts/writer.md"
+model     = "haiku"
+isolation = "workspace-readonly"</pre>
+      <div class="label">prompts/writer.md</div>
+<pre class="code" data-file="release_notes/prompts/writer.md">Write release notes for $audience from this git log. At most 3 bullets, one short line each.
+
+$log</pre>
+    </div>
+    <ul class="rules">
+      <li><code>prompt</code>, <code>model</code> and <code>isolation</code> are required. An unknown key (a typo like <code>[tols]</code>) is an error, not ignored.</li>
+      <li>The prompt's <code>$name</code> placeholders are filled from the call's inputs. A missing input <b>and</b> an unused one are both errors; write a literal dollar sign as <code>$$</code>.</li>
+      <li>Every profile in <code>agents/</code> is checked when a run starts, so a bad one stops the run before anything happens.</li>
+      <li>This writer allows no tools: everything it needs is in the prompt.</li>
+    </ul>
+  </div>
+  <div class="label">The call, in a node</div>
+  <div class="cols">
+<pre class="code" data-from="release_notes/flow.py">    def draft(state: State) -&gt; State:
+        current = state["round"] + 1
+        if current == 1:
+            log = ctx.artifact_path(state["log"]).read_text()
+            inputs = {"log": log, "audience": args.audience}
+            result = ctx.agent.run(
+                "writer", inputs, args.project, Session.new(), Notes, round=current
+            )
+        else:
+            result = ctx.agent.run(
+                "writer_revise",
+                {"note": state["note"]},
+                args.project,
+                Session.resume(state["session"]),
+                Notes,
+                round=current,
+            )
+        return {"round": current, "notes": result.output.model_dump(), "session": result.session_id}</pre>
+    <ul class="rules">
+      <li><code>ctx.agent.run(role, inputs, cwd, session, output_schema, round=…)</code>.</li>
+      <li><b>Output schema:</b> a pydantic model (<code>Notes</code>). The agent answers in that shape, gets one retry if it doesn't, and <code>result.output</code> is the validated object. Without a schema it's the reply text.</li>
+      <li><b>Sessions are explicit:</b> <code>Session.new()</code>, or <code>Session.resume(id)</code> to continue one. Here round 2 resumes the writer's session with a second role, <code>writer_revise</code>, which only carries the human's note.</li>
+      <li><code>round</code> labels the call in <code>show</code> and in its transcript's file name.</li>
+      <li>If the process dies mid-call, the next <code>resume</code> continues that session instead of starting over.</li>
+      <li>Long sessions: <code>compact="auto"</code> on the call, and <code>ctx.agent.compact_before_gate(role, session_id, cwd)</code> before a gate.</li>
+    </ul>
+  </div>
+  <div class="label">Everything a profile can say</div>
+  <div class="cols">
+    <pre class="code">adapter   = "claude"             <span class="c"># default; the only adapter so far</span>
+prompt    = "prompts/fixer.md"
+model     = "sonnet"
+isolation = "workspace-readwrite" <span class="c"># a name; config.toml says what it means</span>
+
+[tools]
+allow = ["Read", "Edit", "Write", "Bash(npm test:*)"]
+deny  = ["WebFetch", "WebSearch", "Bash(git push:*)"]
+
+[mcp]
+servers = {}                     <span class="c"># only these; nothing from your account</span>
+
+[skills]
+dirs = ["skills/style-guide"]    <span class="c"># folders with a SKILL.md, in the flow</span>
+
+[claude]
+permission_mode = "dontAsk"      <span class="c"># default</span>
+settings = ""                    <span class="c"># a JSON settings file in the flow, e.g. hooks</span>
+extra_args = ["--effort", "high"]</pre>
+    <ul class="rules">
+      <li><code>allow</code> isn't a whitelist: Claude Code also runs commands it considers read-only. What must <b>never</b> run goes in <code>deny</code>, which wins.</li>
+      <li>A profile that allows <b>any</b> shell command (<code>Bash</code>) is refused on the <code>local</code> executor unless <code>config.toml</code> sets <code>allow_any_shell_on_local</code>. In a sandbox, the sandbox is the boundary.</li>
+      <li>The run refuses to start rather than ignore a setting it can't honour: an unknown tool name, an <code>extra_args</code> flag outside a short allowlist, a prompt or skill outside the flow folder, an isolation name <code>config.toml</code> doesn't define.</li>
+      <li>Your own <code>~/.claude</code> (CLAUDE.md, memory, connectors) is kept out. The project's own <code>.claude/</code> and <code>CLAUDE.md</code> do load.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="card block" data-b="gates" id="gates">
+  <div class="kicker">GATES</div>
+  <h3>Waiting for a human <span class="chip human">human</span></h3>
+  <p class="why">A gate pauses the run with a message, links to artifacts and an answer schema. No process waits: answer after lunch or after a reboot.</p>
+  <div class="cols">
+    <div>
+<pre class="code" data-from="release_notes/flow.py">class Check(BaseModel):
+    decision: Literal["approve", "revise"]
+    note: str = ""</pre>
+<pre class="code" data-from="release_notes/flow.py">    def check(state: State) -&gt; State:
+        answer = gate(f"Release notes, round {state['round']}.", {"notes": state["page"]}, Check)
+        return {"decision": answer.decision, "note": answer.note}</pre>
+    </div>
+    <ul class="rules">
+      <li>The schema must be a class at <b>module level in <code>flow.py</code></b>: the factory finds it by name when you answer. <code>gate()</code> refuses anything else.</li>
+      <li>You answer with <code>flow-factory respond &lt;run&gt;</code> (it asks for each field) or with <code>--set decision=revise --set note="…"</code>. A value the schema rejects is refused and the run stays as it was.</li>
+      <li>What an answer <b>means</b> is up to your flow: here <code>revise</code> loops back to <code>draft</code>.</li>
+      <li>When a run continues, the gate's node runs again <b>from its start</b>. Put nothing with side effects before <code>gate()</code>: build the page the human reads in its own node (<code>render</code>) before the gate.</li>
+      <li>The answer goes into the state as plain values, not as the model object.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="card block" data-b="routing" id="routing">
+  <div class="kicker">ROUTING</div>
+  <h3>Branches and loops</h3>
+  <p class="why">A conditional edge calls a function on the state and goes where it says. A loop is just an edge back to an earlier node.</p>
+  <div class="cols">
+    <div>
+      <div class="label">routes.py</div>
+<pre class="code" data-from="release_notes/routes.py">def after_check(state: dict) -&gt; str:
+    return "draft" if state["decision"] == "revise" else END</pre>
+      <div class="label">flow.py</div>
+<pre class="code" data-from="release_notes/flow.py">    graph.add_conditional_edges("check", after_check, ["draft", END])</pre>
+    </div>
+    <ul class="rules">
+      <li>Keep routing functions <b>pure</b> and in their own module: state in, node name out. They're the logic with the most cases, so unit test them on their own.</li>
+      <li>List every destination (<code>["draft", END]</code>): <code>graph</code> needs it to draw the edges.</li>
+      <li>Count rounds in the state and use them in artifact names. Bound loops that no human ends, with a round limit in <code>Args</code>.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="card block" data-b="parallel" id="parallel">
+  <div class="kicker">PARALLEL</div>
+  <h3>Doing things in parallel</h3>
+  <p class="why">Two edges out of one node run both targets in the same step. Here <code>authors</code> (git) and <code>draft</code> (the agent) run side by side and meet again at <code>render</code>.</p>
+  <div class="cols">
+<pre class="code" data-from="release_notes/flow.py">    graph.add_edge("collect", "authors")
+    graph.add_edge("collect", "draft")
+    graph.add_edge("authors", "render")
+    graph.add_edge("draft", "render")</pre>
+    <div>
+      <div class="trap"><b>Trap: a join that never fires again.</b> LangGraph also has <code>add_edge(["authors", "draft"], "render")</code>, which waits for <b>both</b> every time. After a <code>revise</code> only <code>draft</code> runs, so <code>render</code> never runs and the run ends <code>done</code> without asking you again. Plain edges, as above, run <code>render</code> once both finish in the same step, and again when <code>draft</code> alone finishes.</div>
+      <div class="note"><b>Two parallel branches write different keys.</b> If both set the same key in the same step, LangGraph raises an error unless that key has a reducer.</div>
+    </div>
+  </div>
+</section>
+
+<section class="card block" data-b="cleanup" id="cleanup">
+  <div class="kicker">CLEANUP</div>
+  <h3>Cleaning up on delete</h3>
+  <p class="why"><code>flow-factory delete</code> removes a run's checkpoints and folder. If your flow made something outside the run folder, give it a <code>delete</code> hook in <code>flow.py</code>.</p>
+  <div class="cols">
+    <pre class="code">def delete(ctx: FlowContext, state: dict) -&gt; None:
+    <span class="c">"""Cleanup before the run is deleted."""</span>
+    if not state.get("scratch_branch"):
+        return  <span class="c"># state is {} if the run never got a checkpoint</span>
+    project = ctx.args.project
+    ex = ctx.executor("workspace-readwrite", project)
+    run_git(ex, project, "branch", "-D", state["scratch_branch"])</pre>
+    <ul class="rules">
+      <li>It gets a <code>FlowContext</code> (args, run folder, config; <code>ctx.agent</code> is <code>None</code>) and the run's latest state.</li>
+      <li>If it raises, nothing is deleted. Better a run you delete again than something left behind with no run pointing to it.</li>
+      <li>The example flow doesn't need one: it only reads. This sketch isn't part of a tested flow.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="card block" data-b="durable">
+  <div class="kicker">ALWAYS</div>
+  <h3>Every node may run twice</h3>
+  <p class="why">If the process dies mid-node (a crash, Ctrl-C, a closed laptop), <code>flow-factory resume</code> runs that node again from its start.</p>
+  <ul class="rules">
+    <li>Make nodes safe to rerun: write artifacts under the same name with the same content, and check for things before creating them.</li>
+    <li>An agent call that was cut off continues its session instead of starting over. A call that had already finished runs again, because the node starts over: keep one agent call per node where you can.</li>
+    <li>Ctrl-C counts as a kill: the artifacts of the killed node may be rewritten on the rerun.</li>
+  </ul>
+</section>
+
+<h2 id="example">The whole example: release-notes</h2>
+<p class="sub">The example lives in this repo at <code>docs/examples/flows/</code>, and its own tests run as part of
+the factory's slow test suite. To try it, add that folder to <code>flow_paths</code>.</p>
+<section class="card graph" style="padding: 18px 20px; margin-bottom: 16px;">
+  <svg viewBox="0 0 1040 222" role="img" aria-label="collect fans out to authors and draft, both lead to render, then the check gate, which loops back to draft or ends">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+      <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--human)"/></marker>
+    </defs>
+    <rect class="box" x="10" y="72" width="130" height="50" rx="10"/><text class="t" x="75" y="97">collect</text>
+    <text class="ts" x="75" y="142">git log → log.txt</text>
+    <path class="e" d="M140,90 L236,40"/><path class="e" d="M140,104 L236,150"/>
+    <rect class="box" x="240" y="14" width="140" height="50" rx="10"/><text class="t" x="310" y="39">authors</text>
+    <rect class="box agent" x="240" y="130" width="140" height="50" rx="10"/><text class="t" x="310" y="155">draft</text>
+    <path class="e" d="M380,40 L476,88"/><path class="e" d="M380,155 L476,106"/>
+    <rect class="box" x="480" y="72" width="130" height="50" rx="10"/><text class="t" x="545" y="97">render</text>
+    <text class="ts" x="545" y="142">notes-rN.md</text>
+    <path class="e" d="M610,97 L676,97"/>
+    <rect class="box human" x="680" y="72" width="130" height="50" rx="10"/><text class="t" x="745" y="97">check</text>
+    <path class="loop" d="M745,122 C745,190 420,190 383,172"/>
+    <text class="ts" x="580" y="214">revise: back to draft, same session</text>
+    <path class="e" d="M810,97 L896,97"/><text class="ts" x="853" y="86">approve</text>
+    <rect class="box end" x="900" y="72" width="120" height="50" rx="25"/><text class="t" x="960" y="97">end</text>
+  </svg>
+</section>
+<section class="card files">
+  <div class="filelist" id="filelist">
+    <div class="grp">release_notes/</div>
+    <button data-f="flow" class="on">flow.py</button>
+    <button data-f="routes">routes.py</button>
+    <button data-f="render">render.py</button>
+    <button data-f="writer">agents/writer.toml</button>
+    <button data-f="writer_revise">agents/writer_revise.toml</button>
+    <button data-f="p_writer">prompts/writer.md</button>
+    <button data-f="p_revise">prompts/writer_revise.md</button>
+    <div class="grp">tests/</div>
+    <button data-f="tests">test_release_notes.py</button>
+  </div>
+  <div class="fileview">
+    <p class="about" id="about"></p>
+<pre class="code" data-tab="flow" data-file="release_notes/flow.py"># ABOUTME: release-notes flow: reads a project's git log, has an agent draft release notes,
+# ABOUTME: and loops on a human gate until the notes are approved.
+from pathlib import Path
+from typing import Literal, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel, Field
+
+from flow_factory.agents.runner import Session
+from flow_factory.context import FlowContext
+from flow_factory.gate import gate
+from flow_factory.git import run_git
+
+from .render import render_page
+from .routes import after_check
+
+ISOLATION = "workspace-readonly"  # an isolation name config.toml defines
+
+
+class Args(BaseModel):
+    """Draft release notes from a project's git history, then ask a human."""
+
+    project: Path = Field(description="The git repository to read")
+    since: str = Field("HEAD~10", description="Git revision the notes start after")
+    audience: Literal["users", "developers"] = Field("users", description="Who reads the notes")
+
+
+class Notes(BaseModel):
+    title: str
+    bullets: list[str]
+
+
+class Check(BaseModel):
+    decision: Literal["approve", "revise"]
+    note: str = ""
+
+
+class State(TypedDict, total=False):
+    round: int
+    log: str
+    authors: list[str]
+    notes: dict
+    session: str
+    page: str
+    decision: str
+    note: str
+
+
+def build(ctx: FlowContext) -&gt; StateGraph:
+    args = ctx.args if isinstance(ctx.args, Args) else None
+
+    def collect(state: State) -&gt; State:
+        ex = ctx.executor(ISOLATION, args.project)
+        done = run_git(ex, args.project, "log", "--oneline", f"{args.since}..HEAD")
+        rel = ctx.write_artifact("log.txt", done.stdout)
+        return {"round": 0, "log": rel}
+
+    def authors(state: State) -&gt; State:
+        ex = ctx.executor(ISOLATION, args.project)
+        done = run_git(ex, args.project, "log", "--format=%an", f"{args.since}..HEAD")
+        return {"authors": sorted(set(done.stdout.split("\n")) - {""})}
+
+    def draft(state: State) -&gt; State:
+        current = state["round"] + 1
+        if current == 1:
+            log = ctx.artifact_path(state["log"]).read_text()
+            inputs = {"log": log, "audience": args.audience}
+            result = ctx.agent.run(
+                "writer", inputs, args.project, Session.new(), Notes, round=current
+            )
+        else:
+            result = ctx.agent.run(
+                "writer_revise",
+                {"note": state["note"]},
+                args.project,
+                Session.resume(state["session"]),
+                Notes,
+                round=current,
+            )
+        return {"round": current, "notes": result.output.model_dump(), "session": result.session_id}
+
+    def render(state: State) -&gt; State:
+        page = render_page(state["notes"], state["authors"])
+        return {"page": ctx.write_artifact(f"notes-r{state['round']}.md", page)}
+
+    def check(state: State) -&gt; State:
+        answer = gate(f"Release notes, round {state['round']}.", {"notes": state["page"]}, Check)
+        return {"decision": answer.decision, "note": answer.note}
+
+    graph = StateGraph(State)
+    graph.add_node("collect", collect)
+    graph.add_node("authors", authors)
+    graph.add_node("draft", draft)
+    graph.add_node("render", render)
+    graph.add_node("check", check)
+    graph.add_edge(START, "collect")
+    graph.add_edge("collect", "authors")
+    graph.add_edge("collect", "draft")
+    graph.add_edge("authors", "render")
+    graph.add_edge("draft", "render")
+    graph.add_edge("render", "check")
+    graph.add_conditional_edges("check", after_check, ["draft", END])
+    return graph</pre>
+<pre class="code" data-tab="routes" data-file="release_notes/routes.py"># ABOUTME: Routing for the release-notes flow: where to go after the human gate.
+# ABOUTME: Pure functions over state, so they are unit tested without running the flow.
+from langgraph.graph import END
+
+
+def after_check(state: dict) -&gt; str:
+    return "draft" if state["decision"] == "revise" else END</pre>
+<pre class="code" data-tab="render" data-file="release_notes/render.py"># ABOUTME: Turns the drafted notes and the author list into the markdown page the human reads
+# ABOUTME: at the gate. Pure: state in, text out.
+
+
+def render_page(notes: dict, authors: list[str]) -&gt; str:
+    lines = [f"# {notes['title']}", ""]
+    lines += [f"- {b}" for b in notes["bullets"]]
+    lines += ["", "Thanks to: " + ", ".join(authors)]
+    return "\n".join(lines) + "\n"</pre>
+<pre class="code" data-tab="writer" data-file="release_notes/agents/writer.toml">prompt    = "prompts/writer.md"
+model     = "haiku"
+isolation = "workspace-readonly"</pre>
+<pre class="code" data-tab="writer_revise" data-file="release_notes/agents/writer_revise.toml">prompt    = "prompts/writer_revise.md"
+model     = "haiku"
+isolation = "workspace-readonly"</pre>
+<pre class="code" data-tab="p_writer" data-file="release_notes/prompts/writer.md">Write release notes for $audience from this git log. At most 3 bullets, one short line each.
+
+$log</pre>
+<pre class="code" data-tab="p_revise" data-file="release_notes/prompts/writer_revise.md">Revise your release notes. Reviewer's note: $note</pre>
+<pre class="code" data-tab="tests" data-file="tests/test_release_notes.py"># ABOUTME: Tests for the release-notes flow: its pure modules (loaded the way the factory loads
+# ABOUTME: them) and one real run through the CLI, with a throwaway factory home and git repo.
+import importlib
+import os
+import subprocess
+from pathlib import Path
+
+from langgraph.graph import END
+
+from flow_factory.discovery import load_flow
+
+FLOWS = Path(__file__).parent.parent
+load_flow("release-notes", FLOWS / "release_notes")
+routes = importlib.import_module("flow_factory_flows.release_notes.routes")
+render = importlib.import_module("flow_factory_flows.release_notes.render")
+
+
+def test_revise_goes_back_to_draft():
+    assert routes.after_check({"decision": "revise"}) == "draft"
+    assert routes.after_check({"decision": "approve"}) == END
+
+
+def test_page_lists_bullets_and_authors():
+    page = render.render_page({"title": "T", "bullets": ["a"]}, ["Ann"])
+    assert page == "# T\n\n- a\n\nThanks to: Ann\n"
+
+
+def ff(home: Path, *args: str) -&gt; subprocess.CompletedProcess:
+    env = {**os.environ, "FLOW_FACTORY_HOME": str(home)}
+    return subprocess.run(["flow-factory", *args], env=env, capture_output=True, text=True)
+
+
+def test_a_run_drafts_notes_and_stops_at_the_gate(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git = ["git", "-C", str(repo), "-c", "user.name=Ann", "-c", "user.email=a@x"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    for msg in ["first", "Add login page", "Fix crash on empty cart"]:
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", msg], check=True)
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.toml").write_text(
+        f'flow_paths = ["{FLOWS}"]\nmodel_override = "haiku"\n'
+        '[isolation.workspace-readonly]\nexecutor = "local"\n'
+    )
+    started = ff(home, "run", "release-notes", "--project", str(repo), "--since", "HEAD~2")
+    assert "gate: Release notes, round 1." in started.stdout, started.stderr
+    run_id = started.stdout.split()[1]
+    done = ff(home, "respond", run_id, "--set", "decision=approve")
+    assert f"run {run_id} done" in done.stdout, done.stderr</pre>
+  </div>
+</section>
+
+<h2 id="try">Trying it out</h2>
+<p class="sub">The loop while you write a flow. The output is from a real run of the example in a sandbox,
+with the long paths shortened.</p>
+<div class="loopsteps">
+  <div class="card ls"><div class="n">1</div><b>list</b><span>Does it load? Are the arguments right?</span></div>
+  <div class="card ls"><div class="n">2</div><b>graph</b><span>Are the edges what you meant?</span></div>
+  <div class="card ls"><div class="n">3</div><b>run</b><span>Runs until the end or the first gate.</span></div>
+  <div class="card ls"><div class="n">4</div><b>respond</b><span>Answer the gate; the run goes on in your terminal.</span></div>
+  <div class="card ls"><div class="n">5</div><b>show</b><span>Steps, agent calls, cost, transcripts.</span></div>
+</div>
+<pre class="code" style="margin-top: 14px;"><span class="p">$ </span>flow-factory list
+release-notes  Draft release notes from a project's git history, then ask a human.
+    --project PATH                 required         The git repository to read
+    --since TEXT                   default HEAD~10  Git revision the notes start after
+    --audience [users|developers]  default users    Who reads the notes
+
+<span class="p">$ </span>flow-factory graph release-notes --open   <span class="c"># edge list + Mermaid; --open draws it locally</span>
+__start__ -&gt; collect
+collect -&gt; authors | draft
+authors -&gt; render
+draft -&gt; render
+render -&gt; check
+check -&gt; __end__ | draft
+
+<span class="p">$ </span>flow-factory run release-notes --project ~/code/notes-demo --since HEAD~3
+run release-notes-20261116-163617-ce54
+collect                 6.2s   <span class="c"># the first command creates the sandbox</span>
+authors                 0.6s
+draft                   5.5s
+render                  0.0s
+gate: Release notes, round 1.
+  notes: ~/.flow-factory/runs/release-notes-20261116-163617-ce54/artifacts/notes-r1.md
+answer with: flow-factory respond release-notes-20261116-163617-ce54
+
+<span class="p">$ </span>flow-factory respond release-notes-20261116-163617-ce54 --set decision=approve
+check                   0.0s
+run release-notes-20261116-163617-ce54 done
+
+<span class="p">$ </span>flow-factory show release-notes-20261116-163617-ce54
+...
+calls:
+    1  draft                writer                 done        r1       5.5s  $0.0039  6e7c3b45-…</pre>
+<div class="note"><b>Changed the flow while a run waits?</b> The folder hash no longer matches, so
+<code>flow-factory respond &lt;run&gt; --force</code> (or <code>flow-factory resume &lt;run&gt; --force</code>) continues it with the new code. Without
+<code>--force</code> it stops and tells you why.</div>
+
+<h2 id="testing">Testing a flow</h2>
+<p class="sub">The same three layers as the factory itself, with no mocks: pure functions get unit
+tests, and anything that touches git, an agent or the CLI runs for real.</p>
+<div class="tests">
+  <div class="card"><h3>Pure modules</h3><p>Routing and rendering. Load the flow the way the factory does, with <code>load_flow</code>, then import its modules as <code>flow_factory_flows.&lt;folder&gt;.&lt;module&gt;</code>, so relative imports work.</p></div>
+  <div class="card"><h3>A real run</h3><p>A throwaway factory home (<code>FLOW_FACTORY_HOME</code>) with your flow folder, <code>model_override = "haiku"</code> and a local isolation, a throwaway git repo, then <code>flow-factory run</code> and <code>respond</code> as processes.</p></div>
+  <div class="card"><h3>Where they run</h3><p>From your flows folder, in the factory's environment: <code>uv run --project ~/Repos/WorkRepos/flow-factory pytest tests</code>. See <code>test_release_notes.py</code> above.</p></div>
+</div>
+<div class="gap"><b>Not tried yet.</b> These LangGraph features may work, but no flow or test uses them
+yet: <code>Send</code> (a dynamic number of parallel branches), subgraphs, agent calls in parallel
+branches, and gates in parallel branches. The factory shows and answers one waiting gate at a time. Try them in a throwaway flow before you rely on them.</div>
+
+<footer>
+  The rules behind this page: <code>docs/design.md</code> §4 (flows), §5 (gates), §7 (agents), §8 (executors).
+  Previous: <a href="usage.html">Day-to-day usage</a> · <a href="index.html">All explainers</a>.
+</footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const FILES = {
+  base: ["flow.py", "  <span class=\"c\"># Args, build(ctx)</span>"],
+  commands: [],
+  artifacts: ["render.py", "  <span class=\"c\"># state → page text (pure)</span>"],
+  agents: ["agents/<i>role</i>.toml", "  <span class=\"c\"># one profile per role</span>", "prompts/<i>role</i>.md"],
+  gates: [],
+  routing: ["routes.py", "  <span class=\"c\"># state → next node (pure)</span>"],
+  parallel: [],
+  cleanup: [],
+};
+const NOTES = {
+  commands: "flow.py: ctx.executor + run_git",
+  gates: "flow.py: a gate schema class",
+  parallel: "flow.py: two edges out",
+  cleanup: "flow.py: delete(ctx, state)",
+};
+const TITLES = {
+  commands: "Commands", artifacts: "Artifacts", agents: "Agents", gates: "Gates",
+  routing: "Routing", parallel: "Parallel", cleanup: "Cleanup",
+};
+function paint() {
+  const on = [...document.querySelectorAll("#needs input[data-n]")].filter((i) => i.checked).map((i) => i.dataset.n);
+  const lines = ['<span class="d">~/my-flows/</span>', '  <span class="d">my_flow/</span>'];
+  for (const key of ["base", ...on]) {
+    const rows = FILES[key];
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i];
+      if (row.startsWith("  ")) { lines[lines.length - 1] += row; continue; }
+      lines.push(`    <span class="${key === "base" ? "" : "new"}">${row}</span>`);
+    }
+  }
+  lines.push('  <span class="d">tests/</span>', "    test_my_flow.py");
+  const extra = on.filter((k) => NOTES[k]).map((k) => `<span class="c"># ${NOTES[k]}</span>`);
+  $("tree").innerHTML = lines.join("\n").replace(/\n/g, "<br>") + (extra.length ? "<br><br>" + extra.join("<br>") : "");
+  $("read").innerHTML = "Read: <a href=\"#smallest\">The smallest flow</a><a href=\"#args\">Arguments</a>" +
+    on.map((k) => `<a href="#${k}">${TITLES[k]}</a>`).join("");
+  document.querySelectorAll(".block[data-b]").forEach((b) => {
+    const k = b.dataset.b;
+    b.classList.toggle("dim", k in TITLES && on.length > 0 && !on.includes(k));
+  });
+}
+document.querySelectorAll("#needs input[data-n]").forEach((i) => (i.onchange = paint));
+paint();
+
+const ABOUT = {
+  flow: "Args, the agent's output schema, the gate schema, the state, and build(ctx) with five nodes.",
+  routes: "Where to go after the gate. Pure, unit tested.",
+  render: "The page the human reads at the gate. Pure, unit tested.",
+  writer: "The first draft: no tools, Haiku, the read-only isolation.",
+  writer_revise: "A second role for revisions. It resumes the writer's session, so its prompt only carries the note.",
+  p_writer: "Filled with the call's inputs: $audience and $log.",
+  p_revise: "Filled with the human's note.",
+  tests: "Unit tests for the pure modules, and one real run through the CLI with Haiku.",
+};
+function show(f) {
+  document.querySelectorAll("#filelist button").forEach((b) => b.classList.toggle("on", b.dataset.f === f));
+  document.querySelectorAll(".fileview pre.code").forEach((p) => p.classList.toggle("on", p.dataset.tab === f));
+  $("about").textContent = ABOUT[f];
+}
+document.querySelectorAll("#filelist button").forEach((b) => (b.onclick = () => show(b.dataset.f)));
+show("flow");
+</script>
+</body>
+</html>

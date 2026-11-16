@@ -1,0 +1,3 @@
+prompt    = "prompts/writer.md"
+model     = "haiku"
+isolation = "workspace-readonly"

@@ -81,6 +81,10 @@ this file when a decision changes; do not leave stale decisions in place.
   calls end to end.
 - `flows/toy/` is a flow with only deterministic steps, a loop and one gate, for testing the
   factory without an LLM.
+- `docs/examples/flows/` holds the example flows of the new-flow explainer (`hello`,
+  `release-notes`), with their own `tests/` next to them, written the way a flow outside this
+  repo is tested. A unit test checks that the code the explainer shows matches these files; the
+  slow suite runs their tests.
 
 ### Frozen source
 
