@@ -55,6 +55,17 @@ def run_tests(
     return done.returncode == 0, output
 
 
+def test_excerpt(output: str, limit: int) -> str:
+    """The whole output when it fits in `limit` characters; else its start (a quarter) and its end
+    (the rest) around a line saying how much was left out."""
+    if len(output) <= limit:
+        return output
+    head = limit // 4
+    tail = limit - head
+    left_out = len(output) - head - tail
+    return f"{output[:head]}\n[… {left_out} characters left out …]\n{output[-tail:]}"
+
+
 def commit_round(ex: Executor, worktree: Path, message: str, base_sha: str) -> str | None:
     """Commit everything as `message`; None when nothing changed. A rerun finds the commit."""
     log = run_git(ex, worktree, "log", "--format=%H %s", f"{base_sha}..HEAD").stdout
