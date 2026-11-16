@@ -53,8 +53,26 @@ def sandbox_name(
     return f"ff-{_slug(workspace.name) or 'ws'}-{digest}-{_slug(isolation) or 'profile'}"
 
 
+def protected_git_paths(workspace: Path) -> list[Path]:
+    """What a read-write sandbox mounts read-only so an agent cannot plant code that the host
+    user's own git would run: `.git/hooks` and `.git/config`, when `.git` is a folder. A `.git`
+    file (linked worktree, submodule) points outside the workspace, which is not mounted at all.
+    A missing `hooks` folder is created: a mount source must exist."""
+    git_dir = workspace / ".git"
+    if git_dir.is_symlink() or not git_dir.is_dir():
+        return []
+    hooks = git_dir / "hooks"
+    hooks.mkdir(exist_ok=True)
+    return [hooks, git_dir / "config"]
+
+
 def create_argv(
-    name: str, workspace: Path, profile: IsolationProfile, scratch: Path, template: str | None
+    name: str,
+    workspace: Path,
+    profile: IsolationProfile,
+    scratch: Path,
+    template: str | None,
+    protected: Sequence[Path] = (),
 ) -> list[str]:
     # --skills off: otherwise sbx mounts its shared skills store into the agent's ~/.claude.
     argv = ["sbx", "create", "--no-input", "--no-progress", "--skills", "off", "--name", name]
@@ -64,14 +82,16 @@ def create_argv(
     if profile.mount == "readonly":
         # The primary workspace cannot be read-only: an empty scratch folder takes its place.
         return [*argv, str(scratch), f"{workspace}:ro"]
-    return [*argv, str(workspace)]
+    return [*argv, str(workspace), *(f"{path}:ro" for path in protected)]
 
 
-def expected_mounts(workspace: Path, profile: IsolationProfile, scratch: Path) -> list[str]:
+def expected_mounts(
+    workspace: Path, profile: IsolationProfile, scratch: Path, protected: Sequence[Path] = ()
+) -> list[str]:
     """The `mounts` that `sbx ls --json` reports for a sandbox made by create_argv."""
     if profile.mount == "readonly":
         return [f"{scratch}:{scratch}", f"{workspace}:{workspace}:ro"]
-    return [f"{workspace}:{workspace}"]
+    return [f"{workspace}:{workspace}", *(f"{path}:{path}:ro" for path in protected)]
 
 
 def merged_env(
@@ -157,7 +177,8 @@ class SbxExecutor:
         self._tags: dict[int, str] = {}
 
     def ensure_ready(self) -> None:
-        expected = expected_mounts(self.workspace, self.profile, self.scratch)
+        protected = protected_git_paths(self.workspace) if self.profile.mount == "readwrite" else []
+        expected = expected_mounts(self.workspace, self.profile, self.scratch, protected)
         if (self.name, tuple(expected)) in _READY:
             return
         _check_login()
@@ -165,7 +186,9 @@ class SbxExecutor:
         if found is None:
             self.scratch.mkdir(parents=True, exist_ok=True)
             done = subprocess.run(
-                create_argv(self.name, self.workspace, self.profile, self.scratch, self.template),
+                create_argv(
+                    self.name, self.workspace, self.profile, self.scratch, self.template, protected
+                ),
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
