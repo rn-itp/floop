@@ -602,9 +602,9 @@ human check: approve → done | reject + note → implement | abort → stop
   build output that is not gitignored gets committed too) and commits `<KEY>: round N`; no
   changes → no commit; a rerun finds an existing commit with that message.
 - The implementer gets the plan only in its first (new) session. The reviewer gets the plan, the
-  diff (inline up to 60 000 characters; the full diff is `diff-rN.patch`), the test command, the test result with
-  the output (all of it up to 20 000 characters, else the first quarter and the rest from the end
-  around a "characters left out" line), and the ledger. Its prompt has a Tests checklist: planned
+  diff (inline up to 60 000 characters; the full diff is `diff-rN.patch`), the test command, the
+  test result with the output (all of it up to 20 000 characters, else the first quarter and the
+  rest from the end around a "characters left out" line), and the ledger. Its prompt has a Tests checklist: planned
   tests exist, are meaningful and are run by the test command; warnings in the output are findings.
 - approve → `finish` commits anything left uncommitted (an approved blocked round) as that
   round's commit, removes the worktree and keeps the branch (if removal fails the worktree is

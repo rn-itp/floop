@@ -27,16 +27,16 @@ def test_output_of_exactly_the_limit_is_unchanged():
 def test_long_output_keeps_head_and_tail_with_the_count_left_out():
     text = "".join(chr(97 + i % 26) for i in range(1000))
     out = steps.test_excerpt(text, 100)
-    head, marker, tail = out.split("\n", 2)[0], out.split("\n")[1], out.split("\n", 2)[2]
+    head, marker, tail = out.split("\n", 2)
     assert head == text[:25]
     assert marker == "[… 900 characters left out …]"
     assert tail == text[-75:]
 
 
-def test_excerpt_never_exceeds_the_limit_plus_the_marker_line():
+def test_excerpt_is_the_limit_plus_the_marker_line():
     out = steps.test_excerpt("y" * 5000, 200)
     marker = "[… 4800 characters left out …]"
-    assert len(out) <= 200 + len(marker) + 2
+    assert len(out) == 200 + len(marker) + 2
 
 
 def test_reviewer_prompt_fills_every_placeholder_and_has_the_checklist():
