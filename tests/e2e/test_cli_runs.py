@@ -260,7 +260,7 @@ def test_run_without_a_name_has_no_alias(ff):
     run_id = run_id_of(result)
     assert result.stdout.splitlines()[0] == f"run {run_id}"
     assert re.search(rf"^-\s+{run_id}\s", ff("status").stdout, re.M)
-    assert "\nname " not in ff("show", run_id).stdout
+    assert "\nalias " not in ff("show", run_id).stdout
 
 
 def test_name_is_used_and_shown_everywhere(ff):
@@ -270,7 +270,7 @@ def test_name_is_used_and_shown_everywhere(ff):
     assert "floop respond mine" in result.stdout
     assert re.search(rf"^mine\s+{run_id}\s", ff("status").stdout, re.M)
     shown = ff("show", "mine").stdout
-    assert f"run      {run_id}" in shown and "name     mine" in shown
+    assert f"run      {run_id}" in shown and "alias    mine" in shown
     assert f"run      {run_id}" in ff("show", "MINE").stdout
 
 

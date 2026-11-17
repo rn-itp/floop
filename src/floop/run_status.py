@@ -81,9 +81,9 @@ def format_status_table(rows: list[StatusRow]) -> str:
     done, then other for any status none of those name), newest first within a group. Empty
     groups are left out."""
     width = max([_MIN_RUN_WIDTH, *(len(r.run_id) for r in rows)])
-    name_width = max([len("NAME"), *(len(r.alias or "-") for r in rows)])
+    alias_width = max([len("ALIAS"), *(len(r.alias or "-") for r in rows)])
     header = (
-        f"{'NAME':<{name_width}} {'RUN':<{width}} {'FLOW':<18} {'STATUS':<8} "
+        f"{'ALIAS':<{alias_width}} {'RUN':<{width}} {'FLOW':<18} {'STATUS':<8} "
         f"{'UPDATED':<19}  ACTIVITY"
     )
     lines = [header]
@@ -98,7 +98,7 @@ def format_status_table(rows: list[StatusRow]) -> str:
         lines.append(f"── {title} ({len(group)}) ".ljust(len(header), "─"))
         for r in group:
             line = (
-                f"{r.alias or '-':<{name_width}} {r.run_id:<{width}} {r.flow:<18} "
+                f"{r.alias or '-':<{alias_width}} {r.run_id:<{width}} {r.flow:<18} "
                 f"{r.status:<8} {r.updated:<19}"
             )
             lines.append(f"{line}  {r.activity}" if r.activity else line)

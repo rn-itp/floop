@@ -69,7 +69,7 @@ floop run implement-review \
 | `--max-rounds` | Review rounds before the flow asks you (default 3). |
 | `--alias` | A short name for the run (default: the key, lowercased). |
 
-A run can have an alias, a short name shown as `run <id> (<alias>)` and in the `NAME` column of
+A run can have an alias, a short name shown as `run <id> (<alias>)` and in the `ALIAS` column of
 `floop status` (`-` for a run without one). `show`, `respond`, `resume` and `delete` take the
 alias wherever they take a run id (`floop show lib-1`). An alias is lowercase letters, digits,
 `.`, `_` and `-`, at most 40 characters. An alias that is already taken refuses the run; choose
