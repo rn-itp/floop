@@ -31,9 +31,24 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
   `claude --help` on 2.1.322).
 - **Desktop notifications** when a run waits at a gate, fails or finishes (opt-in in
   `config.toml`). Milestone 6 keeps notifications inside the TUI.
-- **Pause all runs** (wanted right after the TUI, milestone 6): a safe stop for the end of the
-  day, instead of letting the laptop sleep and kill the runs mid-step. Every running run stops
-  cleanly and shows as `paused`, not `dead` or `failed`; one command (and a TUI key) resumes them
-  all. Open: does a run stop at its next node boundary (an agent call may take many minutes) or
-  right away, killing the open call and continuing its session on resume as after a crash
-  (design §7); and are waiting runs left as they are (they hold no process).
+- **Sleep and wake** (wanted right after the TUI, milestone 6; decided with Razvan on
+  2026-11-17): a safe stop for the end of the day, instead of letting the laptop sleep and kill
+  runs mid-step.
+  - `floop sleep` stops every run that is `running` when it is called; `floop sleep <run>` one.
+    Waiting, failed and done runs are left as they are (a waiting run holds no process).
+  - An open agent call is killed at once; its session is compacted when its context is at
+    least `compact_before_gate_above_tokens` (as before a gate), and on wake it continues with
+    the "you were interrupted" prompt (design §7). A deterministic command is killed with its
+    process group and its step reruns on wake.
+  - A stopped run's status is `asleep` (not in Needs attention). A run started in a terminal
+    goes to sleep too; that command exits saying so.
+  - `floop sleep` waits, printing each run as it stops, and ends with "all runs asleep; safe to
+    close the lid". Ctrl-C leaves the requests in place.
+  - `floop wake` (or `wake <run>`) resumes, detached, the runs sleep stopped. A run whose flow
+    changed meanwhile is skipped with a warning (`resume --force` it by hand).
+  - A laptop that sleeps without `floop sleep` behaves as today: the run is dead; `resume` it.
+  - TUI: `Z` (sleep all) and `W` (wake all) ask in the usual popup, then open one screen that
+    gathers the runs and shows each live as it goes to sleep, with a progress bar that completes
+    at "All runs asleep: safe to close the lid". Wake uses the same screen ("all runs awake").
+    Leaving the screen does not stop the detached command. The title bar counts asleep runs;
+    the All runs filters know the status.
