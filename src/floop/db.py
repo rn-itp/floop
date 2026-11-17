@@ -68,6 +68,8 @@ ADDED_COLUMNS = [
     ("calls", "context_tokens", "INTEGER"),
     ("calls", "kill_ref", "TEXT"),
     ("runs", "alias", "TEXT"),
+    ("steps", "task_id", "TEXT"),
+    ("calls", "task_id", "TEXT"),
 ]
 # Created after ADDED_COLUMNS, as an older runs table has no alias column until then. SQLite
 # allows many NULLs in a unique index: runs from before aliases simply have none.
@@ -107,6 +109,9 @@ class StepRow:
     started_at: float
     ended_at: float | None
     status: str
+    task_id: str | None = None
+    """LangGraph's task id of the node execution; shared by a failed attempt and its rerun, and
+    by a gate's waiting row and the rerun that answers it."""
 
 
 @dataclass
@@ -134,6 +139,8 @@ class CallRow:
     context_tokens: int | None
     kill_ref: dict | None = None
     """What the executor needs, besides the pid, to kill a leftover of this call (sbx)."""
+    task_id: str | None = None
+    """The task id of the node execution that made the call (same as its step's)."""
 
 
 def open_db(path: Path) -> sqlite3.Connection:
@@ -251,14 +258,17 @@ def heartbeat(conn: sqlite3.Connection, run_id: str) -> None:
     conn.execute("UPDATE runs SET heartbeat_at = ? WHERE id = ?", (time.time(), run_id))
 
 
-def step_started(conn: sqlite3.Connection, run_id: str, node: str) -> int:
+def step_started(
+    conn: sqlite3.Connection, run_id: str, node: str, task_id: str | None = None
+) -> int:
     (last,) = conn.execute(
         "SELECT COALESCE(MAX(seq), 0) FROM steps WHERE run_id = ?", (run_id,)
     ).fetchone()
     seq = last + 1
     conn.execute(
-        "INSERT INTO steps (run_id, seq, node, started_at, status) VALUES (?, ?, ?, ?, 'running')",
-        (run_id, seq, node, time.time()),
+        "INSERT INTO steps (run_id, seq, node, started_at, status, task_id) "
+        "VALUES (?, ?, ?, ?, 'running', ?)",
+        (run_id, seq, node, time.time(), task_id),
     )
     return seq
 
@@ -272,7 +282,7 @@ def step_ended(conn: sqlite3.Connection, run_id: str, seq: int, status: str) -> 
 
 def list_steps(conn: sqlite3.Connection, run_id: str) -> list[StepRow]:
     rows = conn.execute(
-        "SELECT run_id, seq, node, started_at, ended_at, status FROM steps "
+        "SELECT run_id, seq, node, started_at, ended_at, status, task_id FROM steps "
         "WHERE run_id = ? ORDER BY seq",
         (run_id,),
     ).fetchall()
@@ -301,7 +311,7 @@ def close_open_steps(conn: sqlite3.Connection, run_id: str, status: str) -> None
 _CALL_COLUMNS = (
     "run_id, seq, node, round, role, session_id, resumed, pid, started_at, ended_at, status, "
     "exit_code, cost_usd, num_turns, permission_denials, error, last_event_at, last_event, kind, "
-    "context_tokens, kill_ref"
+    "context_tokens, kill_ref, task_id"
 )
 
 
@@ -322,14 +332,15 @@ def call_started(
     session_id: str,
     resumed: bool,
     kind: str = "call",
+    task_id: str | None = None,
 ) -> int:
     """Record an agent call before its process starts; returns its seq within the run."""
     # One statement, so parallel nodes sharing a connection never get the same seq.
     (seq,) = conn.execute(
         "INSERT INTO calls (run_id, seq, node, round, role, session_id, resumed, started_at, "
-        "status, kind) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, 'running', ? "
-        "FROM calls WHERE run_id = ? RETURNING seq",
-        (run_id, node, round, role, session_id, int(resumed), time.time(), kind, run_id),
+        "status, kind, task_id) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, 'running', "
+        "?, ? FROM calls WHERE run_id = ? RETURNING seq",
+        (run_id, node, round, role, session_id, int(resumed), time.time(), kind, task_id, run_id),
     ).fetchone()
     return seq
 

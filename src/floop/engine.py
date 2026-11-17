@@ -197,7 +197,7 @@ def _drive(
         for event in graph.stream(graph_input, graph_config, stream_mode="tasks"):
             if "input" in event:
                 open_steps[event["id"]] = (
-                    db.step_started(conn, run_id, event["name"]),
+                    db.step_started(conn, run_id, event["name"], event["id"]),
                     time.time(),
                 )
                 continue

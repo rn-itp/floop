@@ -12,6 +12,7 @@ from floop.agents.runner import check_agents
 from floop.config import load_config
 from floop.discovery import find_flow, load_flow
 from floop.engine import continue_run, start_run
+from floop.node_state import node_rounds, node_writes
 
 from ..conftest import REPO
 
@@ -257,3 +258,96 @@ def test_a_local_executor_records_no_sandbox(ff_home, tmp_path):
     run_id, outcome = start_run(config, spec, spec.args_model(workspace=work), io.StringIO())
     assert outcome.status == "done"
     assert db.list_run_sandboxes(db.open_db(config.home / "factory.db")) == []
+
+
+def writes_of(config, run_id):
+    import sqlite3
+
+    conn = sqlite3.connect(config.home / "factory.db")
+    try:
+        return node_writes(conn, run_id)
+    finally:
+        conn.close()
+
+
+def test_toy_writes_per_node_execution_through_loop_and_gate(config):
+    run_id, _ = start_toy(config)
+    continue_run(config, run_id, io.StringIO(), {"decision": "approve", "note": "ok"})
+    steps = db.list_steps(db.open_db(config.home / "factory.db"), run_id)
+    assert all(s.task_id for s in steps)
+    gate_rows = [s for s in steps if s.node == "human_check"]
+    assert [s.status for s in gate_rows] == ["waiting", "done"]
+    assert gate_rows[0].task_id == gate_rows[1].task_id
+    rounds = node_rounds(steps)
+    assert len(rounds["step"]) == 2
+    writes = writes_of(config, run_id)
+    first, second = (writes[t] for t in rounds["step"])
+    assert (first["round"], second["round"]) == (1, 2)
+    assert first["artifacts"] == ["artifacts/count-r1.txt"]
+    assert second["artifacts"] == ["artifacts/count-r1.txt", "artifacts/count-r2.txt"]
+    assert writes[gate_rows[0].task_id] == {"decision": "approve", "note": "ok"}
+    assert writes[rounds["start"][0]] == {"round": 0, "artifacts": []}
+
+
+def test_a_failed_attempt_has_no_writes(config, capsys):
+    run_id, outcome = start_toy(config, fail_at=2)
+    assert outcome.status == "failed"
+    steps = db.list_steps(db.open_db(config.home / "factory.db"), run_id)
+    failed = [s for s in steps if s.status == "failed"]
+    assert [s.node for s in failed] == ["step"]
+    assert failed[0].task_id and failed[0].task_id not in writes_of(config, run_id)
+    capsys.readouterr()
+
+
+def test_killed_step_and_its_rerun_share_the_task_id(config):
+    import os
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    env = {**os.environ, "FLOOP_HOME": str(config.home)}
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "floop.cli", "run", "toy", "--sleep", "3"],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    conn = db.open_db(config.home / "factory.db")
+    try:
+        run_id = None
+        deadline = time.time() + 30
+        while time.time() < deadline and run_id is None:
+            runs = db.list_runs(conn)
+            if runs and len(db.list_steps(conn, runs[0].id)) >= 2:
+                run_id = runs[0].id
+            time.sleep(0.1)
+        assert run_id is not None
+        proc.send_signal(signal.SIGKILL)
+        proc.wait(timeout=10)
+    finally:
+        proc.kill()
+        proc.wait()
+    continue_run(config, run_id, io.StringIO(), expected=("running", proc.pid))
+    steps = [s for s in db.list_steps(conn, run_id) if s.node == "step"]
+    assert [s.status for s in steps][:2] == ["killed", "done"]
+    killed, rerun = steps[0], steps[1]
+    assert killed.task_id and killed.task_id == rerun.task_id
+    writes = writes_of(config, run_id)
+    assert writes[rerun.task_id]["round"] == 1
+    assert len(node_rounds(db.list_steps(conn, run_id))["step"]) == 2
+
+
+def test_parallel_branches_and_fan_out_each_have_their_own_writes(config):
+    spec = find_flow(config, "toy-branches")
+    run_id, outcome = start_run(config, spec, spec.args_model(), io.StringIO())
+    assert outcome.status == "done"
+    steps = db.list_steps(db.open_db(config.home / "factory.db"), run_id)
+    rounds = node_rounds(steps)
+    writes = writes_of(config, run_id)
+    assert writes[rounds["left"][0]] == {"left": "L"}
+    assert writes[rounds["right"][0]] == {"right": "R"}
+    assert writes[rounds["join"][0]] == {"joined": "LR"}
+    assert len(set(rounds["copy"])) == 3
+    assert sorted(writes[t]["copies"][0] for t in rounds["copy"]) == [1, 2, 3]
+    assert all(set(writes[t]) == {"copies"} for t in rounds["copy"])

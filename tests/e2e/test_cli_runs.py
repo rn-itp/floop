@@ -252,7 +252,7 @@ def test_show_prints_one_row_per_gate(ff):
     ff("respond", run_id, "--set", "decision=approve")
     steps = ff("show", run_id).stdout.split("calls:")[0]
     gate = [x for x in steps.splitlines() if "human_check" in x]
-    assert len(gate) == 1 and gate[0].endswith("human: answered")
+    assert len(gate) == 1 and gate[0].endswith("human: answered  wrote: decision, note")
     assert not [x for x in steps.splitlines() if x.endswith(" waiting")]
 
 
@@ -322,3 +322,41 @@ def test_delete_works_with_an_alias_and_frees_it(ff, ff_home):
     assert not (ff_home / "runs" / gone).exists()
     assert run_id_of(ff("run", "toy", "--name", "gone"))
     assert ff("delete", "nope", "--yes", check=False).returncode == 1
+
+
+def test_show_prints_what_each_step_wrote(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    out = ff("show", run_id).stdout
+    step_lines = [line for line in out.splitlines() if " step " in line and "done" in line]
+    assert len(step_lines) == 2
+    assert step_lines[0].endswith("wrote: round, artifacts")
+    gate_line = next(line for line in out.splitlines() if "human_check" in line)
+    assert "wrote:" not in gate_line
+    ff("respond", run_id, "--set", "decision=approve", "--set", "note=fine")
+    gate_line = next(
+        line for line in ff("show", run_id).stdout.splitlines() if "human_check" in line
+    )
+    assert gate_line.endswith("human: answered  wrote: decision, note")
+
+
+def test_show_node_prints_the_values_of_a_round(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    first = ff("show", run_id, "--node", "step", "--round", "1").stdout
+    assert "node step, round 1 of 2" in first
+    assert "    1\n" in first and "artifacts/count-r1.txt" in first
+    assert "count-r2.txt" not in first
+    last = ff("show", run_id, "--node", "step").stdout
+    assert "round 2 of 2" in last and "artifacts/count-r2.txt" in last
+
+
+def test_show_node_errors(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    out_of_range = ff("show", run_id, "--node", "step", "--round", "9", check=False)
+    assert out_of_range.returncode == 1
+    assert "no round 9" in out_of_range.stderr and "1, 2" in out_of_range.stderr
+    unknown = ff("show", run_id, "--node", "nope", check=False)
+    assert unknown.returncode == 1
+    assert f"error: run {run_id} has no step nope" in unknown.stderr
+    both = ff("show", run_id, "--node", "step", "--call", "1", check=False)
+    assert both.returncode == 2
+    assert "cannot be given together" in both.stderr
