@@ -7,7 +7,7 @@ import click
 import pytest
 from pydantic import BaseModel, Field
 
-from flow_factory.discovery import FlowError, args_command
+from floop.discovery import FlowError, args_command
 
 pytestmark = pytest.mark.unit
 

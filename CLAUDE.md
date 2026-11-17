@@ -1,4 +1,4 @@
-# Working on flow-factory
+# Working on floop
 
 Read `docs/design.md` before changing anything. It is the source of truth; if your work changes a
 decision, update it in the same commit. Work milestone by milestone (`docs/milestones.md`); do not
@@ -16,7 +16,7 @@ start a milestone before the previous one's "done when" checks pass.
 - Every code file starts with two `# ABOUTME: ` comment lines saying what the file does.
 - **The factory is generic.** Do not add flow-specific concepts (approve, branch, plan, Jira) to
   the factory. Use flow arguments, gate schemas and artifacts.
-- **Security settings never come from a repo or a flow**, only from `~/.flow-factory/config.toml`.
+- **Security settings never come from a repo or a flow**, only from `~/.floop/config.toml`.
 - **Flow state holds small structured data only.** Big data goes into write-once, per-round
   artifact files, stored as paths relative to the run folder.
 - **Everything that runs project code goes through an `Executor`** (agent calls, tests, git). Host
@@ -35,7 +35,7 @@ start a milestone before the previous one's "done when" checks pass.
 - `just e2e-demo`: implement-review on a copy of the demo project in sbx (Haiku, ~1.5 min, costs money;
   not part of `just test`)
 - `just lint`: `ruff check` + `ruff format --check`
-- `uv run flow-factory …`: the CLI. `FLOW_FACTORY_HOME` overrides `~/.flow-factory`.
+- `uv run floop …`: the CLI. `FLOOP_HOME` overrides `~/.floop`.
 
 ## Scratch
 

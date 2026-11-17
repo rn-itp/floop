@@ -7,12 +7,12 @@ from pathlib import Path
 
 from langgraph.graph import END
 
-from flow_factory.discovery import load_flow
+from floop.discovery import load_flow
 
 FLOWS = Path(__file__).parent.parent
 load_flow("release-notes", FLOWS / "release_notes")
-routes = importlib.import_module("flow_factory_flows.release_notes.routes")
-render = importlib.import_module("flow_factory_flows.release_notes.render")
+routes = importlib.import_module("floop_flows.release_notes.routes")
+render = importlib.import_module("floop_flows.release_notes.render")
 
 
 def test_revise_goes_back_to_draft():
@@ -26,8 +26,8 @@ def test_page_lists_bullets_and_authors():
 
 
 def ff(home: Path, *args: str) -> subprocess.CompletedProcess:
-    env = {**os.environ, "FLOW_FACTORY_HOME": str(home)}
-    return subprocess.run(["flow-factory", *args], env=env, capture_output=True, text=True)
+    env = {**os.environ, "FLOOP_HOME": str(home)}
+    return subprocess.run(["floop", *args], env=env, capture_output=True, text=True)
 
 
 def test_a_run_drafts_notes_and_stops_at_the_gate(tmp_path):

@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<!-- ABOUTME: Visual explainer of flow-factory's architecture and isolation: the layers, the two
+<!-- ABOUTME: Visual explainer of floop's architecture and isolation: the layers, the two
      ABOUTME: boundaries, what each sandbox sees, who decides what, and one agent call step by step. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>flow-factory · Architecture &amp; isolation</title>
+<title>floop · Architecture &amp; isolation</title>
 <style>
 :root {
   --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #6b6560; --line: #d6d3d1;
@@ -148,9 +148,9 @@ ol.timeline p { margin: 0; font-size: 14.5px; color: var(--muted); }
 </head>
 <body>
 <main>
-<nav class="top"><a href="index.html">flow-factory explainers</a> › Architecture &amp; isolation</nav>
+<nav class="top"><a href="index.html">floop explainers</a> › Architecture &amp; isolation</nav>
 <h1>Architecture &amp; isolation</h1>
-<p class="lead">flow-factory is a CLI on your machine that runs flows on LangGraph, keeps every step in
+<p class="lead">floop is a CLI on your machine that runs flows on LangGraph, keeps every step in
 SQLite, and runs agents, tests and git inside Docker Sandboxes. Nothing leaves the machine except
 the agents' own model calls.</p>
 
@@ -161,7 +161,7 @@ the agents' own model calls.</p>
     <div class="stack" id="stack">
       <button class="layer" data-k="you"><span class="name">you</span><span class="what">the terminal: run, status, show, respond</span></button>
       <div class="arrow">▼</div>
-      <button class="layer" data-k="cli"><span class="name">CLI</span><span class="what">flow-factory: commands, config, discovery</span></button>
+      <button class="layer" data-k="cli"><span class="name">CLI</span><span class="what">floop: commands, config, discovery</span></button>
       <div class="arrow">▼</div>
       <button class="layer" data-k="engine"><span class="name">engine</span><span class="what">LangGraph + SQLite checkpoints (factory.db)</span></button>
       <div class="arrow">▼</div>
@@ -237,7 +237,7 @@ translated.</p>
         <text class="tm" x="46" y="128">  .worktrees/&lt;run&gt;/</text>
         <text class="ts" x="230" y="128">where agents work</text></g>
       <g id="f-home"><rect class="folder" x="30" y="176" width="350" height="96" rx="8"/>
-        <text class="tm" x="46" y="200">~/.flow-factory/</text>
+        <text class="tm" x="46" y="200">~/.floop/</text>
         <text class="ts" x="46" y="220">config.toml, factory.db, runs/ (never mounted)</text>
         <text class="tm" x="46" y="244">  sandboxes/&lt;name&gt;/</text>
         <text class="ts" x="230" y="244">empty scratch folder</text></g>
@@ -247,13 +247,13 @@ translated.</p>
         <text class="ts" x="46" y="356">inside any sandbox</text></g>
       <!-- sandboxes -->
       <g id="vm-rw"><rect class="vm agentvm" x="560" y="30" width="420" height="150" rx="14"/>
-        <text class="tb" x="580" y="56">ff-my-project-…-workspace-readwrite</text>
+        <text class="tb" x="580" y="56">floop-my-project-…-workspace-readwrite</text>
         <text class="ts" x="580" y="76">implementer · verify · commit · finish (all deterministic steps)</text>
         <text class="tm" x="580" y="108">~/code/my-project/</text><text class="ts" x="800" y="108">read-write</text>
         <text class="tm" x="580" y="134">/home/agent</text><text class="ts" x="800" y="134">its own $HOME, ~/.claude</text>
-        <text class="tm" x="580" y="160">/home/agent/ff-call/…</text><text class="ts" x="800" y="160">per-call config (sbx cp)</text></g>
+        <text class="tm" x="580" y="160">/home/agent/floop-call/…</text><text class="ts" x="800" y="160">per-call config (sbx cp)</text></g>
       <g id="vm-ro"><rect class="vm agentvm" x="560" y="210" width="420" height="120" rx="14"/>
-        <text class="tb" x="580" y="236">ff-my-project-…-workspace-readonly</text>
+        <text class="tb" x="580" y="236">floop-my-project-…-workspace-readonly</text>
         <text class="ts" x="580" y="256">reviewer</text>
         <text class="tm" x="580" y="286">~/code/my-project/</text><text class="ts" x="800" y="286">read-only</text>
         <text class="tm" x="580" y="312">scratch (primary)</text><text class="ts" x="800" y="312">writable, empty</text></g>
@@ -291,7 +291,7 @@ flow contains can lower isolation.</p>
     <tr><td>Plan, test command, base branch, rounds</td><td><span class="who w-you">you</span></td><td><code>run &lt;flow&gt; --plan … --test-cmd …</code></td></tr>
   </table>
 </section>
-<div class="rule"><b>Ground rule.</b> Security settings come only from <code>~/.flow-factory/config.toml</code>.
+<div class="rule"><b>Ground rule.</b> Security settings come only from <code>~/.floop/config.toml</code>.
 A flow names an isolation profile; your config decides what that name means on this machine. An
 unknown name, or one that resolves below <code>min_executor</code>, stops the run before it starts.</div>
 
@@ -339,7 +339,7 @@ from its last checkpoint.</p>
     <text class="ts" x="160" y="30">● checkpoint in factory.db</text>
   </svg>
   <div class="cases">
-    <div class="case"><b>A dead or failed run</b><code>flow-factory resume &lt;run&gt;</code> continues from the last checkpoint. <code>status</code> shows a run whose process is gone as <code>dead</code>.</div>
+    <div class="case"><b>A dead or failed run</b><code>floop resume &lt;run&gt;</code> continues from the last checkpoint. <code>status</code> shows a run whose process is gone as <code>dead</code>.</div>
     <div class="case"><b>Killed in the middle of an agent call</b>Resuming continues that call's own session instead of starting the task over.</div>
     <div class="case"><b>Waiting at a gate</b>No process is needed while a run waits. <code>respond</code> starts one and continues from the checkpoint, hours or days later.</div>
   </div>
@@ -358,11 +358,11 @@ const LAYERS = {
     "start runs, follow them, answer gates",
     "<code>run</code>, <code>status</code>, <code>show</code>, <code>respond</code>, <code>resume</code>, <code>delete</code>, <code>list</code>, <code>graph</code>",
     "a run started from the terminal keeps running there; Ctrl-C is safe" ] },
-  cli: { title: "CLI", where: "src/flow_factory/cli.py", items: [
-    "loads <code>~/.flow-factory/config.toml</code> (or <code>$FLOW_FACTORY_HOME</code>)",
+  cli: { title: "CLI", where: "src/floop/cli.py", items: [
+    "loads <code>~/.floop/config.toml</code> (or <code>$FLOOP_HOME</code>)",
     "finds flows in <code>flow_paths</code> and turns a flow's <code>Args</code> model into CLI options",
     "checks every agent profile of the flow before a run starts" ] },
-  engine: { title: "engine", where: "src/flow_factory/engine.py · factory.db", items: [
+  engine: { title: "engine", where: "src/floop/engine.py · factory.db", items: [
     "LangGraph runs the flow's graph; a checkpoint after every node",
     "<code>interrupt()</code> for gates: the run waits with no process",
     "SQLite holds runs, steps, agent calls and the checkpoints",
@@ -372,7 +372,7 @@ const LAYERS = {
     "the state holds small data; big data goes to write-once artifacts",
     "owns everything flow-specific: arguments, gate schema, review page",
     "optional <code>delete(ctx, state)</code> hook for cleanup" ] },
-  runner: { title: "ctx.agent", where: "src/flow_factory/agents/", items: [
+  runner: { title: "ctx.agent", where: "src/floop/agents/", items: [
     "<code>ctx.agent.run(role, inputs, cwd, session, schema)</code>",
     "the role's profile picks the prompt, model, tools and isolation profile",
     "every call names its session: a new one or a resumed one",
@@ -381,12 +381,12 @@ const LAYERS = {
     "<code>ctx.executor(\"workspace-readwrite\", project)</code>",
     "runs the test command and git, never on the host directly",
     "host git, when needed, runs with hooks and fsmonitor switched off" ] },
-  executor: { title: "executor", where: "src/flow_factory/executor.py · sbx.py", items: [
+  executor: { title: "executor", where: "src/floop/executor.py · sbx.py", items: [
     "bound to a workspace: the host folder it mounts; commands outside it are refused",
     "<code>sbx</code>: <code>sbx exec</code> into the project's sandbox",
     "<code>local</code>: plain subprocesses with no isolation, for debugging; <code>min_executor = \"sbx\"</code> refuses it",
     "every command has a timeout (default 10 min) and its own process group" ] },
-  sandbox: { title: "sandbox", where: "ff-<project>-<hash>-<profile> · sbx ls", items: [
+  sandbox: { title: "sandbox", where: "floop-<project>-<hash>-<profile> · sbx ls", items: [
     "a Docker Sandboxes microVM: Debian, user <code>agent</code>",
     "image from <code>[project] template</code>, or the stock one (Python, uv)",
     "created on first use, then reused; never removed by the factory",
@@ -398,7 +398,7 @@ const VIEWS = {
   impl: { on: ["f-project", "vm-rw", "m1", "proxy", "m6"],
     text: "The implementer, the test command and the flow's git commands share the <b>read-write</b> sandbox. It mounts the whole project, because a worktree needs the project's <code>.git</code>. Commits happen in here, with your git name and email copied in." },
   rev: { on: ["f-project", "f-home", "vm-ro", "m2", "m3", "proxy", "m5"],
-    text: "The reviewer gets the project <b>read-only</b>. sbx can't make the primary workspace read-only, so an empty scratch folder from <code>~/.flow-factory/sandboxes/</code> is the primary mount and the project is a read-only extra mount at its usual path. Writes fail." },
+    text: "The reviewer gets the project <b>read-only</b>. sbx can't make the primary workspace read-only, so an empty scratch folder from <code>~/.floop/sandboxes/</code> is the primary mount and the project is a read-only extra mount at its usual path. Writes fail." },
   secret: { on: ["vm-rw", "vm-ro", "proxy", "m5", "m6"],
     text: "Agents log in with your subscription through sbx's global <code>anthropic</code> secret. Inside a sandbox the token is only a placeholder; the sbx proxy swaps in the real one, so an agent can't read it. No <code>/login</code> per sandbox." },
 };

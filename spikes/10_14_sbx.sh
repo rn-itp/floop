@@ -2,9 +2,9 @@
 # ABOUTME: Spikes 10-14 (sbx): shared login, read-only mounts, exec cwd/env/stdin/exit codes,
 # ABOUTME: stopped-sandbox startup time, and whether host paths keep the same absolute path inside.
 set -uo pipefail
-NAME="${NAME:-ff-spike}"
-DEMO="${DEMO:-$HOME/scratch/ff-demo}"
-RO="$(mktemp -d "$HOME/scratch/ff-ro.XXXX")"; echo "host-secret" > "$RO/readme.txt"
+NAME="${NAME:-floop-spike}"
+DEMO="${DEMO:-$HOME/scratch/floop-demo}"
+RO="$(mktemp -d "$HOME/scratch/floop-ro.XXXX")"; echo "host-secret" > "$RO/readme.txt"
 t() { local s=$(python3 -c 'import time;print(time.time())'); "$@"; local rc=$?; python3 -c "import time;print(f'  [{time.time()-$s:.1f}s rc=$rc]')"; return $rc; }
 
 echo "== create (project rw + extra dir :ro)"

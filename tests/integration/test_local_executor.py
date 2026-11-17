@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory.executor import ExecutorError, ExecutorTimeout, LocalExecutor
+from floop.executor import ExecutorError, ExecutorTimeout, LocalExecutor
 
 pytestmark = pytest.mark.integration
 
@@ -105,7 +105,7 @@ def test_ctrl_c_kills_the_command_group(tmp_path):
     command = f"sleep 30 & echo $! > {pidfile}; wait"
     script = (
         "from pathlib import Path\n"
-        "from flow_factory.executor import LocalExecutor\n"
+        "from floop.executor import LocalExecutor\n"
         f"LocalExecutor().run(['sh', '-c', {command!r}], cwd=Path('.'))\n"
     )
     child = subprocess.Popen(

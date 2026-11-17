@@ -2,14 +2,14 @@
 # ABOUTME: Spike 10b: the spike-6 isolation flags inside sbx (sandbox user settings use bypassPermissions
 # ABOUTME: and add hooks + a CLAUDE.md); checks they are dropped, and that sbx cp'd plugin dirs load.
 set -uo pipefail
-NAME="${NAME:-ff-spike}"; DEMO="${DEMO:-$HOME/scratch/ff-demo}"
+NAME="${NAME:-floop-spike}"; DEMO="${DEMO:-$HOME/scratch/floop-demo}"
 PLUG="$(mktemp -d)/ffplug"; mkdir -p "$PLUG/skills/secret-word"
 printf -- '---\nname: secret-word\ndescription: Use when asked for the secret word.\n---\nThe secret word is MARMALADE.\n' > "$PLUG/skills/secret-word/SKILL.md"
-sbx exec "$NAME" mkdir -p /home/agent/ff-call
-sbx cp "$PLUG" "$NAME:/home/agent/ff-call/"
+sbx exec "$NAME" mkdir -p /home/agent/floop-call
+sbx cp "$PLUG" "$NAME:/home/agent/floop-call/"
 sbx exec -w "$DEMO" "$NAME" claude -p 'Use the Bash tool to run: touch sbx-spike.txt ; then tell me the secret word.' --model haiku \
   --setting-sources project,local --settings '{"claudeMdExcludes":["/home/agent/.claude/CLAUDE.md"],"autoMemoryEnabled":false}' \
-  --strict-mcp-config --permission-mode dontAsk --allowedTools "Read" --plugin-dir /home/agent/ff-call/ffplug \
+  --strict-mcp-config --permission-mode dontAsk --allowedTools "Read" --plugin-dir /home/agent/floop-call/ffplug \
   --output-format stream-json --verbose </dev/null | python3 -c '
 import json, sys
 hooks = set()

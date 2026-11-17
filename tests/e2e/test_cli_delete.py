@@ -1,4 +1,4 @@
-# ABOUTME: E2E tests (no LLM) for `flow-factory delete`, the CLI as a subprocess on the toy flow:
+# ABOUTME: E2E tests (no LLM) for `floop delete`, the CLI as a subprocess on the toy flow:
 # ABOUTME: a waiting run is deleted or kept by the answer; a running one needs --force.
 import os
 import re
@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from flow_factory import db
+from floop import db
 
 pytestmark = pytest.mark.e2e
 
@@ -54,9 +54,9 @@ def test_unknown_run_exits_1(ff):
 
 
 def test_a_running_run_needs_force(ff, ff_home):
-    env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
+    env = {**os.environ, "FLOOP_HOME": str(ff_home)}
     proc = subprocess.Popen(
-        [sys.executable, "-m", "flow_factory.cli", "run", "toy", "--sleep", "30"],
+        [sys.executable, "-m", "floop.cli", "run", "toy", "--sleep", "30"],
         env=env,
         stdout=subprocess.PIPE,
         text=True,

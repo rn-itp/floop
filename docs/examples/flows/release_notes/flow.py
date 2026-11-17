@@ -6,10 +6,10 @@ from typing import Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
-from flow_factory.agents.runner import Session
-from flow_factory.context import FlowContext
-from flow_factory.gate import gate
-from flow_factory.git import run_git
+from floop.agents.runner import Session
+from floop.context import FlowContext
+from floop.gate import gate
+from floop.git import run_git
 
 from .render import render_page
 from .routes import after_check

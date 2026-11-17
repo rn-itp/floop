@@ -1,4 +1,4 @@
-# flow-factory: improvements backlog
+# floop: improvements backlog
 
 Things deliberately left out of milestones 0–5. Roughly in the order we expect to want them.
 

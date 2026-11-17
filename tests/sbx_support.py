@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 # Built by `just sbx-template java`: JDK 25 + Maven, for the demo project.
-TEMPLATE = os.environ.get("FF_TEST_SBX_TEMPLATE", "flow-factory-java:latest")
+TEMPLATE = os.environ.get("FF_TEST_SBX_TEMPLATE", "floop-java:latest")
 
 
 def sbx_isolation_toml() -> str:
@@ -33,7 +33,7 @@ def sandboxes_mounting(root: Path) -> list[str]:
     return [
         s["name"]
         for s in json.loads(listed.stdout)
-        if s["name"].startswith("ff-")
+        if s["name"].startswith("floop-")
         and any(m.startswith(prefix + "/") for m in s.get("mounts", []))
     ]
 

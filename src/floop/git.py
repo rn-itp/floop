@@ -2,7 +2,7 @@
 # ABOUTME: an agent can write .git/hooks or core.fsmonitor and git would then run its code.
 from pathlib import Path
 
-from flow_factory.executor import Completed, Executor
+from floop.executor import Completed, Executor
 
 SAFE_GIT = ("git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 

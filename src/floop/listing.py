@@ -1,13 +1,13 @@
 # ABOUTME: Describes the discovered flows (name, description, argument rows) and formats them as
-# ABOUTME: plain text for `flow-factory list`. Argument rows come from the click command of `run`.
+# ABOUTME: plain text for `floop list`. Argument rows come from the click command of `run`.
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 import click
 
-from flow_factory.config import Config
-from flow_factory.discovery import FlowError, FlowSpec, args_command, flow_dirs, load_flow
+from floop.config import Config
+from floop.discovery import FlowError, FlowSpec, args_command, flow_dirs, load_flow
 
 NO_DESCRIPTION = "(no description)"
 

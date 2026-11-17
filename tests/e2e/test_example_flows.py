@@ -39,7 +39,7 @@ def test_the_smallest_flow_runs(ff, ff_home):
 
 @pytest.mark.slow
 def test_the_examples_own_tests_pass():
-    env = {k: v for k, v in os.environ.items() if k != "FLOW_FACTORY_HOME"}
+    env = {k: v for k, v in os.environ.items() if k != "FLOOP_HOME"}
     done = subprocess.run(
         [
             sys.executable,

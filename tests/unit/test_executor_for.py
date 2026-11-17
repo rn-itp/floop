@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory.config import Config, IsolationProfile
-from flow_factory.context import FlowContext
-from flow_factory.executor import (
+from floop.config import Config, IsolationProfile
+from floop.context import FlowContext
+from floop.executor import (
     ExecutorError,
     LocalExecutor,
     check_workspace,
@@ -74,7 +74,7 @@ def test_profile_at_min_executor_allowed():
     assert resolve_isolation(config, "ro").executor == "sbx"
 
 
-@pytest.mark.parametrize("workspace", ["/", str(Path.home()), "/ff/..", str(Path.home().parent)])
+@pytest.mark.parametrize("workspace", ["/", str(Path.home()), "/floop/..", str(Path.home().parent)])
 def test_workspace_that_exposes_too_much_refused(workspace):
     with pytest.raises(ExecutorError, match="workspace"):
         check_workspace(config_with(), Path(workspace))

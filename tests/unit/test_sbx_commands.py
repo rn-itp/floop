@@ -4,13 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory.config import IsolationProfile
-from flow_factory.sbx import create_argv, exec_argv, expected_mounts, merged_env, sandbox_name
+from floop.config import IsolationProfile
+from floop.sbx import create_argv, exec_argv, expected_mounts, merged_env, sandbox_name
 
 pytestmark = pytest.mark.unit
 
 WS = Path("/Users/me/scratch/My Demo")
-SCRATCH = Path("/Users/me/.flow-factory/sandboxes/x")
+SCRATCH = Path("/Users/me/.floop/sandboxes/x")
 
 
 RW = IsolationProfile(executor="sbx")
@@ -19,7 +19,7 @@ RW = IsolationProfile(executor="sbx")
 def test_sandbox_name_is_stable_readable_and_per_profile():
     name = sandbox_name(WS, "workspace-readwrite", RW, None)
     assert name == sandbox_name(WS, "workspace-readwrite", RW, None)
-    assert name.startswith("ff-my-demo-")
+    assert name.startswith("floop-my-demo-")
     assert name.endswith("-workspace-readwrite")
     assert name != sandbox_name(WS, "workspace-readonly", RW, None)
     assert name != sandbox_name(Path("/Users/me/other/My Demo"), "workspace-readwrite", RW, None)
@@ -50,7 +50,7 @@ def test_sandbox_name_only_uses_allowed_characters():
 
 
 def test_create_readwrite_mounts_the_workspace_with_skills_off():
-    argv = create_argv("ff-a", WS, IsolationProfile(executor="sbx"), SCRATCH, None)
+    argv = create_argv("floop-a", WS, IsolationProfile(executor="sbx"), SCRATCH, None)
     assert argv == [
         "sbx",
         "create",
@@ -59,7 +59,7 @@ def test_create_readwrite_mounts_the_workspace_with_skills_off():
         "--skills",
         "off",
         "--name",
-        "ff-a",
+        "floop-a",
         "claude",
         str(WS),
     ]
@@ -67,7 +67,7 @@ def test_create_readwrite_mounts_the_workspace_with_skills_off():
 
 def test_create_readonly_uses_a_scratch_primary_and_the_workspace_read_only():
     profile = IsolationProfile(executor="sbx", mount="readonly")
-    argv = create_argv("ff-a", WS, profile, SCRATCH, "t:1")
+    argv = create_argv("floop-a", WS, profile, SCRATCH, "t:1")
     assert argv[-5:] == ["-t", "t:1", "claude", str(SCRATCH), f"{WS}:ro"]
 
 
@@ -78,7 +78,7 @@ def test_expected_mounts():
 
 
 def test_exec_argv_tags_the_command_and_passes_cwd_and_env():
-    argv = exec_argv("ff-a", ["mvn", "test"], WS / "sub", {"A": "1"}, "tag-1", interactive=False)
+    argv = exec_argv("floop-a", ["mvn", "test"], WS / "sub", {"A": "1"}, "tag-1", interactive=False)
     assert argv == [
         "sbx",
         "exec",
@@ -88,15 +88,15 @@ def test_exec_argv_tags_the_command_and_passes_cwd_and_env():
         "A=1",
         "-e",
         "FF_TAG=tag-1",
-        "ff-a",
+        "floop-a",
         "mvn",
         "test",
     ]
 
 
 def test_exec_argv_interactive_keeps_stdin_open():
-    argv = exec_argv("ff-a", ["cat"], WS, None, "t", interactive=True)
-    assert argv[argv.index("ff-a") - 1] == "-i"
+    argv = exec_argv("floop-a", ["cat"], WS, None, "t", interactive=True)
+    assert argv[argv.index("floop-a") - 1] == "-i"
 
 
 def test_merged_env_call_wins_over_project_and_the_tag_over_both():
@@ -106,7 +106,7 @@ def test_merged_env_call_wins_over_project_and_the_tag_over_both():
 
 def test_exec_argv_passes_project_env_under_the_call_env():
     argv = exec_argv(
-        "ff-a",
+        "floop-a",
         ["env"],
         WS,
         {"B": "call"},
@@ -124,16 +124,16 @@ CONFIG = WS / ".git" / "config"
 
 def test_create_readwrite_mounts_protected_git_paths_read_only_after_the_workspace():
     profile = IsolationProfile(executor="sbx")
-    argv = create_argv("ff-a", WS, profile, SCRATCH, None, [HOOKS, CONFIG])
+    argv = create_argv("floop-a", WS, profile, SCRATCH, None, [HOOKS, CONFIG])
     assert argv[-3:] == [str(WS), f"{HOOKS}:ro", f"{CONFIG}:ro"]
-    assert create_argv("ff-a", WS, profile, SCRATCH, None, []) == create_argv(
-        "ff-a", WS, profile, SCRATCH, None
+    assert create_argv("floop-a", WS, profile, SCRATCH, None, []) == create_argv(
+        "floop-a", WS, profile, SCRATCH, None
     )
 
 
 def test_create_readonly_ignores_protected_git_paths():
     profile = IsolationProfile(executor="sbx", mount="readonly")
-    argv = create_argv("ff-a", WS, profile, SCRATCH, None, [HOOKS, CONFIG])
+    argv = create_argv("floop-a", WS, profile, SCRATCH, None, [HOOKS, CONFIG])
     assert argv[-2:] == [str(SCRATCH), f"{WS}:ro"]
 
 

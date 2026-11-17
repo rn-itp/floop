@@ -9,10 +9,10 @@ import pytest
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, field_validator
 
-from flow_factory import db
-from flow_factory.agents.profile import ProfileError
-from flow_factory.agents.runner import AgentError, AgentRunner, Session
-from flow_factory.config import load_config
+from floop import db
+from floop.agents.profile import ProfileError
+from floop.agents.runner import AgentError, AgentRunner, Session
+from floop.config import load_config
 
 pytestmark = pytest.mark.integration
 

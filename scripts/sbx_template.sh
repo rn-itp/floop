@@ -5,10 +5,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STACK="${1:-}"
-BUILD="ff-template-build"
+BUILD="floop-template-build"
 
 case "$STACK" in
-  java) TAG="${2:-flow-factory-java:latest}" ;;
+  java) TAG="${2:-floop-java:latest}" ;;
   *)
     echo "usage: $0 java [tag]" >&2
     echo "Python projects need no template: the stock image has Python and uv." >&2
@@ -37,16 +37,16 @@ if [ "$STACK" = java ]; then
   ' </dev/null
 
   echo "==> warming the Maven cache on demo/"
-  sbx cp "$ROOT/demo" "$BUILD:/home/agent/ff-warm" </dev/null
-  sbx exec -u root "$BUILD" chown -R agent:agent /home/agent/ff-warm </dev/null
-  sbx exec -w /home/agent/ff-warm "$BUILD" mvn -B -q test </dev/null >/dev/null 2>&1
-  sbx exec "$BUILD" rm -rf /home/agent/ff-warm </dev/null
+  sbx cp "$ROOT/demo" "$BUILD:/home/agent/floop-warm" </dev/null
+  sbx exec -u root "$BUILD" chown -R agent:agent /home/agent/floop-warm </dev/null
+  sbx exec -w /home/agent/floop-warm "$BUILD" mvn -B -q test </dev/null >/dev/null 2>&1
+  sbx exec "$BUILD" rm -rf /home/agent/floop-warm </dev/null
 fi
 
 echo "==> saving template $TAG"
 # save asks a question when the sandbox is running, and fails without a terminal.
 sbx stop "$BUILD" </dev/null >/dev/null
 sbx --no-input template save "$BUILD" "$TAG" </dev/null
-echo "Template $TAG ready. In ~/.flow-factory/config.toml:"
+echo "Template $TAG ready. In ~/.floop/config.toml:"
 echo "  [project.\"<project path>\"]"
 echo "  template = \"$TAG\""

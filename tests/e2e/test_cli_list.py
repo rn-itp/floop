@@ -1,4 +1,4 @@
-# ABOUTME: E2E tests for `flow-factory list` and `run --help`: the real flows folder, a broken
+# ABOUTME: E2E tests for `floop list` and `run --help`: the real flows folder, a broken
 # ABOUTME: flow giving exit 1 and its error, and no flows at all.
 import pytest
 
@@ -42,5 +42,5 @@ def test_run_without_a_flow_lists_flows(ff, args):
     assert "implement-review  Implement a plan" in result.stdout
     assert "toy  " in result.stdout
     assert "--rounds" not in result.stdout
-    assert "flow-factory list" in result.stdout
+    assert "floop list" in result.stdout
     assert "unknown flow" not in result.stderr

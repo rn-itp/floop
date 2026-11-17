@@ -2,8 +2,8 @@
 # ABOUTME: format for every row, and column alignment. Pure functions, no database.
 import pytest
 
-from flow_factory.db import StepRow
-from flow_factory.step_rows import format_duration, format_step_rows, merge_gates
+from floop.db import StepRow
+from floop.step_rows import format_duration, format_step_rows, merge_gates
 
 pytestmark = pytest.mark.unit
 

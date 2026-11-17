@@ -1,4 +1,4 @@
-# Using flow-factory
+# Using floop
 
 How to run `implement-review` and follow it. Set the factory up first: [`setup.md`](setup.md). The
 reasoning behind it is in [`design.md`](design.md) (§4 flows, §5 gates, §10 `implement-review`).
@@ -6,7 +6,7 @@ The same visually, with annotated output and a gate helper: [`explainers/usage.h
 
 ## Concepts
 
-- **Flow**: a named, ordered process (`implement-review`), with typed arguments. `flow-factory list`
+- **Flow**: a named, ordered process (`implement-review`), with typed arguments. `floop list`
   shows them.
 - **Run**: one execution of a flow, with the id `<flow>-<date>-<time>-<hex>`, for example
   `implement-review-20261116-114335-3228`. Runs survive crashes and can wait for days.
@@ -48,13 +48,13 @@ finding, so name the tests the command runs, or make `--test-cmd` run them.
 ## Start a run
 
 ```bash
-flow-factory list                          # the flows and their arguments
-flow-factory run implement-review --help   # the arguments of one flow
+floop list                          # the flows and their arguments
+floop run implement-review --help   # the arguments of one flow
 ```
 
 ```bash
-flow-factory run implement-review \
-  --project ~/scratch/ff-demo --plan ~/scratch/plan.mdx --key LIB-1 \
+floop run implement-review \
+  --project ~/scratch/floop-demo --plan ~/scratch/plan.mdx --key LIB-1 \
   --test-cmd "mvn -B -q test"
 ```
 
@@ -69,7 +69,7 @@ flow-factory run implement-review \
 | `--max-rounds` | Review rounds before the flow asks you (default 3). |
 
 The run works in a git worktree at `<project>/.worktrees/<run>`, on a new branch
-`ff/<KEY>-<run id without the flow name>` made from `--base`. Your own checkout is not touched.
+`floop/<KEY>-<run id without the flow name>` made from `--base`. Your own checkout is not touched.
 Each round is: the implementer works → the flow runs `--test-cmd` → the flow commits
 (`<KEY>: round N`) → a fresh reviewer reviews the diff. The loop ends when the reviewer approves
 or the rounds run out, and then the run stops at a gate and waits for you. The command stays in
@@ -78,16 +78,16 @@ your terminal while it works; `Ctrl-C` is safe (see below).
 ## Follow a run
 
 ```bash
-flow-factory status                        # every run, grouped: waiting, running, failed / dead, done
-flow-factory show implement-review-20261116-114335-3228
-flow-factory show implement-review-20261116-114335-3228 --call 3   # the trace of agent call 3
+floop status                        # every run, grouped: waiting, running, failed / dead, done
+floop show implement-review-20261116-114335-3228
+floop show implement-review-20261116-114335-3228 --call 3   # the trace of agent call 3
 ```
 
 `status` shows what each running run is doing right now. `show <run>` lists the steps, the agent
 calls (role, status, time, cost, session) and, for a waiting run, the gate and the paths of its
 artifacts.
 
-Everything of a run is in `~/.flow-factory/runs/<run id>/`:
+Everything of a run is in `~/.floop/runs/<run id>/`:
 
 - `calls/*.jsonl`: the raw transcript of each agent call (`tail -f` one to watch it live), with
   `.prompt.md` (what the agent was asked) and `.stderr` next to it.
@@ -100,8 +100,8 @@ When the run waits, it prints the gate and the path of `review-rN.md`. Read that
 itself: the diff is in the worktree.
 
 ```bash
-git -C ~/scratch/ff-demo/.worktrees/<run> log --oneline
-git -C ~/scratch/ff-demo/.worktrees/<run> diff main
+git -C ~/scratch/floop-demo/.worktrees/<run> log --oneline
+git -C ~/scratch/floop-demo/.worktrees/<run> diff main
 ```
 
 To check a change on the host before approving, run the project's tests in the worktree itself
@@ -111,9 +111,9 @@ checkout cannot switch to it until the worktree is gone (after `approve`).
 Then answer:
 
 ```bash
-flow-factory respond <run-id> --set decision=approve
-flow-factory respond <run-id> --set decision=reject --set note="keep the old constructor"
-flow-factory respond <run-id> --set decision=abort
+floop respond <run-id> --set decision=approve
+floop respond <run-id> --set decision=reject --set note="keep the old constructor"
+floop respond <run-id> --set decision=abort
 ```
 
 - `approve`: commits anything left over, removes the worktree and keeps the branch. The run is
@@ -130,7 +130,7 @@ A run that is `dead` (its process is gone: a killed terminal, a reboot) or `fail
 from its last checkpoint:
 
 ```bash
-flow-factory resume <run-id>
+floop resume <run-id>
 ```
 
 `Ctrl-C` in the middle of an agent call is the same as a kill: `resume` continues that call's
@@ -141,27 +141,27 @@ Delete runs you no longer need (their folder, database rows and worktree). Sandb
 deleted runs used are removed too; `--sandboxes` removes every unused sandbox of this home:
 
 ```bash
-flow-factory delete <run-id> --dry-run               # list what would go
-flow-factory delete <run-id> --yes                   # no question asked
-flow-factory delete <run-id> --force --yes           # kills a running run first
-flow-factory delete --older-than 30d                 # done runs not updated for 30 days (12h, 45m)
-flow-factory delete --older-than 30d --include-failed
-flow-factory delete --sandboxes                      # also remove sandboxes no run uses any more
+floop delete <run-id> --dry-run               # list what would go
+floop delete <run-id> --yes                   # no question asked
+floop delete <run-id> --force --yes           # kills a running run first
+floop delete --older-than 30d                 # done runs not updated for 30 days (12h, 45m)
+floop delete --older-than 30d --include-failed
+floop delete --sandboxes                      # also remove sandboxes no run uses any more
 ```
 
 To see a flow's shape:
 
 ```bash
-flow-factory graph implement-review                  # an edge list and Mermaid text
-flow-factory graph implement-review --open           # a local HTML page
+floop graph implement-review                  # an edge list and Mermaid text
+floop graph implement-review --open           # a local HTML page
 ```
 
 ## After approval
 
-The branch `ff/<KEY>-…` is yours: merge it, or open an MR from it. Nothing is pushed by the
+The branch `floop/<KEY>-…` is yours: merge it, or open an MR from it. Nothing is pushed by the
 factory.
 
 ```bash
-git -C ~/scratch/ff-demo log --oneline main..ff/LIB-1-20261116-114335-3228
-git -C ~/scratch/ff-demo merge ff/LIB-1-20261116-114335-3228
+git -C ~/scratch/floop-demo log --oneline main..floop/LIB-1-20261116-114335-3228
+git -C ~/scratch/floop-demo merge floop/LIB-1-20261116-114335-3228
 ```

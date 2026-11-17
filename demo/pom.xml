@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- ABOUTME: Maven build for the library-loans demo, a scratch target project for flow-factory flows. -->
+<!-- ABOUTME: Maven build for the library-loans demo, a scratch target project for floop flows. -->
 <!-- ABOUTME: Plain Java 25 + JUnit 5; `mvn test` runs unit, integration and e2e tests. -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"

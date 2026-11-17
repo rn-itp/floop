@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from flow_factory.agents.runner import kill_leftover_agent
+from floop.agents.runner import kill_leftover_agent
 
 pytestmark = pytest.mark.integration
 

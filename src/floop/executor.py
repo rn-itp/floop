@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from flow_factory.config import (
+from floop.config import (
     AVAILABLE_EXECUTORS,
     DEFAULT_COMMAND_TIMEOUT_MIN,
     Config,
@@ -70,7 +70,7 @@ class Executor(Protocol):
 
     def kill_ref(self, proc: subprocess.Popen[str]) -> dict[str, Any] | None:
         """What `kill_leftover` needs, besides the host pid, to kill this spawned command after
-        the flow-factory process died. None when the host process group is enough."""
+        the floop process died. None when the host process group is enough."""
         ...
 
     def stage(self, folder: Path, name: str) -> Path:
@@ -260,16 +260,16 @@ def executor_for(config: Config, isolation: str, workspace: Path) -> Executor:
             env=config.env_for(workspace),
         )
     if profile.executor == "sbx":
-        from flow_factory.sbx import SbxExecutor  # sbx builds on this module
+        from floop.sbx import SbxExecutor  # sbx builds on this module
 
         return SbxExecutor(config, isolation, profile, workspace)
     raise ExecutorError(f"executor {profile.executor!r} is not available")
 
 
 def kill_leftover(kill_ref: dict[str, Any] | None) -> None:
-    """Kill what a spawned command left running after the flow-factory process died, beyond
+    """Kill what a spawned command left running after the floop process died, beyond
     its host process group (see Executor.kill_ref)."""
     if kill_ref is not None and kill_ref.get("executor") == "sbx":
-        from flow_factory.sbx import kill_tagged
+        from floop.sbx import kill_tagged
 
         kill_tagged(kill_ref["sandbox"], kill_ref["tag"])

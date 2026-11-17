@@ -6,8 +6,8 @@ from typing import Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
-from flow_factory.context import FlowContext
-from flow_factory.gate import gate
+from floop.context import FlowContext
+from floop.gate import gate
 
 
 class Args(BaseModel):

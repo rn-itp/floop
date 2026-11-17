@@ -1,4 +1,4 @@
-# ABOUTME: E2E check that every `flow-factory` command the HTML explainers show names a real command
+# ABOUTME: E2E check that every `floop` command the HTML explainers show names a real command
 # ABOUTME: and only options its --help lists (no LLM, the CLI as a process).
 from pathlib import Path
 

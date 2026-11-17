@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from flow_factory.agents.stream import (
+from floop.agents.stream import (
     AgentError,
     activity_label,
     check_result,

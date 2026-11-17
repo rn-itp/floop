@@ -2,7 +2,7 @@
 # ABOUTME: was paused. Real files in a temp dir.
 import pytest
 
-from flow_factory.flow_hash import flow_hash
+from floop.flow_hash import flow_hash
 
 pytestmark = pytest.mark.unit
 

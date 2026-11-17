@@ -2,8 +2,8 @@
 # ABOUTME: the context size threshold, and the compaction's own context size.
 import pytest
 
-from flow_factory.agents.runner import should_compact
-from flow_factory.agents.stream import context_tokens, summarize
+from floop.agents.runner import should_compact
+from floop.agents.stream import context_tokens, summarize
 
 pytestmark = pytest.mark.unit
 

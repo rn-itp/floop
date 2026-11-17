@@ -5,7 +5,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>flow-factory · How a run flows</title>
+<title>floop · How a run flows</title>
 <style>
 :root {
   --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #6b6560; --line: #d6d3d1;
@@ -143,7 +143,7 @@ footer a { color: var(--accent); }
 </head>
 <body>
 <main>
-<nav class="top"><a href="index.html">flow-factory explainers</a> › How a run flows</nav>
+<nav class="top"><a href="index.html">floop explainers</a> › How a run flows</nav>
 <h1>How a run flows</h1>
 <p class="lead">One run of <code>implement-review</code>: an implementer agent works through your plan in a
 git worktree, the flow tests and commits every round, a fresh reviewer agent reviews it, and the
@@ -216,7 +216,7 @@ loop ends at a gate where you decide.</p>
       <dt>status</dt><dd><span id="s-status" class="status"></span></dd>
       <dt>round</dt><dd id="s-round"></dd>
       <dt>rounds since reset</dt><dd id="s-since"></dd>
-      <dt>branch</dt><dd>ff/LIB-1-…</dd>
+      <dt>branch</dt><dd>floop/LIB-1-…</dd>
     </dl>
     <h4>Findings ledger</h4>
     <div id="s-ledger"></div>
@@ -235,14 +235,14 @@ loop ends at a gate where you decide.</p>
     <h3>The worktree</h3>
     <div class="loc">&lt;project&gt;/.worktrees/&lt;run&gt;</div>
     <pre>a full checkout of branch
-ff/&lt;KEY&gt;-&lt;date&gt;-&lt;time&gt;-&lt;hex&gt;
+floop/&lt;KEY&gt;-&lt;date&gt;-&lt;time&gt;-&lt;hex&gt;
 made from --base (main)</pre>
     <div class="life">The agents work here and the tests run here. Removed on approve; kept on abort.
       Listed in <code>.git/info/exclude</code>, so git ignores it.</div>
   </div>
   <div class="card place">
     <h3>The branch</h3>
-    <div class="loc">ff/&lt;KEY&gt;-…</div>
+    <div class="loc">floop/&lt;KEY&gt;-…</div>
     <pre>&lt;KEY&gt;: round 1
 &lt;KEY&gt;: round 2
 …</pre>
@@ -251,14 +251,14 @@ made from --base (main)</pre>
   </div>
   <div class="card place">
     <h3>The run folder</h3>
-    <div class="loc">~/.flow-factory/runs/&lt;run&gt;/</div>
+    <div class="loc">~/.floop/runs/&lt;run&gt;/</div>
     <pre>artifacts/plan.mdx
 artifacts/test-rN.txt
 artifacts/diff-rN.patch
 artifacts/review-rN.md
 calls/NNN-….jsonl  (transcripts)</pre>
     <div class="life">Write-once files per round. The flow state in <code>factory.db</code> only holds
-      small data and paths to these. Removed by <code>flow-factory delete</code>.</div>
+      small data and paths to these. Removed by <code>floop delete</code>.</div>
   </div>
 </div>
 
@@ -368,7 +368,7 @@ gone in the meantime; <code>respond</code> picks the run up from its checkpoint.
 <script>
 const STEPS = [
   { node: "setup", kind: "step", title: "setup",
-    text: "Creates the worktree <code>&lt;project&gt;/.worktrees/&lt;run&gt;</code> on a new branch <code>ff/LIB-1-…</code> from <code>main</code>, notes the base commit, and copies your plan into the run folder.",
+    text: "Creates the worktree <code>&lt;project&gt;/.worktrees/&lt;run&gt;</code> on a new branch <code>floop/LIB-1-…</code> from <code>main</code>, notes the base commit, and copies your plan into the run folder.",
     status: "running", round: 0, since: 0, add: { artifacts: ["artifacts/plan.mdx"] } },
   { node: "implement", edge: "setup-implement", kind: "agent", title: "implement · round 1",
     text: "The implementer (Sonnet, read-write sandbox) gets the plan in a new session and edits the worktree. It may run any shell command there, but never commits. It answers with a summary, its assumptions, and an optional question if it is blocked.",
@@ -403,7 +403,7 @@ const STEPS = [
     text: "Writes the review page for you: the outcome, the tests, the diff stat, the summary, the findings (disputes first) and both agents' assumptions.",
     add: { artifacts: ["artifacts/review-r2.md"] } },
   { node: "human_check", edge: "render-human_check", kind: "human", title: "human_check · the gate",
-    text: "The run stops: <i>“LIB-1 round 2: approved. Open disputes: 0.”</i> <code>status</code> lists it under <b>waiting</b>. Read <code>review-r2.md</code> and the worktree's diff, then <code>flow-factory respond &lt;run&gt; --set decision=approve</code>.",
+    text: "The run stops: <i>“LIB-1 round 2: approved. Open disputes: 0.”</i> <code>status</code> lists it under <b>waiting</b>. Read <code>review-r2.md</code> and the worktree's diff, then <code>floop respond &lt;run&gt; --set decision=approve</code>.",
     status: "waiting" },
   { node: "finish", edge: "human_check-finish", kind: "step", title: "finish",
     text: "Commits anything left uncommitted (nothing here), removes the worktree and keeps the branch. The run is done, and the branch is yours to merge.",

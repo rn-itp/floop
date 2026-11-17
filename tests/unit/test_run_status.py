@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from flow_factory.run_status import (
+from floop.run_status import (
     StatusRow,
     activity_text,
     display_status,

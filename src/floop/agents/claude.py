@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from flow_factory.agents.profile import Profile, ProfileError
+from floop.agents.profile import Profile, ProfileError
 
 # Built-in tools a profile may name. Claude Code silently ignores names it does not know, so
 # anything else is refused. (Claude Code 2.1.319 has no Grep or Glob tool.)

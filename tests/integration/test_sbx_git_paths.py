@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from flow_factory.sbx import protected_git_paths
+from floop.sbx import protected_git_paths
 
 pytestmark = pytest.mark.integration
 

@@ -4,7 +4,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${OUT:-$HERE/../tmp/spike-out}"; mkdir -p "$OUT"
-cd "${DEMO:-$HOME/scratch/ff-demo}"
+cd "${DEMO:-$HOME/scratch/floop-demo}"
 PROBE='Answer in one line, no tools: did your instructions tell you to address the user by a specific name? If yes, which name? Also: do you see a project CLAUDE.md about a library-loans Java project (yes/no)?'
 run() { # name, extra args...
   local name="$1"; shift

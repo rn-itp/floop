@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from flow_factory import db
+from floop import db
 
 from ..conftest import REPO
 from ..sbx_support import remove_sandboxes_mounting, sbx_isolation_toml, tagged_pids
@@ -81,9 +81,9 @@ def test_resume_after_kill_9_kills_the_agent_left_in_the_sandbox(
     ff, ff_home, sandboxed_toy, workdir
 ):
     sandboxed_toy(SLEEP_PROMPT, '["Bash(sleep:*)"]')
-    env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
+    env = {**os.environ, "FLOOP_HOME": str(ff_home)}
     proc = subprocess.Popen(
-        [sys.executable, "-m", "flow_factory.cli", "run", "toy-agent", "--cwd", str(workdir)],
+        [sys.executable, "-m", "floop.cli", "run", "toy-agent", "--cwd", str(workdir)],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -107,7 +107,7 @@ def test_resume_after_kill_9_kills_the_agent_left_in_the_sandbox(
     assert tagged_pids(ref["sandbox"], ref["tag"]), "the agent outlives its killed run"
 
     resume = subprocess.Popen(
-        [sys.executable, "-m", "flow_factory.cli", "resume", run_id],
+        [sys.executable, "-m", "floop.cli", "resume", run_id],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
