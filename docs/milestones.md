@@ -135,8 +135,8 @@ Goal: manage everything without remembering run ids and commands, from the termi
   or its row in the overview. The form is built from the gate schema (choices as radio buttons,
   text as a box, `ctrl+e` for the editor); `enter` starts `floop respond <run> --detach --set …`
   with no second confirmation. Delete and resume confirmations use the same popup.
-- **Run aliases**: `run --name`, else a default a flow may derive from its args
-  (implement-review: its key), else `<flow>-<YYYYMMDD>-<4 hex>`. A name that is taken refuses
+- **Run aliases**: `run --alias`, else a default a flow may derive from its args
+  (implement-review: its key), else none (the run shows its id only). An alias that is taken refuses
   to start the run, with an error naming the run that has it (Razvan, after the visual plan's
   `-2` suffix). An alias is accepted wherever a run id is, and shown in `status`.
 - **`--detach`** on `run`, `respond` and `resume`: prints the run id and returns at once; the
@@ -163,8 +163,8 @@ Done when:
 - `floop run <flow> … --detach` prints the run id and returns while the run goes on; `status`
   shows it running, then waiting or done; its output is in the run folder. `respond --detach`
   and `resume --detach` do the same.
-- A run started without `--name` gets its flow's default alias (implement-review: the key), or
-  `<flow>-<date>-<4 hex>`; `--name` overrides it; a taken name refuses to start with an error
+- A run started without `--alias` gets its flow's default alias (implement-review: the key), or
+  none; `--alias` overrides it; a taken alias refuses to start with an error
   naming the run that has it. `show`, `respond`, `resume` and `delete` accept
   the alias; `status` shows it.
 - While a test command runs, its output grows in a log file in the run folder, through the local

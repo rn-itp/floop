@@ -269,7 +269,7 @@ def test_an_id_wins_over_an_alias_of_another_run(tmp_path):
 def test_a_taken_alias_is_refused_and_names_the_holder(tmp_path):
     conn = db.open_db(tmp_path / "factory.db")
     db.create_run(conn, make_run("one", 1.0, alias="ff-10"))
-    with pytest.raises(db.AliasTakenError, match="name ff-10 is taken by run one") as caught:
+    with pytest.raises(db.AliasTakenError, match="alias ff-10 is taken by run one") as caught:
         db.create_run(conn, make_run("two", 2.0, alias="ff-10"))
     assert caught.value.run_id == "one"
     assert db.get_run(conn, "two") is None

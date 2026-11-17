@@ -185,7 +185,7 @@ prints each step as it finishes and stays in your terminal; Ctrl-C is safe.</p>
     <div class="note" data-p="r3"><span class="num">3</span><p><b>--key</b>Used in the branch name <code>floop/LIB-1-…</code> and in the commits <code>LIB-1: round N</code>.</p></div>
     <div class="note" data-p="r4"><span class="num">4</span><p><b>--test-cmd</b>Run by the flow with <code>sh -c</code> in the worktree after every round. <code>--test-timeout-min</code> (default 15) bounds it.</p></div>
     <div class="note" data-p="r5"><span class="num">5</span><p><b>--max-rounds, --base</b>Rounds before the flow asks you (default 3), and the branch or commit to start from (default <code>main</code>).</p></div>
-    <div class="note" data-p="r6"><span class="num">6</span><p><b>The run id and its name</b>The id is <code>&lt;flow&gt;-&lt;date&gt;-&lt;time&gt;-&lt;hex&gt;</code>; the name in brackets is shorter (implement-review uses the key; <code>--name</code> sets another). Every other command takes either.</p></div>
+    <div class="note" data-p="r6"><span class="num">6</span><p><b>The run id and its alias</b>The id is <code>&lt;flow&gt;-&lt;date&gt;-&lt;time&gt;-&lt;hex&gt;</code>; the alias in brackets is shorter (implement-review uses the key; <code>--alias</code> sets another; a run without one shows only its id). Every other command takes either.</p></div>
     <div class="note" data-p="r7"><span class="num">7</span><p><b>The gate</b>The process ends here. The run waits, with no process, until you <code>respond</code>.</p></div>
   </div>
 </section>

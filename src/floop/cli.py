@@ -204,7 +204,7 @@ def _detach(config: Config, run_id: str, alias: str | None, **drive: Any) -> Non
     """Start the background `_drive` process, wait until it has claimed the run (or exited), print
     the log path and exit. An early failure shows the end of run.log and exits 1."""
     if not drive.get("start"):
-        typer.echo(f"run {run_id} ({alias})")
+        typer.echo(engine.run_line(run_id, alias))
     log = engine.run_dir(config, run_id) / detach.LOG_NAME
     with log.open("ab") as log_file:
         proc = subprocess.Popen(

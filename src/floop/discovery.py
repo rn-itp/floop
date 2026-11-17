@@ -37,10 +37,10 @@ class FlowSpec:
     delete: Callable[[FlowContext, dict[str, Any]], None] | None = None
     """Optional cleanup hook `delete(ctx, state)`, called before a run is deleted."""
     alias: Callable[[Any], str] | None = None
-    """Optional `alias(args) -> str`: the name a run of this flow gets unless `--name` is given."""
+    """Optional `alias(args) -> str`: a run's alias unless `--alias` is given."""
 
 
-RESERVED_ARGS = ("name", "detach")
+RESERVED_ARGS = ("alias", "detach")
 """Option names floop owns on every flow; a flow's `Args` cannot have a field of that name."""
 
 
@@ -139,7 +139,7 @@ def args_command(
     name_option: bool = False,
 ) -> click.Command:
     """A click command with an option per field of `model`. With `name_option` it also has
-    floop's `--name` and `--detach`, and `callback` is called as `callback(args, name, detach)`
+    floop's `--alias` and `--detach`, and `callback` is called as `callback(args, alias, detach)`
     (else `callback(args)`)."""
     params: list[click.Parameter] = []
     for field_name, field in model.model_fields.items():
@@ -184,9 +184,9 @@ def args_command(
     if name_option:
         params.append(
             click.Option(
-                ["--name", "run_name"],
-                help="Name (alias) for the run, accepted wherever a run id is; "
-                "default: the flow's own or <flow>-<date>-<4 hex>",
+                ["--alias", "run_alias"],
+                help="Short name for the run, accepted wherever a run id is; "
+                "default: the flow's own, else none",
             )
         )
 
@@ -200,14 +200,14 @@ def args_command(
         )
 
     def invoke(**values: Any) -> None:
-        run_name = values.pop("run_name", None)
+        run_alias = values.pop("run_alias", None)
         detach = values.pop("detach", False)
         try:
             args = model.model_validate(values)
         except ValidationError as exc:
             raise click.UsageError(str(exc)) from exc
         if name_option:
-            callback(args, run_name, detach)
+            callback(args, run_alias, detach)
         else:
             callback(args)
 
