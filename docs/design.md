@@ -77,6 +77,11 @@ this file when a decision changes; do not leave stale decisions in place.
   checkpoint values (`{}` before the first checkpoint). If it raises, nothing is deleted. The
   factory only knows that a flow may clean up after itself; implement-review's hook removes the
   run's worktree (`git worktree remove --force`, then `prune`) and keeps the branch.
+- A flow may also define `alias(args) -> str` in `flow.py` (found like `delete`; `FlowSpec.alias`):
+  the name of a run of the flow unless `--name` is given (see §6, run names). implement-review
+  returns its key, so `--key FF-11` runs are `ff-11`. A flow's `Args` cannot have a field named
+  `name`: it is reserved for floop's `--name` option on every flow, so a flow cannot shadow it
+  (`FlowError`: "field 'name' is reserved by floop"; FF-12 reserves `detach` the same way).
 - `flows/toy_agent/` makes one Haiku call with an output schema (role `echo`), for testing agent
   calls end to end.
 - `flows/toy/` is a flow with only deterministic steps, a loop and one gate, for testing the
@@ -149,9 +154,9 @@ No background service in v1. Each command runs in the foreground and exits.
 | Command | What |
 |---|---|
 | `floop list` | every flow in `flow_paths`, sorted: name, description (the `Args` docstring) and its arguments (option, type, `required` or default, description), read from the same click command as `run <flow> --help`. A flow that cannot load is listed with `cannot load: <error>` and the exit code is 1. `run` without a flow, or `run --help`, prints names and descriptions only |
-| `floop run <flow> [flow args…]` | starts a run, streams one log line per step, exits at a gate or the end |
-| `floop status` | all runs under one header, grouped `waiting`, `running`, `failed / dead`, `done` (empty groups left out, newest first within a group, grouped by the displayed status), plus the last activity of an agent call that has not finished |
-| `floop show <run>` | the steps the run went through (node, times, status; one row per gate: a `waiting` step and the re-run that answered it merge into one row whose duration is the human's wait and whose status is `human: answered`, `human: waiting` or `human: <status>`, recognised by the `waiting` status alone), the agent calls (node, role, status, round, duration, cost, session id), current gate message, registered artifact paths. Opens nothing |
+| `floop run <flow> [flow args…] [--name <alias>]` | starts a run, streams one log line per step, exits at a gate or the end. The first line is `run <id> (<alias>)`; the gate hint is `answer with: floop respond <alias>`. `--name` is a factory option on every flow (it shows in `run <flow> --help`); an invalid one is exit 2 with one `error:` line and no run |
+| `floop status` | all runs under one header (a `NAME` column before `RUN`, `-` for a run without an alias; `delete` prints the same table), grouped `waiting`, `running`, `failed / dead`, `done` (empty groups left out, newest first within a group, grouped by the displayed status), plus the last activity of an agent call that has not finished |
+| `floop show <run>` | `name <alias>` under `run`, the steps the run went through (node, times, status; one row per gate: a `waiting` step and the re-run that answered it merge into one row whose duration is the human's wait and whose status is `human: answered`, `human: waiting` or `human: <status>`, recognised by the `waiting` status alone), the agent calls (node, role, status, round, duration, cost, session id), current gate message, registered artifact paths. Opens nothing |
 | `floop show <run> --call N` | the trace of one agent call (from its stream-json file) |
 | `floop respond <run> [--set k=v…]` | answers the waiting gate, then continues the run in this terminal |
 | `floop resume <run> [--force]` | continues after a crash/kill/Ctrl-C from the last checkpoint |
@@ -164,6 +169,17 @@ No background service in v1. Each command runs in the foreground and exits.
   and the back edges look like forward edges (spike 15).
 - Run ids look like `toy-20261109-153012-a1b2` (flow, local time, 4 hex). The run id is also the
   LangGraph `thread_id`.
+- Run aliases: a run has an optional short name (`runs.alias`, a unique index; runs from before
+  have none). Format: lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit,
+  at most 40 characters; stored and looked up lowercase. It comes from, first that applies:
+  `--name`; the flow's `alias(args)` (lowercased; still invalid is a flow bug: the run refuses to
+  start with an `error:` naming the flow); else `<flow>-<YYYYMMDD>-<4 hex>`. A name any existing
+  run has (whatever its status) refuses the run: exit 1, `error: name <alias> is taken by run
+  <id>; choose another with --name`, no row or folder; there are no `-2` suffixes. Only the random
+  fallback is drawn again on a clash. The insert relies on the unique index, so two runs started
+  at once cannot both get a name. Deleting a run frees its name. `show`, `respond`, `resume` and
+  `delete` accept a run id or an alias: an exact id first, then an alias; unknown stays
+  `error: unknown run <ref>`. `src/floop/aliases.py` holds the pure rules.
 - Exit codes: 0 when the run stops at a gate or is done, 1 when it failed or a command refuses,
   2 for a missing or invalid `config.toml` (one `error:` line, no traceback).
 - Steps: every node execution is a row in a `steps` table (node, start, end, status: `done`,

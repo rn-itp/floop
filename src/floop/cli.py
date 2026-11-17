@@ -11,7 +11,7 @@ from typing import Annotated, Any, NoReturn
 import typer
 from pydantic import BaseModel
 
-from floop import db, deletion, engine, graph_view
+from floop import aliases, db, deletion, engine, graph_view
 from floop.agents.profile import ProfileError
 from floop.agents.runner import CALLS_DIR, call_stem
 from floop.agents.stream import format_trace, parse
@@ -55,12 +55,12 @@ def _clean_errors() -> Iterator[None]:
     honour is one of them."""
     try:
         yield
-    except (FlowError, ProfileError, engine.RunClaimedError) as exc:
+    except (FlowError, ProfileError, engine.RunClaimedError, db.AliasTakenError) as exc:
         _fail(str(exc))
 
 
 def _run_row(config: Config, run_id: str) -> db.RunRow:
-    run = db.get_run(db.open_db(engine.db_path(config)), run_id)
+    run = db.resolve_run(db.open_db(engine.db_path(config)), run_id)
     if run is None:
         _fail(f"unknown run {run_id}")
     return run
@@ -94,10 +94,10 @@ def _print_gate(config: Config, run_id: str, payload: dict[str, Any]) -> None:
         typer.echo(f"  {name}: {engine.run_dir(config, run_id) / rel}")
 
 
-def _report(config: Config, run_id: str, outcome: engine.Outcome) -> None:
+def _report(config: Config, run_id: str, outcome: engine.Outcome, alias: str | None = None) -> None:
     if outcome.status == "waiting":
         _print_gate(config, run_id, outcome.gate)
-        typer.echo(f"answer with: floop respond {run_id}")
+        typer.echo(f"answer with: floop respond {alias or run_id}")
     elif outcome.status == "done":
         typer.echo(f"run {run_id} done")
     else:
@@ -171,23 +171,29 @@ def run(ctx: typer.Context, flow: Annotated[str | None, typer.Argument()] = None
             typer.echo(format_listing(listings, with_args=False) + "\n")
         else:
             typer.echo(f"no flows found in {_paths(config)}\n")
-        typer.echo(
-            "See `floop list` for the arguments, or `floop run <flow> --help`."
-        )
+        typer.echo("See `floop list` for the arguments, or `floop run <flow> --help`.")
         raise typer.Exit(0 if flow is not None else 2)
     try:
         spec = find_flow(config, flow)
-        command = args_command(spec.args_model, lambda args: _start(config, spec, args))
+        command = args_command(
+            spec.args_model, lambda args, name: _start(config, spec, args, name), name_option=True
+        )
     except FlowError as exc:
         _fail(str(exc))
     command.main(ctx.args, prog_name=f"floop run {flow}", standalone_mode=True)
 
 
-def _start(config: Config, spec, args: BaseModel) -> None:
+def _start(config: Config, spec, args: BaseModel, name: str | None) -> None:
+    if name is not None:
+        try:
+            aliases.normalise(name)
+        except aliases.AliasError as exc:
+            _fail(str(exc), code=2)
     with _clean_errors():
-        run_id, outcome = engine.start_run(config, spec, args, sys.stdout)
+        run_id, outcome = engine.start_run(config, spec, args, sys.stdout, name)
+    run = db.get_run(db.open_db(engine.db_path(config)), run_id)
     try:
-        _report(config, run_id, outcome)
+        _report(config, run_id, outcome, run.alias if run else None)
     except typer.Exit as exc:
         sys.exit(exc.exit_code)
     sys.exit(0)
@@ -205,6 +211,7 @@ def _status_rows(conn, runs: list[db.RunRow]) -> list[StatusRow]:
                 r.updated_at,
                 _when(r.updated_at),
                 _activity(conn, r.id, current),
+                r.alias,
             )
         )
     return rows
@@ -234,6 +241,8 @@ def show(
         return
     current = _status(run)
     typer.echo(f"run      {run.id}")
+    if run.alias:
+        typer.echo(f"name     {run.alias}")
     typer.echo(f"flow     {run.flow} ({run.flow_dir})")
     typer.echo(f"status   {current}")
     activity = _activity(db.open_db(engine.db_path(config)), run.id, current)
@@ -298,7 +307,7 @@ def respond(
     run = _run_row(config, run_id)
     current = _status(run)
     if current != "waiting":
-        _fail(f"run {run_id} is {current}, not waiting")
+        _fail(f"run {run.id} is {current}, not waiting")
     _check_hash(run, force)
     with _clean_errors():
         payload, schema = _waiting_gate(config, run)
@@ -308,9 +317,9 @@ def respond(
         except AnswerError as exc:
             _fail(str(exc))
         outcome = engine.continue_run(
-            config, run_id, sys.stdout, answer.model_dump(), expected=("waiting", run.pid)
+            config, run.id, sys.stdout, answer.model_dump(), expected=("waiting", run.pid)
         )
-    _report(config, run_id, outcome)
+    _report(config, run.id, outcome, run.alias)
 
 
 @app.command()
@@ -323,15 +332,18 @@ def resume(
     run = _run_row(config, run_id)
     current = _status(run)
     if current == "running":
-        _fail(f"run {run_id} is still running (pid {run.pid})")
+        _fail(f"run {run.id} is still running (pid {run.pid})")
     if current == "waiting":
-        _fail(f"run {run_id} is waiting at a gate; answer it with: floop respond {run_id}")
+        _fail(
+            f"run {run.id} is waiting at a gate; "
+            f"answer it with: floop respond {run.alias or run.id}"
+        )
     if current == "done":
-        _fail(f"run {run_id} is already done")
+        _fail(f"run {run.id} is already done")
     _check_hash(run, force)
     with _clean_errors():
-        outcome = engine.continue_run(config, run_id, sys.stdout, expected=(run.status, run.pid))
-    _report(config, run_id, outcome)
+        outcome = engine.continue_run(config, run.id, sys.stdout, expected=(run.status, run.pid))
+    _report(config, run.id, outcome, run.alias)
 
 
 @app.command()
@@ -408,7 +420,9 @@ def delete(
     try:
         by_id = {r.id: r for r in db.list_runs(conn)}
         if run_ids:
-            runs = deletion.pick_by_id(by_id, run_ids, _status, force)
+            by_alias = {r.alias: r.id for r in by_id.values() if r.alias}
+            refs = [i if i in by_id else by_alias.get(i.lower(), i) for i in run_ids]
+            runs = deletion.pick_by_id(by_id, refs, _status, force)
         elif older_than is not None:
             rows = _status_rows(conn, list(by_id.values()))
             picked = deletion.select_older_than(rows, time.time(), age_s, include_failed)

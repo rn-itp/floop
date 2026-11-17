@@ -12,7 +12,7 @@ from floop import db
 pytestmark = pytest.mark.integration
 
 
-def make_run(run_id: str, created_at: float) -> db.RunRow:
+def make_run(run_id: str, created_at: float, alias: str | None = None) -> db.RunRow:
     return db.RunRow(
         id=run_id,
         flow="toy",
@@ -25,6 +25,7 @@ def make_run(run_id: str, created_at: float) -> db.RunRow:
         created_at=created_at,
         updated_at=created_at,
         error=None,
+        alias=alias,
     )
 
 
@@ -245,3 +246,74 @@ def test_run_sandboxes_are_recorded_once_per_run_and_name_and_removed_with_the_r
     assert db.list_run_sandboxes(conn) == [("a", "floop-x"), ("a", "floop-y"), ("b", "floop-x")]
     db.delete_run(conn, "a")
     assert db.list_run_sandboxes(conn) == [("b", "floop-x")]
+
+
+def test_alias_is_stored_and_found_by_alias_and_by_id(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    row = make_run("toy-1", 1.0, alias="ff-11")
+    db.create_run(conn, row)
+    assert db.get_run(conn, "toy-1") == row
+    assert db.resolve_run(conn, "toy-1") == row
+    assert db.resolve_run(conn, "ff-11") == row
+    assert db.resolve_run(conn, "FF-11") == row
+    assert db.resolve_run(conn, "nope") is None
+
+
+def test_an_id_wins_over_an_alias_of_another_run(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("first", 1.0))
+    db.create_run(conn, make_run("second", 2.0, alias="first"))
+    assert db.resolve_run(conn, "first").id == "first"
+
+
+def test_a_taken_alias_is_refused_and_names_the_holder(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("one", 1.0, alias="ff-10"))
+    with pytest.raises(db.AliasTakenError, match="name ff-10 is taken by run one") as caught:
+        db.create_run(conn, make_run("two", 2.0, alias="ff-10"))
+    assert caught.value.run_id == "one"
+    assert db.get_run(conn, "two") is None
+
+
+def test_runs_without_an_alias_do_not_clash(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("one", 1.0))
+    db.create_run(conn, make_run("two", 2.0))
+    assert [r.alias for r in db.list_runs(conn)] == [None, None]
+
+
+def test_a_duplicate_id_is_not_reported_as_a_taken_alias(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("one", 1.0, alias="a"))
+    with pytest.raises(sqlite3.IntegrityError):
+        db.create_run(conn, make_run("one", 2.0, alias="b"))
+
+
+def test_deleting_a_run_frees_its_alias(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("one", 1.0, alias="ff-10"))
+    db.delete_run(conn, "one")
+    db.create_run(conn, make_run("two", 2.0, alias="ff-10"))
+    assert db.resolve_run(conn, "ff-10").id == "two"
+
+
+def test_an_older_database_without_the_column_is_upgraded(tmp_path):
+    path = tmp_path / "factory.db"
+    old = sqlite3.connect(path)
+    old.execute(
+        "CREATE TABLE runs (id TEXT PRIMARY KEY, flow TEXT NOT NULL, flow_dir TEXT NOT NULL, "
+        "flow_hash TEXT NOT NULL, args_json TEXT NOT NULL, status TEXT NOT NULL, pid INTEGER, "
+        "heartbeat_at REAL, created_at REAL NOT NULL, updated_at REAL NOT NULL, error TEXT)"
+    )
+    old.execute(
+        "INSERT INTO runs VALUES "
+        "('old', 'toy', '/f', 'h', '{}', 'done', NULL, NULL, 1.0, 1.0, NULL)"
+    )
+    old.commit()
+    old.close()
+    conn = db.open_db(path)
+    assert db.get_run(conn, "old").alias is None
+    db.create_run(conn, make_run("new", 2.0, alias="ff-1"))
+    with pytest.raises(db.AliasTakenError):
+        db.create_run(conn, make_run("newer", 3.0, alias="ff-1"))
+    db.create_run(conn, make_run("other", 4.0))

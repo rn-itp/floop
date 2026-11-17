@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS runs (
     heartbeat_at REAL,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
-    error TEXT
+    error TEXT,
+    alias TEXT
 );
 CREATE TABLE IF NOT EXISTS steps (
     run_id TEXT NOT NULL REFERENCES runs(id),
@@ -66,7 +67,20 @@ ADDED_COLUMNS = [
     ("calls", "kind", "TEXT NOT NULL DEFAULT 'call'"),
     ("calls", "context_tokens", "INTEGER"),
     ("calls", "kill_ref", "TEXT"),
+    ("runs", "alias", "TEXT"),
 ]
+# Created after ADDED_COLUMNS, as an older runs table has no alias column until then. SQLite
+# allows many NULLs in a unique index: runs from before aliases simply have none.
+INDEXES = ["CREATE UNIQUE INDEX IF NOT EXISTS runs_alias ON runs (alias)"]
+
+
+class AliasTakenError(Exception):
+    """Another run already has the alias."""
+
+    def __init__(self, alias: str, run_id: str | None):
+        self.alias = alias
+        self.run_id = run_id
+        super().__init__(f"name {alias} is taken by run {run_id}; choose another with --name")
 
 
 @dataclass
@@ -82,6 +96,7 @@ class RunRow:
     created_at: float
     updated_at: float
     error: str | None
+    alias: str | None = None
 
 
 @dataclass
@@ -135,12 +150,14 @@ def open_db(path: Path) -> sqlite3.Connection:
                 # Another process added it between our check and the ALTER.
                 if "duplicate column" not in str(exc):
                     raise
+    for statement in INDEXES:
+        conn.execute(statement)
     return conn
 
 
 _RUN_COLUMNS = (
     "id, flow, flow_dir, flow_hash, args_json, status, pid, heartbeat_at, created_at, "
-    "updated_at, error"
+    "updated_at, error, alias"
 )
 
 
@@ -151,8 +168,20 @@ def _run_from_row(row: tuple) -> RunRow:
 
 
 def create_run(conn: sqlite3.Connection, row: RunRow) -> None:
+    """Insert the run. A taken alias raises AliasTakenError (the unique index decides, so two
+    processes inserting the same alias cannot both win); any other conflict propagates."""
+    try:
+        _insert_run(conn, row)
+    except sqlite3.IntegrityError:
+        holder = None if row.alias is None else get_run_by_alias(conn, row.alias)
+        if holder is None or row.alias is None:
+            raise
+        raise AliasTakenError(row.alias, holder.id) from None
+
+
+def _insert_run(conn: sqlite3.Connection, row: RunRow) -> None:
     conn.execute(
-        f"INSERT INTO runs ({_RUN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        f"INSERT INTO runs ({_RUN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             row.id,
             row.flow,
@@ -165,8 +194,21 @@ def create_run(conn: sqlite3.Connection, row: RunRow) -> None:
             row.created_at,
             row.updated_at,
             row.error,
+            row.alias,
         ),
     )
+
+
+def get_run_by_alias(conn: sqlite3.Connection, alias: str) -> RunRow | None:
+    row = conn.execute(
+        f"SELECT {_RUN_COLUMNS} FROM runs WHERE alias = ?", (alias.lower(),)
+    ).fetchone()
+    return _run_from_row(row) if row else None
+
+
+def resolve_run(conn: sqlite3.Connection, ref: str) -> RunRow | None:
+    """The run whose id is `ref`, else the run whose alias is `ref` (any case)."""
+    return get_run(conn, ref) or get_run_by_alias(conn, ref)
 
 
 def get_run(conn: sqlite3.Connection, run_id: str) -> RunRow | None:

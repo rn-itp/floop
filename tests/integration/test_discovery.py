@@ -15,7 +15,7 @@ from langgraph.graph import StateGraph
 
 
 class Args(BaseModel):
-    name: str = "x"
+    label: str = "x"
 
 
 def build(ctx):
@@ -119,8 +119,8 @@ def test_list_flows_survives_a_broken_flow(tmp_path):
     from floop.listing import list_flows
 
     good = VALID_FLOW.replace(
-        '    name: str = "x"',
-        '    """Say hello."""\n\n    name: str = Field(description="Who")',
+        '    label: str = "x"',
+        '    """Say hello."""\n\n    label: str = Field(description="Who")',
     ).replace("from pydantic import BaseModel", "from pydantic import BaseModel, Field")
     make_flow(tmp_path, "zeta", good)
     make_flow(tmp_path, "alpha", "raise RuntimeError('bad import')\n")
@@ -132,5 +132,26 @@ def test_list_flows_survives_a_broken_flow(tmp_path):
     assert listings[2].error is None
     assert listings[2].description == "Say hello."
     assert [(a.option, a.default, a.description) for a in listings[2].args] == [
-        ("--name", "required", "Who")
+        ("--label", "required", "Who")
     ]
+
+
+def test_a_flow_with_a_name_argument_is_refused(tmp_path):
+    make_flow(tmp_path, "shadow", VALID_FLOW.replace("label", "name"))
+    with pytest.raises(FlowError, match="field 'name' is reserved by floop"):
+        find_flow(config_for(tmp_path), "shadow")
+
+
+def test_the_alias_hook_is_picked_up(tmp_path):
+    hook = VALID_FLOW + "\n\ndef alias(args):\n    return args.label.upper()\n"
+    make_flow(tmp_path, "hooked", hook)
+    make_flow(tmp_path, "plain")
+    spec = find_flow(config_for(tmp_path), "hooked")
+    assert spec.alias(spec.args_model(label="Mine")) == "MINE"
+    assert find_flow(config_for(tmp_path), "plain").alias is None
+
+
+def test_a_non_callable_alias_is_refused(tmp_path):
+    make_flow(tmp_path, "bad", VALID_FLOW + "\nalias = 'x'\n")
+    with pytest.raises(FlowError, match="alias"):
+        find_flow(config_for(tmp_path), "bad")

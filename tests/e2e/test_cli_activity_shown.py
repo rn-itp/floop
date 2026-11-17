@@ -27,7 +27,7 @@ def add_call(conn, run_id: str, node: str, label: str, finished: bool) -> None:
 
 def rows(ff) -> dict[str, str]:
     lines = ff("status").stdout.splitlines()[1:]
-    return {line.split()[0]: line for line in lines if line and not line.startswith("──")}
+    return {line.split()[1]: line for line in lines if line and not line.startswith("──")}
 
 
 def test_activity_only_for_unfinished_calls_of_running_or_dead_runs(ff, ff_home):

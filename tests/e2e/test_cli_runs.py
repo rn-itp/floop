@@ -1,11 +1,13 @@
 # ABOUTME: E2E tests for run, status, show, respond and resume against the toy flow, through the
 # ABOUTME: real CLI in subprocesses: gates, answers, kill -9 + resume, and changed-flow checks.
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import time
+from datetime import datetime
 
 import pytest
 
@@ -22,11 +24,18 @@ def run_id_of(result) -> str:
     return first.split()[1]
 
 
+def alias_of(result) -> str:
+    """The alias in the first line, `run <id> (<alias>)`."""
+    first = result.stdout.splitlines()[0]
+    assert first.endswith(")") and " (" in first
+    return first.split(" (", 1)[1][:-1]
+
+
 def status_of(ff, run_id) -> str:
     for line in ff("status").stdout.splitlines():
         parts = line.split()
-        if parts and parts[0] == run_id:
-            return parts[2]
+        if parts and parts[1] == run_id:
+            return parts[3]
     raise AssertionError(f"{run_id} not in status output")
 
 
@@ -59,7 +68,7 @@ def test_run_stops_at_gate_and_status_shows_waiting(ff):
     run_id = run_id_of(result)
     assert "Toy flow at round 2." in result.stdout
     assert "artifacts/count-r2.txt" in result.stdout
-    assert f"floop respond {run_id}" in result.stdout
+    assert f"floop respond {alias_of(result)}" in result.stdout
     assert status_of(ff, run_id) == "waiting"
 
 
@@ -245,3 +254,71 @@ def test_show_prints_one_row_per_gate(ff):
     gate = [x for x in steps.splitlines() if "human_check" in x]
     assert len(gate) == 1 and gate[0].endswith("human: answered")
     assert not [x for x in steps.splitlines() if x.endswith(" waiting")]
+
+
+def test_run_gets_a_fallback_alias(ff):
+    alias = alias_of(ff("run", "toy"))
+    assert re.fullmatch(rf"toy-{datetime.now():%Y%m%d}-[0-9a-f]{{4}}", alias)
+
+
+def test_name_is_used_and_shown_everywhere(ff):
+    result = ff("run", "toy", "--name", "Mine")
+    run_id = run_id_of(result)
+    assert result.stdout.splitlines()[0] == f"run {run_id} (mine)"
+    assert "floop respond mine" in result.stdout
+    assert re.search(rf"^mine\s+{run_id}\s", ff("status").stdout, re.M)
+    shown = ff("show", "mine").stdout
+    assert f"run      {run_id}" in shown and "name     mine" in shown
+    assert f"run      {run_id}" in ff("show", "MINE").stdout
+
+
+def test_a_taken_name_refuses_to_start(ff, ff_home):
+    first = run_id_of(ff("run", "toy", "--name", "mine"))
+    result = ff("run", "toy", "--name", "mine", check=False)
+    assert result.returncode == 1
+    assert result.stderr.strip() == (
+        f"error: name mine is taken by run {first}; choose another with --name"
+    )
+    conn = db.open_db(ff_home / "factory.db")
+    assert [r.id for r in db.list_runs(conn)] == [first]
+    assert [p.name for p in (ff_home / "runs").iterdir()] == [first]
+
+
+def test_a_bad_name_is_a_usage_error_and_creates_nothing(ff, ff_home):
+    result = ff("run", "toy", "--name", "bad name", check=False)
+    assert result.returncode == 2
+    assert result.stderr.startswith("error: bad name 'bad name'")
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert not (ff_home / "factory.db").exists() or not db.list_runs(
+        db.open_db(ff_home / "factory.db")
+    )
+
+
+def test_run_help_shows_name(ff):
+    assert "--name" in ff("run", "toy", "--help").stdout
+
+
+def test_respond_works_with_an_alias(ff):
+    ff("run", "toy", "--name", "mine")
+    result = ff("respond", "mine", "--set", "decision=approve")
+    assert "done" in result.stdout
+    assert status_of(ff, run_id_of(ff("run", "toy"))) == "waiting"
+
+
+def test_resume_works_with_an_alias(ff):
+    result = ff("run", "toy", "--fail-at", "1", "--name", "broken", check=False)
+    assert result.returncode == 1
+    again = ff("resume", "broken", check=False)
+    assert "unknown run" not in again.stderr
+    assert "toy failure" in again.stderr
+
+
+def test_delete_works_with_an_alias_and_frees_it(ff, ff_home):
+    kept = run_id_of(ff("run", "toy", "--name", "keep"))
+    gone = run_id_of(ff("run", "toy", "--name", "gone"))
+    out = ff("delete", "gone", kept, "--yes").stdout
+    assert "deleted 2 run(s)" in out
+    assert re.search(rf"^gone\s+{gone}\s", out, re.M)
+    assert not (ff_home / "runs" / gone).exists()
+    assert run_id_of(ff("run", "toy", "--name", "gone"))
+    assert ff("delete", "nope", "--yes", check=False).returncode == 1

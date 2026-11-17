@@ -36,6 +36,12 @@ class FlowSpec:
     build: Callable[[FlowContext], StateGraph]
     delete: Callable[[FlowContext, dict[str, Any]], None] | None = None
     """Optional cleanup hook `delete(ctx, state)`, called before a run is deleted."""
+    alias: Callable[[Any], str] | None = None
+    """Optional `alias(args) -> str`: the name a run of this flow gets unless `--name` is given."""
+
+
+RESERVED_ARGS = ("name",)
+"""Option names floop owns on every flow; a flow's `Args` cannot have a field of that name."""
 
 
 def flow_name(folder: Path) -> str:
@@ -102,8 +108,20 @@ def load_flow(name: str, folder: Path) -> FlowSpec:
     delete = getattr(module, "delete", None)
     if delete is not None and not callable(delete):
         raise FlowError(f"{source}: `delete` must be a function delete(ctx, state)")
+    alias = getattr(module, "alias", None)
+    if alias is not None and not callable(alias):
+        raise FlowError(f"{source}: `alias` must be a function alias(args) -> str")
+    for reserved in RESERVED_ARGS:
+        if reserved in args_model.model_fields:
+            raise FlowError(f"{source}: field {reserved!r} is reserved by floop")
     return FlowSpec(
-        name=name, dir=folder, module=module, args_model=args_model, build=build, delete=delete
+        name=name,
+        dir=folder,
+        module=module,
+        args_model=args_model,
+        build=build,
+        delete=delete,
+        alias=alias,
     )
 
 
@@ -115,7 +133,13 @@ _CLICK_TYPES: dict[Any, click.ParamType] = {
 }
 
 
-def args_command(model: type[BaseModel], callback: Callable[[BaseModel], None]) -> click.Command:
+def args_command(
+    model: type[BaseModel],
+    callback: Callable[..., None],
+    name_option: bool = False,
+) -> click.Command:
+    """A click command with an option per field of `model`. With `name_option` it also has
+    floop's `--name`, and `callback` is called as `callback(args, name)` (else `callback(args)`)."""
     params: list[click.Parameter] = []
     for field_name, field in model.model_fields.items():
         option = "--" + field_name.replace("_", "-")
@@ -156,11 +180,24 @@ def args_command(model: type[BaseModel], callback: Callable[[BaseModel], None]) 
             )
         )
 
+    if name_option:
+        params.append(
+            click.Option(
+                ["--name", "run_name"],
+                help="Name (alias) for the run, accepted wherever a run id is; "
+                "default: the flow's own or <flow>-<date>-<4 hex>",
+            )
+        )
+
     def invoke(**values: Any) -> None:
+        run_name = values.pop("run_name", None)
         try:
             args = model.model_validate(values)
         except ValidationError as exc:
             raise click.UsageError(str(exc)) from exc
-        callback(args)
+        if name_option:
+            callback(args, run_name)
+        else:
+            callback(args)
 
     return click.Command(name=None, params=params, callback=invoke, help=model.__doc__)

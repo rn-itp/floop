@@ -16,11 +16,11 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 from pydantic import BaseModel
 
-from floop import db
+from floop import aliases, db
 from floop.agents.runner import AgentRunner, check_agents, kill_leftover_agent
 from floop.config import Config
 from floop.context import FlowContext
-from floop.discovery import FlowSpec, load_flow
+from floop.discovery import FlowError, FlowSpec, load_flow
 from floop.executor import kill_leftover
 from floop.flow_hash import flow_hash
 
@@ -52,29 +52,69 @@ def new_run_id(flow: str) -> str:
     return f"{flow}-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
 
 
-def start_run(config: Config, spec: FlowSpec, args: BaseModel, out: TextIO) -> tuple[str, Outcome]:
+FALLBACK_TRIES = 20
+
+
+def requested_alias(spec: FlowSpec, args: BaseModel, name: str | None) -> str | None:
+    """The alias asked for: `--name`, else the flow's `alias(args)`; None when neither (the
+    random fallback then applies). A flow's alias that is not valid is a flow bug."""
+    if name is not None:
+        return aliases.normalise(name)
+    if spec.alias is None:
+        return None
+    try:
+        derived = spec.alias(args)
+        if not isinstance(derived, str):
+            raise aliases.AliasError(f"alias() returned {derived!r}, not a string")
+        return aliases.normalise(derived)
+    except aliases.AliasError as exc:
+        raise FlowError(f"flow {spec.name}: its alias(args) gave an invalid name: {exc}") from exc
+    except Exception as exc:
+        raise FlowError(
+            f"flow {spec.name}: alias(args) failed: {type(exc).__name__}: {exc}"
+        ) from exc
+
+
+def start_run(
+    config: Config, spec: FlowSpec, args: BaseModel, out: TextIO, name: str | None = None
+) -> tuple[str, Outcome]:
+    """Create the run and drive it. `name` is the alias asked for with `--name`. A taken alias
+    raises db.AliasTakenError before any run row or folder exists."""
     check_agents(config, spec.dir)
+    asked = requested_alias(spec, args, name)
     conn = db.open_db(db_path(config))
     run_id = new_run_id(spec.name)
     now = time.time()
-    db.create_run(
-        conn,
-        db.RunRow(
-            id=run_id,
-            flow=spec.name,
-            flow_dir=spec.dir,
-            flow_hash=flow_hash(spec.dir),
-            args_json=args.model_dump_json(),
-            status="running",
-            pid=None,
-            heartbeat_at=None,
-            created_at=now,
-            updated_at=now,
-            error=None,
-        ),
-    )
+    for _ in range(FALLBACK_TRIES):
+        alias = asked or aliases.fallback_name(
+            spec.name, datetime.now().date(), secrets.token_hex(2)
+        )
+        try:
+            db.create_run(
+                conn,
+                db.RunRow(
+                    id=run_id,
+                    flow=spec.name,
+                    flow_dir=spec.dir,
+                    flow_hash=flow_hash(spec.dir),
+                    args_json=args.model_dump_json(),
+                    status="running",
+                    pid=None,
+                    heartbeat_at=None,
+                    created_at=now,
+                    updated_at=now,
+                    error=None,
+                    alias=alias,
+                ),
+            )
+            break
+        except db.AliasTakenError:
+            if asked:
+                raise
+    else:
+        raise FlowError(f"flow {spec.name}: no free fallback name after {FALLBACK_TRIES} tries")
     run_dir(config, run_id).mkdir(parents=True)
-    _line(out, f"run {run_id}")
+    _line(out, f"run {run_id} ({alias})")
     return run_id, _drive(config, conn, spec, args, run_id, {}, out, ("running", None))
 
 

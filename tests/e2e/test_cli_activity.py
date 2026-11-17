@@ -32,7 +32,8 @@ def wait_for(check, timeout=90.0):
 
 
 def row_of(ff, run_id: str) -> str:
-    return next(line for line in ff("status").stdout.splitlines() if line.startswith(run_id))
+    lines = ff("status").stdout.splitlines()
+    return next(line for line in lines if line.split()[1:2] == [run_id])
 
 
 def row_with(ff, run_id: str, text: str) -> str | None:
