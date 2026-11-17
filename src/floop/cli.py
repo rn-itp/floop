@@ -315,7 +315,7 @@ def show(
     current = _status(run)
     typer.echo(f"run      {run.id}")
     if run.alias:
-        typer.echo(f"name     {run.alias}")
+        typer.echo(f"alias    {run.alias}")
     typer.echo(f"flow     {run.flow} ({run.flow_dir})")
     typer.echo(f"status   {current}")
     activity = _activity(db.open_db(engine.db_path(config)), run.id, current)
