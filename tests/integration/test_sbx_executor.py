@@ -1,15 +1,17 @@
 # ABOUTME: Integration tests for the sbx executor on real Docker Sandboxes: sandbox creation and
 # ABOUTME: reuse, run/spawn, kills that reach inside the sandbox, staging, and what a sandbox sees.
 import dataclasses
+import json
 import os
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
 
-from flow_factory import sbx
+from flow_factory import db, deletion, sbx
 from flow_factory.config import Config, IsolationProfile, ProjectSettings
 from flow_factory.executor import ExecutorError, ExecutorTimeout, executor_for, kill_leftover
 from flow_factory.git import run_git
@@ -61,6 +63,17 @@ def rw(config, project):
     ex = executor_for(config, "rw", project)
     ex.ensure_ready()
     return ex
+
+
+def sbx_names() -> list[str]:
+    listed = subprocess.run(
+        ["sbx", "ls", "--json"],
+        capture_output=True,
+        text=True,
+        check=True,
+        stdin=subprocess.DEVNULL,
+    )
+    return [s["name"] for s in json.loads(listed.stdout)]
 
 
 def still_running(sandbox: str, marker: str) -> bool:
@@ -245,3 +258,36 @@ def test_sbx_failure_is_an_executor_error(rw, project):
 def test_a_failing_kill_reports_false_instead_of_raising():
     # It runs while another error or Ctrl-C is on its way up; it must not replace it.
     assert sbx.kill_tagged("ff-no-such-sandbox-x", "t") is False
+
+
+def test_deleting_a_run_removes_its_unused_sandbox_and_scratch_folder_only(config, root):
+    project = root / "removable"
+    project.mkdir()
+    (project / "a.txt").write_text("x\n")
+    ex = executor_for(config, "rw", project)
+    ex.ensure_ready()
+    conn = db.open_db(config.home / "factory.db")
+    run = db.RunRow("r-del", "toy", project, "h", "{}", "done", None, None, 1.0, 1.0, None)
+    db.create_run(conn, run)
+    db.record_sandbox(conn, "r-del", ex.sandbox)
+    conn.close()
+    # The same sandbox seen from another factory home: no scratch folder there, not owned.
+    other = dataclasses.replace(config, home=root / "other-home")
+    assert ex.sandbox in deletion.owned_sandboxes(config)
+    assert deletion.owned_sandboxes(other) == []
+
+    (config.home / "config.toml").write_text(
+        'flow_paths = []\nopener = "true"\nmin_executor = "sbx"\n[isolation.rw]\nexecutor = "sbx"\n'
+    )
+    deleted = subprocess.run(
+        [sys.executable, "-m", "flow_factory.cli", "delete", "r-del", "--force", "--yes"],
+        env={**os.environ, "FLOW_FACTORY_HOME": str(config.home)},
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=120,
+    )
+    assert deleted.returncode == 0, deleted.stderr
+    assert f"sandbox {ex.sandbox} removed" in deleted.stdout.splitlines()
+    assert not ex.scratch.exists()
+    assert ex.sandbox not in sbx_names()

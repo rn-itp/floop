@@ -20,8 +20,6 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
   loads through `--setting-sources project,local` (accepted as project context, design §7), so a
   repo, or an agent that edited it in an earlier merged change, can allow more tools than the
   profile. In sbx the sandbox bounds it; on `local` it gets past the any-shell guard.
-- **Remove sandboxes that are no longer needed** (`flow-factory sandboxes --prune`): one exists
-  per (project, isolation profile) and they are never removed by the factory.
 - **Codex and opencode adapters.**
 - Per-flow concurrency limit; visible queueing.
 - **Agent budgets**: bound agents by cost (`--max-budget-usd`) and turns, not time. The profile

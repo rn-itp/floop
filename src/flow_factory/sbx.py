@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import uuid
 from collections.abc import Mapping, Sequence
@@ -172,6 +173,7 @@ class SbxExecutor:
         self.template = settings.template
         self.project_env = dict(settings.env)
         self.name = sandbox_name(self.workspace, isolation, profile, self.template)
+        self.sandbox = self.name
         self.scratch = config.home.resolve() / "sandboxes" / self.name
         self.default_timeout_s = config.command_timeout_min * 60
         self._tags: dict[int, str] = {}
@@ -338,6 +340,29 @@ def _find(name: str) -> dict[str, Any] | None:
     if listed.returncode != 0:
         raise ExecutorError(f"sbx ls failed ({listed.returncode}): {listed.stderr.strip()}")
     return next((s for s in json.loads(listed.stdout) if s.get("name") == name), None)
+
+
+def owned_sandboxes(home: Path) -> list[str]:
+    """Sandboxes of this factory home: listed by `sbx ls`, named `ff-…`, with a scratch folder
+    in `<home>/sandboxes`. Empty when sbx is not installed."""
+    if shutil.which("sbx") is None:
+        return []
+    listed = _sbx("ls", "--json")
+    if listed.returncode != 0:
+        raise ExecutorError(f"sbx ls failed ({listed.returncode}): {listed.stderr.strip()}")
+    root = home.resolve() / "sandboxes"
+    names = (s.get("name") for s in json.loads(listed.stdout))
+    return [n for n in names if isinstance(n, str) and n.startswith("ff-") and (root / n).is_dir()]
+
+
+def remove_sandbox(home: Path, name: str) -> None:
+    """`sbx rm --force` the sandbox, then delete its scratch folder."""
+    removed = _sbx("rm", "--force", name)
+    if removed.returncode != 0:
+        raise ExecutorError(f"sbx rm {name} failed: {removed.stderr.strip()}")
+    for key in [k for k in _READY if k[0] == name]:
+        _READY.discard(key)
+    shutil.rmtree(home.resolve() / "sandboxes" / name, ignore_errors=True)
 
 
 def _check_login() -> None:

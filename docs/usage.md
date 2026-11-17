@@ -137,7 +137,8 @@ flow-factory resume <run-id>
 session. If the flow's files changed since the run started, `resume` refuses; `--force` continues
 anyway.
 
-Delete runs you no longer need (their folder, database rows and worktree):
+Delete runs you no longer need (their folder, database rows and worktree). Sandboxes that only
+deleted runs used are removed too; `--sandboxes` removes every unused sandbox of this home:
 
 ```bash
 flow-factory delete <run-id> --dry-run               # list what would go
@@ -145,6 +146,7 @@ flow-factory delete <run-id> --yes                   # no question asked
 flow-factory delete <run-id> --force --yes           # kills a running run first
 flow-factory delete --older-than 30d                 # done runs not updated for 30 days (12h, 45m)
 flow-factory delete --older-than 30d --include-failed
+flow-factory delete --sandboxes                      # also remove sandboxes no run uses any more
 ```
 
 To see a flow's shape:

@@ -34,6 +34,8 @@ class Completed:
 class Executor(Protocol):
     agent_home: Path
     """$HOME as a process started by this executor sees it."""
+    sandbox: str | None
+    """The sbx sandbox name this executor runs in; None when it uses no sandbox."""
 
     def ensure_ready(self) -> None: ...
 
@@ -79,6 +81,8 @@ class Executor(Protocol):
 
 class LocalExecutor:
     """Plain subprocesses on the host. No isolation; for debugging the factory."""
+
+    sandbox = None
 
     def __init__(
         self,

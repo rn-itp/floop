@@ -52,6 +52,11 @@ CREATE TABLE IF NOT EXISTS calls (
     context_tokens INTEGER,
     PRIMARY KEY (run_id, seq)
 );
+CREATE TABLE IF NOT EXISTS run_sandboxes (
+    run_id TEXT NOT NULL REFERENCES runs(id),
+    name TEXT NOT NULL,
+    PRIMARY KEY (run_id, name)
+);
 """
 # Columns added after a table first shipped: (table, column, type). open_db adds them to older
 # factory.db files.
@@ -385,11 +390,23 @@ def list_calls(conn: sqlite3.Connection, run_id: str) -> list[CallRow]:
     return [_call_from_row(r) for r in rows]
 
 
+def record_sandbox(conn: sqlite3.Connection, run_id: str, name: str) -> None:
+    """Note that the run uses the sandbox `name` (once per run and name)."""
+    conn.execute("INSERT OR IGNORE INTO run_sandboxes (run_id, name) VALUES (?, ?)", (run_id, name))
+
+
+def list_run_sandboxes(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    """Every (run_id, sandbox name) row."""
+    rows = conn.execute("SELECT run_id, name FROM run_sandboxes ORDER BY run_id, name").fetchall()
+    return [(r[0], r[1]) for r in rows]
+
+
 def delete_run(conn: sqlite3.Connection, run_id: str) -> None:
-    """Remove the run's rows from `calls`, `steps` and `runs` (not LangGraph's checkpoints)."""
+    """Remove the run's rows from `calls`, `steps`, `run_sandboxes` and `runs` (not LangGraph's
+    checkpoints)."""
     conn.execute("BEGIN IMMEDIATE")
     try:
-        for table in ("calls", "steps"):
+        for table in ("calls", "steps", "run_sandboxes"):
             conn.execute(f"DELETE FROM {table} WHERE run_id = ?", (run_id,))
         conn.execute("DELETE FROM runs WHERE id = ?", (run_id,))
     except BaseException:
