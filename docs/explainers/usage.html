@@ -241,7 +241,7 @@ calls:
     2  review      reviewer               done  r1  12.3s  <span class="y">$0.2023</span>  38634c0e-…
     3  compact     implementer <span class="v">[compact]</span>  done  r1  20.8s  <span class="y">$0.6317</span>  563d0705-… <span class="pin" data-p="h5">5</span></pre></div>
   <div class="notes">
-    <div class="note" data-p="h1"><span class="num">1</span><p><b>One row per step</b>Durations in one format: <code>6.6s</code>, then <code>2m30s</code>, <code>1h04m</code>, <code>2d03h</code>.</p></div>
+    <div class="note" data-p="h1"><span class="num">1</span><p><b>One row per step</b>Durations in one format: <code>6.6s</code>, then <code>2m30s</code>, <code>1h04m</code>, <code>2d03h</code>. <code>show &lt;run&gt; --node &lt;name&gt;</code> prints what that step wrote to the flow state.</p></div>
     <div class="note" data-p="h2"><span class="num">2</span><p><b>The gate's row</b>Its time is how long the run waited for you. While waiting it reads <code>human: waiting</code> and counts up.</p></div>
     <div class="note" data-p="h3"><span class="num">3</span><p><b>A skipped number</b>The gate ran twice (up to the wait, then with your answer) and shows as one row, so number 10 is folded into it.</p></div>
     <div class="note" data-p="h4"><span class="num">4</span><p><b>Agent calls</b>Role, status, round, time, cost and session id. <code>show &lt;run&gt; --call 1</code> prints that call's trace.</p></div>

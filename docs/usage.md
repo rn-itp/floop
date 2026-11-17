@@ -88,6 +88,7 @@ your terminal while it works; `Ctrl-C` is safe (see below).
 floop status                        # every run, grouped: waiting, running, failed / dead, done
 floop show implement-review-20261116-114335-3228
 floop show implement-review-20261116-114335-3228 --call 3   # the trace of agent call 3
+floop show implement-review-20261116-114335-3228 --node implement   # what it wrote to the state
 ```
 
 `status` shows what each running run is doing right now. `show <run>` lists the steps, the agent

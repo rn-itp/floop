@@ -155,7 +155,8 @@ Dogfooded with implement-review, like FF-1 to FF-10.
 - `--detach` on `run`, `respond` and `resume`.
 - Run aliases.
 - Command logs written live for every Executor command, local and sbx.
-- Per-node "state written", from LangGraph's checkpoint history (spike 23).
+- Per-node "state written", from LangGraph's checkpoint history (spike 23): the engine records the
+  task id on `steps` and `calls`, `show` prints `wrote:` per step and `show --node/--round` the values.
 - All of it visible through `status` and `show`.
 
 Done when:

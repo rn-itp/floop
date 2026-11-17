@@ -8,8 +8,8 @@ from floop.step_rows import format_duration, format_step_rows, merge_gates
 pytestmark = pytest.mark.unit
 
 
-def step(seq, node, start, end, status):
-    return StepRow("r", seq, node, start, end, status)
+def step(seq, node, start, end, status, task_id=None):
+    return StepRow("r", seq, node, start, end, status, task_id)
 
 
 def test_answered_gate_merges_with_its_rerun():
@@ -102,4 +102,30 @@ def test_columns_line_up_on_every_row():
         "    2  human_check             1h06m  human: answered",
         "   14  implement               2m09s  done",
         "   15  human_check             4m30s  human: waiting",
+    ]
+
+
+def test_lines_end_with_the_keys_the_execution_wrote():
+    rows = merge_gates(
+        [
+            step(1, "start", 0, 1, "done", "t1"),
+            step(2, "step", 1, 2, "done", "t2"),
+            step(3, "human_check", 2, 2, "waiting", "t3"),
+            step(4, "human_check", 50, 51, "done", "t3"),
+            step(5, "noop", 51, 52, "done", "t5"),
+            step(6, "old", 52, 53, "done"),
+        ],
+        now=100,
+    )
+    writes = {
+        "t1": {"round": 0, "artifacts": []},
+        "t2": {"round": 1},
+        "t3": {"decision": "approve", "note": ""},
+    }
+    assert format_step_rows(rows, writes) == [
+        "    1  start                    1.0s  done  wrote: round, artifacts",
+        "    2  step                     1.0s  done  wrote: round",
+        "    3  human_check             48.0s  human: answered  wrote: decision, note",
+        "    5  noop                     1.0s  done",
+        "    6  old                      1.0s  done",
     ]

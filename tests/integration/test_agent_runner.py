@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TypedDict
 
 import pytest
+from langgraph.config import get_config
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, field_validator
 
@@ -13,6 +14,7 @@ from floop import db
 from floop.agents.profile import ProfileError
 from floop.agents.runner import AgentError, AgentRunner, Session
 from floop.config import load_config
+from floop.node_state import task_id_from_namespace
 
 pytestmark = pytest.mark.integration
 
@@ -97,14 +99,19 @@ def events_of(path: Path) -> list[dict]:
 def test_schema_call_returns_validated_object(setup):
     runner, flow, work, conn, run_id, run_dir = setup
     write_flow(flow, "echo")
-    result = in_node(
-        lambda: runner.run("echo", {"word": "kiwi"}, work, Session.new(), Echo, round=1)
-    )
+    namespaces = []
+
+    def ask():
+        namespaces.append(get_config()["metadata"]["langgraph_checkpoint_ns"])
+        return runner.run("echo", {"word": "kiwi"}, work, Session.new(), Echo, round=1)
+
+    result = in_node(ask)
     assert result.output == Echo(word="kiwi")
     assert result.cost_usd > 0
     [call] = db.list_calls(conn, run_id)
     assert (call.node, call.round, call.role, call.status) == ("ask", 1, "echo", "done")
     assert call.session_id == result.session_id
+    assert call.task_id == task_id_from_namespace(namespaces[0]) and call.task_id
     assert call.exit_code == 0 and call.pid is not None
     assert call.last_event == "finished" and call.last_event_at >= call.started_at
     assert result.transcript_path == "calls/001-ask-r1.jsonl"

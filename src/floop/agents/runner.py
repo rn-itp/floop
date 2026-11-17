@@ -34,6 +34,7 @@ from floop.agents.stream import (
 )
 from floop.config import Config
 from floop.executor import Executor, ExecutorError, executor_for, resolve_isolation
+from floop.node_state import task_id_from_namespace
 from floop.run_status import parse_etime
 
 __all__ = [
@@ -332,7 +333,9 @@ class AgentRunner:
         resumed = session.id is not None
         session_id = session.id if resumed else str(uuid.uuid4())
         # The row exists before the process starts, so no call ever runs unrecorded.
-        seq = db.call_started(conn, self.run_id, node, round, role, session_id, resumed, kind)
+        seq = db.call_started(
+            conn, self.run_id, node, round, role, session_id, resumed, kind, _current_task_id()
+        )
         stem = call_stem(seq, node, round)
         calls = self.run_dir / CALLS_DIR
         transcript = calls / f"{stem}.jsonl"
@@ -458,6 +461,13 @@ def _current_node() -> str:
         return get_config()["metadata"]["langgraph_node"]
     except (RuntimeError, KeyError) as exc:
         raise AgentError("ctx.agent.run must be called inside a flow node") from exc
+
+
+def _current_task_id() -> str | None:
+    try:
+        return task_id_from_namespace(get_config()["metadata"].get("langgraph_checkpoint_ns"))
+    except (RuntimeError, KeyError):
+        return None
 
 
 def _validate(

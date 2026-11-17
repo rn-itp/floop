@@ -317,3 +317,29 @@ def test_an_older_database_without_the_column_is_upgraded(tmp_path):
     with pytest.raises(db.AliasTakenError):
         db.create_run(conn, make_run("newer", 3.0, alias="ff-1"))
     db.create_run(conn, make_run("other", 4.0))
+
+
+def test_open_db_adds_task_id_to_older_steps_and_calls_tables(tmp_path):
+    path = tmp_path / "factory.db"
+    old = sqlite3.connect(path)
+    old.executescript(
+        "CREATE TABLE steps (run_id TEXT NOT NULL, seq INTEGER NOT NULL, node TEXT NOT NULL, "
+        "started_at REAL NOT NULL, ended_at REAL, status TEXT NOT NULL, "
+        "PRIMARY KEY (run_id, seq));"
+        "INSERT INTO steps VALUES ('r', 1, 'n', 1.0, 2.0, 'done');"
+        "CREATE TABLE calls (run_id TEXT NOT NULL, seq INTEGER NOT NULL, node TEXT NOT NULL, "
+        "round INTEGER, role TEXT NOT NULL, session_id TEXT NOT NULL, resumed INTEGER NOT NULL, "
+        "pid INTEGER, started_at REAL NOT NULL, ended_at REAL, status TEXT NOT NULL, "
+        "exit_code INTEGER, cost_usd REAL, num_turns INTEGER, permission_denials TEXT, "
+        "error TEXT, PRIMARY KEY (run_id, seq));"
+        "INSERT INTO calls (run_id, seq, node, role, session_id, resumed, started_at, status) "
+        "VALUES ('r', 1, 'n', 'role', 's', 0, 1.0, 'done');"
+    )
+    old.close()
+    conn = db.open_db(path)
+    assert [s.task_id for s in db.list_steps(conn, "r")] == [None]
+    assert db.get_call(conn, "r", 1).task_id is None
+    db.step_started(conn, "r", "m", "task-1")
+    db.call_started(conn, "r", "m", None, "role", "s", resumed=False, task_id="task-1")
+    assert db.list_steps(conn, "r")[-1].task_id == "task-1"
+    assert db.get_call(conn, "r", 2).task_id == "task-1"

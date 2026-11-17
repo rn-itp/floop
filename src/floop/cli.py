@@ -2,6 +2,7 @@
 # ABOUTME: Each command runs in the foreground and exits; all state lives in the factory home.
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -24,6 +25,7 @@ from floop.executor import ExecutorError
 from floop.flow_hash import flow_hash
 from floop.gate import AnswerError, parse_set_args, resolve_schema, validate_answer
 from floop.listing import format_listing, list_flows
+from floop.node_state import node_rounds, node_writes
 from floop.run_status import (
     StatusRow,
     activity_text,
@@ -289,12 +291,25 @@ def show(
     call: Annotated[
         int | None, typer.Option("--call", help="Print the trace of agent call N")
     ] = None,
+    node: Annotated[
+        str | None, typer.Option("--node", help="Print what step NAME wrote to the flow state")
+    ] = None,
+    round_: Annotated[
+        int | None, typer.Option("--round", help="With --node: the round (default: the last)")
+    ] = None,
 ) -> None:
     """Show the steps, agent calls, gate and artifacts of one run. Opens nothing."""
+    if node is not None and call is not None:
+        _fail("--node and --call cannot be given together", code=2)
+    if round_ is not None and node is None:
+        _fail("--round needs --node", code=2)
     config = _config()
     run = _run_row(config, run_id)
     if call is not None:
         _show_call(config, run.id, call)
+        return
+    if node is not None:
+        _show_node(config, run.id, node, round_)
         return
     current = _status(run)
     typer.echo(f"run      {run.id}")
@@ -313,7 +328,7 @@ def show(
         typer.echo(f"error    {run.error}")
     typer.echo("steps:")
     steps = db.list_steps(db.open_db(engine.db_path(config)), run.id)
-    for line in format_step_rows(merge_gates(steps, time.time())):
+    for line in format_step_rows(merge_gates(steps, time.time()), _writes(config, run.id, steps)):
         typer.echo(line)
     calls = db.list_calls(db.open_db(engine.db_path(config)), run.id)
     typer.echo("calls:" if calls else "calls: none")
@@ -330,6 +345,45 @@ def show(
         with _clean_errors():
             payload, _ = _waiting_gate(config, run)
         _print_gate(config, run.id, payload)
+
+
+def _writes(config: Config, run_id: str, steps: list[db.StepRow]) -> dict[str, dict[str, Any]]:
+    """What each task wrote; nothing for a run whose steps have no task ids (older runs)."""
+    if not any(s.task_id for s in steps):
+        return {}
+    conn = sqlite3.connect(engine.db_path(config), timeout=30)
+    try:
+        return node_writes(conn, run_id)
+    finally:
+        conn.close()
+
+
+def _show_node(config: Config, run_id: str, node: str, round_: int | None) -> None:
+    steps = db.list_steps(db.open_db(engine.db_path(config)), run_id)
+    if node not in {s.node for s in steps}:
+        _fail(f"run {run_id} has no step {node}")
+    task_ids = node_rounds(steps).get(node, [])
+    if not task_ids:
+        typer.echo(f"node {node}: no state recorded for this run")
+        return
+    wanted = round_ if round_ is not None else len(task_ids)
+    if not 1 <= wanted <= len(task_ids):
+        known = ", ".join(str(n) for n in range(1, len(task_ids) + 1))
+        _fail(f"step {node} of run {run_id} has no round {wanted}; its rounds: {known}")
+    task_id = task_ids[wanted - 1]
+    typer.echo(f"node {node}, round {wanted} of {len(task_ids)}")
+    own = [s for s in steps if s.task_id == task_id]
+    for line in format_step_rows(merge_gates(own, time.time())):
+        typer.echo(line)
+    values = _writes(config, run_id, steps).get(task_id, {})
+    if not values:
+        typer.echo("wrote: nothing")
+        return
+    typer.echo("wrote:")
+    for key, value in values.items():
+        typer.echo(f"  {key}:")
+        for line in json.dumps(value, indent=2, default=str).splitlines():
+            typer.echo(f"    {line}")
 
 
 def _show_call(config: Config, run_id: str, seq: int) -> None:
