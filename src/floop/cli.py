@@ -215,9 +215,11 @@ def _detach(config: Config, run_id: str, alias: str | None, **drive: Any) -> Non
     deadline = time.monotonic() + CLAIM_WAIT_S
     try:
         while True:
+            # Poll before reading the row: a fast process can claim the run and exit between the
+            # two calls, and reading the row second still sees the claim.
+            exited = proc.poll() is not None
             row = db.get_run(conn, run_id)
             claimed = row is not None and row.pid == proc.pid
-            exited = proc.poll() is not None
             if claimed:
                 break
             if exited:
