@@ -31,3 +31,9 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
   `claude --help` on 2.1.322).
 - **Desktop notifications** when a run waits at a gate, fails or finishes (opt-in in
   `config.toml`). Milestone 6 keeps notifications inside the TUI.
+- **Pause all runs** (wanted right after the TUI, milestone 6): a safe stop for the end of the
+  day, instead of letting the laptop sleep and kill the runs mid-step. Every running run stops
+  cleanly and shows as `paused`, not `dead` or `failed`; one command (and a TUI key) resumes them
+  all. Open: does a run stop at its next node boundary (an agent call may take many minutes) or
+  right away, killing the open call and continuing its session on resume as after a crash
+  (design §7); and are waiting runs left as they are (they hold no process).
