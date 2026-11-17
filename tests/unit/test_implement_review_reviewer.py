@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from flow_factory.agents.profile import render_prompt
+from floop.agents.profile import render_prompt
 from tests.conftest import REPO
 
 from .implement_review import flow_module

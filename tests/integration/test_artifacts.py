@@ -2,7 +2,7 @@
 # ABOUTME: a second write of the same name fails, and names cannot escape the artifacts dir.
 import pytest
 
-from flow_factory.context import ArtifactExistsError, FlowContext
+from floop.context import ArtifactExistsError, FlowContext
 
 pytestmark = pytest.mark.integration
 

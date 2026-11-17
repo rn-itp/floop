@@ -1,6 +1,6 @@
 # library-loans
 
-Small Java 25 / Maven library-lending domain. A scratch target project for flow-factory flows:
+Small Java 25 / Maven library-lending domain. A scratch target project for floop flows:
 agents implement and review changes here, a human checks the result.
 
 ## Layout

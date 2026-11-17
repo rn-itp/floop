@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory import db, deletion, sbx
-from flow_factory.config import Config, IsolationProfile, ProjectSettings
-from flow_factory.executor import ExecutorError, ExecutorTimeout, executor_for, kill_leftover
-from flow_factory.git import run_git
+from floop import db, deletion, sbx
+from floop.config import Config, IsolationProfile, ProjectSettings
+from floop.executor import ExecutorError, ExecutorTimeout, executor_for, kill_leftover
+from floop.git import run_git
 from tests.sbx_support import in_sandbox, remove_sandboxes_mounting
 
 pytestmark = [pytest.mark.integration, pytest.mark.sbx]
@@ -132,7 +132,7 @@ def test_files_outside_the_workspace_do_not_exist_in_the_sandbox(rw, project, ro
     for path in (
         root / "outside" / "secret.txt",
         Path.home() / ".ssh",
-        Path.home() / ".flow-factory",
+        Path.home() / ".floop",
     ):
         done = rw.run(["ls", str(path)], cwd=project)
         assert done.returncode != 0 and "No such file" in done.stderr, path
@@ -166,7 +166,7 @@ def test_leftover_of_a_dead_host_process_is_killed_by_its_ref(rw, project, root)
         assert time.time() < deadline
         time.sleep(0.5)
     ref = rw.kill_ref(proc)
-    # The flow-factory process dies: its `sbx exec` goes, the command inside stays.
+    # The floop process dies: its `sbx exec` goes, the command inside stays.
     os.killpg(proc.pid, signal.SIGKILL)
     proc.wait()
     proc.stdout.close()
@@ -188,7 +188,7 @@ def test_stage_copies_a_folder_outside_the_workspace(rw, project, root):
     (folder / "settings.json").write_text("{}")
     (folder / "plugin" / "SKILL.md").write_text("skill")
     staged = rw.stage(folder, "run-001-call")
-    assert staged.parent == Path("/home/agent/ff-call")
+    assert staged.parent == Path("/home/agent/floop-call")
     assert staged.name.startswith("run-001-call-")
     # Never a folder an agent could have created ahead of time.
     assert rw.stage(folder, "run-001-call") != staged
@@ -247,9 +247,9 @@ def test_existing_sandbox_with_other_mounts_refused(config, project, rw):
 
 
 def test_sbx_failure_is_an_executor_error(rw, project):
-    name, rw.name = rw.name, "ff-no-such-sandbox-x"
+    name, rw.name = rw.name, "floop-no-such-sandbox-x"
     try:
-        with pytest.raises(ExecutorError, match="could not run true in ff-no-such-sandbox-x"):
+        with pytest.raises(ExecutorError, match="could not run true in floop-no-such-sandbox-x"):
             rw.run(["true"], cwd=project)
     finally:
         rw.name = name
@@ -257,7 +257,7 @@ def test_sbx_failure_is_an_executor_error(rw, project):
 
 def test_a_failing_kill_reports_false_instead_of_raising():
     # It runs while another error or Ctrl-C is on its way up; it must not replace it.
-    assert sbx.kill_tagged("ff-no-such-sandbox-x", "t") is False
+    assert sbx.kill_tagged("floop-no-such-sandbox-x", "t") is False
 
 
 def test_deleting_a_run_removes_its_unused_sandbox_and_scratch_folder_only(config, root):
@@ -280,8 +280,8 @@ def test_deleting_a_run_removes_its_unused_sandbox_and_scratch_folder_only(confi
         'flow_paths = []\nopener = "true"\nmin_executor = "sbx"\n[isolation.rw]\nexecutor = "sbx"\n'
     )
     deleted = subprocess.run(
-        [sys.executable, "-m", "flow_factory.cli", "delete", "r-del", "--force", "--yes"],
-        env={**os.environ, "FLOW_FACTORY_HOME": str(config.home)},
+        [sys.executable, "-m", "floop.cli", "delete", "r-del", "--force", "--yes"],
+        env={**os.environ, "FLOOP_HOME": str(config.home)},
         capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,

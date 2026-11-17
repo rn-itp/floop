@@ -7,10 +7,10 @@ from typing import Any, Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field, field_validator
 
-from flow_factory.agents.runner import Session
-from flow_factory.context import FlowContext
-from flow_factory.gate import gate
-from flow_factory.git import run_git
+from floop.agents.runner import Session
+from floop.context import FlowContext
+from floop.gate import gate
+from floop.git import run_git
 
 from . import ledger as ledger_rules
 from . import routes, steps
@@ -91,7 +91,7 @@ def build(ctx: FlowContext) -> StateGraph:
     def setup(state: State) -> State:
         project = args.project.resolve()
         worktree = project / ".worktrees" / ctx.run_id
-        branch = f"ff/{args.key}-{ctx.run_id.removeprefix('implement-review-')}"
+        branch = f"floop/{args.key}-{ctx.run_id.removeprefix('implement-review-')}"
         base_sha = steps.create_worktree(
             ctx.executor(READWRITE, project), project, worktree, branch, args.base
         )
@@ -286,7 +286,7 @@ def build(ctx: FlowContext) -> StateGraph:
 
 
 def delete(ctx: FlowContext, state: dict[str, Any]) -> None:
-    """Cleanup hook for `flow-factory delete`: drop the run's worktree and its uncommitted edits.
+    """Cleanup hook for `floop delete`: drop the run's worktree and its uncommitted edits.
     The branch stays: committed rounds may hold work worth keeping."""
     if not state.get("worktree") or not state.get("project"):
         return

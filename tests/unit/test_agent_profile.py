@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory.agents.profile import ProfileError, load_profile, render_prompt
+from floop.agents.profile import ProfileError, load_profile, render_prompt
 
 pytestmark = pytest.mark.unit
 

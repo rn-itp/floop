@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from flow_factory import db
+from floop import db
 
 from ..conftest import REPO
 
@@ -52,9 +52,9 @@ def test_status_and_show_report_the_running_agent(ff, ff_home, tmp_path, workdir
         config.replace((REPO / "flows").as_posix(), flows.as_posix())
     )
 
-    env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
+    env = {**os.environ, "FLOOP_HOME": str(ff_home)}
     proc = subprocess.Popen(
-        [sys.executable, "-m", "flow_factory.cli", "run", "toy-agent", "--cwd", str(workdir)],
+        [sys.executable, "-m", "floop.cli", "run", "toy-agent", "--cwd", str(workdir)],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,

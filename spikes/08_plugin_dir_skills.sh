@@ -4,7 +4,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${OUT:-$HERE/../tmp/spike-out}"; mkdir -p "$OUT"
-cd "${DEMO:-$HOME/scratch/ff-demo}"
+cd "${DEMO:-$HOME/scratch/floop-demo}"
 PLUG="$(mktemp -d)/ffplug"; mkdir -p "$PLUG/.claude-plugin" "$PLUG/skills/secret-word"
 echo '{"name":"ffplug","version":"0.0.1","description":"spike"}' > "$PLUG/.claude-plugin/plugin.json"
 cat > "$PLUG/skills/secret-word/SKILL.md" <<'MD'

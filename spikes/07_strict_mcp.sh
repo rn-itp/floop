@@ -4,7 +4,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${OUT:-$HERE/../tmp/spike-out}"; mkdir -p "$OUT"
-cd "${DEMO:-$HOME/scratch/ff-demo}"
+cd "${DEMO:-$HOME/scratch/floop-demo}"
 CFG="$OUT/07-mcp.json"
 cat > "$CFG" <<JSON
 {"mcpServers":{"spikeecho":{"command":"python3","args":["$HERE/mcp_echo_server.py"]}}}

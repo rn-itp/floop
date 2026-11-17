@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory.agents.claude import check_profile, claude_argv, write_call_config
-from flow_factory.agents.profile import Profile, ProfileError
+from floop.agents.claude import check_profile, claude_argv, write_call_config
+from floop.agents.profile import Profile, ProfileError
 
 pytestmark = pytest.mark.unit
 
@@ -182,10 +182,10 @@ def test_call_config_moved_to_a_staged_folder(tmp_path):
     files = write_call_config(
         profile(skills={"dirs": ["skills/s"]}), tmp_path, HOME, tmp_path / "g"
     )
-    staged = files.moved_to(Path("/home/agent/ff-call/run-001"))
-    assert staged.settings == Path("/home/agent/ff-call/run-001/settings.json")
-    assert staged.mcp == Path("/home/agent/ff-call/run-001/mcp.json")
-    assert staged.plugin_dir == Path("/home/agent/ff-call/run-001/plugin")
+    staged = files.moved_to(Path("/home/agent/floop-call/run-001"))
+    assert staged.settings == Path("/home/agent/floop-call/run-001/settings.json")
+    assert staged.mcp == Path("/home/agent/floop-call/run-001/mcp.json")
+    assert staged.plugin_dir == Path("/home/agent/floop-call/run-001/plugin")
     no_skills = write_call_config(profile(), tmp_path, HOME, tmp_path / "h")
     assert no_skills.moved_to(Path("/x")).plugin_dir is None
 

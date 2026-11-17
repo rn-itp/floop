@@ -1,4 +1,4 @@
-# flow-factory: design
+# floop: design
 
 The source of truth for the design decisions. Each decision lists the reasoning behind it. Change
 this file when a decision changes; do not leave stale decisions in place.
@@ -9,7 +9,7 @@ this file when a decision changes; do not leave stale decisions in place.
   CLI with a role, such as implementer or reviewer), deterministic steps, review loops and human
   approval gates.
 - Runs on **macOS and Linux/WSL**.
-- Start with the simplest thing that works, then extend. After milestone 5 flow-factory is used to
+- Start with the simplest thing that works, then extend. After milestone 5 floop is used to
   build itself (see `milestones.md`).
 - Background: two earlier attempts. itsaplan was too heavy for local use. Archon was not durable
   (a killed run is never recovered) and runs Claude with all permissions on the whole machine.
@@ -21,25 +21,25 @@ this file when a decision changes; do not leave stale decisions in place.
    not know about "approve", "reject", review pages, branch names, Jira keys or plans. Anything
    flow-specific goes in through **flow arguments, gate answer schemas and artifacts**. When a
    feature seems to need a factory command, first look for a generic mechanism.
-2. **Security settings live in `~/.flow-factory/`, never in a repo.** Agents can edit repos
+2. **Security settings live in `~/.floop/`, never in a repo.** Agents can edit repos
    (including this one, when dogfooding), so nothing an agent can write may lower isolation.
 
 ## 3. Engine: LangGraph
 
-- A flow is a Python module that builds a LangGraph `StateGraph`, using helpers from flow-factory.
+- A flow is a Python module that builds a LangGraph `StateGraph`, using helpers from floop.
 - From LangGraph we use: a checkpoint after every node (also inside loops, since a loop is a graph
   cycle), `interrupt()` for human gates, resume via the same `thread_id`, SQLite storage
   (`langgraph-checkpoint-sqlite`), graph validation at compile time, and Mermaid output.
 - Rejected: our own replay engine (a mini-Temporal, too much work and subtle) and a YAML flow
   language (an interpreter that grows forever, Archon-style).
 - LangGraph and its SQLite checkpointer are **pinned to exact versions** (the ecosystem changes a
-  lot). The flow-factory helpers are the seam where we would swap LangGraph out if needed.
+  lot). The floop helpers are the seam where we would swap LangGraph out if needed.
 
 ## 4. Flows
 
 ### Location and discovery
 
-- Flows live in directories listed in `~/.flow-factory/config.toml` (`flow_paths = [...]`), one
+- Flows live in directories listed in `~/.floop/config.toml` (`flow_paths = [...]`), one
   folder per flow. This repo's `flows/` is the first entry.
 - Layout of a flow folder:
 
@@ -57,7 +57,7 @@ this file when a decision changes; do not leave stale decisions in place.
   ```
 
 - A flow's tests live in this repo's `tests/` (unit tests import the flow's modules as
-  `flow_factory_flows.<folder>.<module>`), not in the flow folder.
+  `floop_flows.<folder>.<module>`), not in the flow folder.
 
 - `Args` is a pydantic model. The factory generates the `run <flow>` CLI options and `--help` from
   it, and validates input, without knowing what the arguments mean. Field `foo_bar` becomes
@@ -68,11 +68,11 @@ this file when a decision changes; do not leave stale decisions in place.
   `implement-review`). The same name in two `flow_paths` is an error naming both folders, not
   "first one wins". A folder without `flow.py` is skipped. Only the flow asked for is imported, so
   a broken flow does not break the others.
-- `flow.py` is imported as the package `flow_factory_flows.<folder>`, so it imports modules next to
+- `flow.py` is imported as the package `floop_flows.<folder>`, so it imports modules next to
   it **relatively** (`from .render import render`). Two flows can each have a `render.py`.
 - `build(ctx)` gets a `FlowContext`: run id, run folder and parsed args (all `None` when the graph
   is only drawn), plus `ctx.write_artifact(name, content)`, which returns the relative path.
-- A flow may define an optional `delete(ctx, state)` in `flow.py`: cleanup for `flow-factory delete`.
+- A flow may define an optional `delete(ctx, state)` in `flow.py`: cleanup for `floop delete`.
   It gets a `FlowContext` (run id, run folder, args, config; `agent` is `None`) and the run's latest
   checkpoint values (`{}` before the first checkpoint). If it raises, nothing is deleted. The
   factory only knows that a flow may clean up after itself; implement-review's hook removes the
@@ -107,8 +107,8 @@ this file when a decision changes; do not leave stale decisions in place.
   different content is an error (`ArtifactExistsError`). "Previous attempt" is the node's latest
   step row that is no longer running, and only files written during it (modified at or after its
   start) may be overwritten: an artifact another node wrote earlier stays write-once. Ctrl-C counts as a kill: the engine marks the open steps
-  `killed`, the run `failed` ("interrupted (Ctrl-C); continue with: flow-factory resume <run>").
-- Artifact paths are stored **relative to the run folder** (so moving `~/.flow-factory` or a
+  `killed`, the run `failed` ("interrupted (Ctrl-C); continue with: floop resume <run>").
+- Artifact paths are stored **relative to the run folder** (so moving `~/.floop` or a
   different username on WSL does not break them).
 - Artifacts live on the host, outside the project mount, so agents cannot edit their own findings
   ledger or the review page.
@@ -126,7 +126,7 @@ this file when a decision changes; do not leave stale decisions in place.
   )
   ```
 
-- The factory answers gates generically: `flow-factory respond <run>` prints the message and
+- The factory answers gates generically: `floop respond <run>` prints the message and
   artifact paths and asks for each schema field; `--set field=value` does it non-interactively.
   The answer is validated against the schema and becomes a normal value in the flow.
 - What an answer means ("reject" → back into the loop) is decided by the flow.
@@ -148,15 +148,15 @@ No background service in v1. Each command runs in the foreground and exits.
 
 | Command | What |
 |---|---|
-| `flow-factory list` | every flow in `flow_paths`, sorted: name, description (the `Args` docstring) and its arguments (option, type, `required` or default, description), read from the same click command as `run <flow> --help`. A flow that cannot load is listed with `cannot load: <error>` and the exit code is 1. `run` without a flow, or `run --help`, prints names and descriptions only |
-| `flow-factory run <flow> [flow args…]` | starts a run, streams one log line per step, exits at a gate or the end |
-| `flow-factory status` | all runs under one header, grouped `waiting`, `running`, `failed / dead`, `done` (empty groups left out, newest first within a group, grouped by the displayed status), plus the last activity of an agent call that has not finished |
-| `flow-factory show <run>` | the steps the run went through (node, times, status; one row per gate: a `waiting` step and the re-run that answered it merge into one row whose duration is the human's wait and whose status is `human: answered`, `human: waiting` or `human: <status>`, recognised by the `waiting` status alone), the agent calls (node, role, status, round, duration, cost, session id), current gate message, registered artifact paths. Opens nothing |
-| `flow-factory show <run> --call N` | the trace of one agent call (from its stream-json file) |
-| `flow-factory respond <run> [--set k=v…]` | answers the waiting gate, then continues the run in this terminal |
-| `flow-factory resume <run> [--force]` | continues after a crash/kill/Ctrl-C from the last checkpoint |
-| `flow-factory delete <run>... [--force] [--dry-run] [--yes]`, `flow-factory delete --older-than <age> [--include-failed] ...` | removes runs as if they never existed. Exactly one selector: run ids (any status; an unknown id is an error and nothing is deleted) or `--older-than` (`30d`, `12h`, `45m`: runs whose `updated_at` is older and whose displayed status is `done`, plus `failed`/`dead` with `--include-failed`; never `waiting` or `running`; none: `nothing to delete`). Prints the selected runs as the `status` table and `N run(s) to delete`; `--dry-run` stops there. Else asks `delete these N runs? [y/N]` (`delete this run? [y/N]` for one; `--yes` skips it; anything but y/yes is `aborted`, exit 1). Each run: the flow's `delete(ctx, state)` hook, the run folder, the run's rows in `runs`, `steps` and `calls`, and its LangGraph checkpoint thread (`delete_thread`). A running run is refused (the whole command, before deleting anything) unless `--force`, which SIGTERMs (then SIGKILLs) its process. Open agent calls are always killed first, like a resume claim (a dead run's agent may still run in its sandbox). If a flow cannot be loaded: by id the whole command is refused unless `--force`; by age that run is skipped with a warning (`skipped <id>: ...`); with `--force` it is deleted without the hook and warns that its cleanup was skipped. A raising hook deletes nothing for that run; a failing run warns (`failed <id>: ...`) and the others continue. Ends `deleted N run(s)` (`, failed M`); exit 1 if any failed or were skipped. Afterwards (only if every run was deleted) the sandboxes those runs used that no remaining run uses are removed, one `sandbox <name> removed` line each (`sbx rm --force`, then the scratch folder; a failing `sbx rm` prints `error: sbx rm <name> failed: …`, exit 1, after trying the others). `--sandboxes` removes every unused sandbox without deleting a run (alone, or after the runs when given with them; ids with `--older-than` stay refused); `--dry-run` lists the sandboxes (`sandbox <name> to remove`) and the prompt names them. Which sandboxes a run uses is the `run_sandboxes (run_id, name)` table, written when the run first makes one ready (`Executor.sandbox`, `None` for local). Only sandboxes listed by `sbx ls --json`, named `ff-…`, whose scratch folder `<home>/sandboxes/<name>` exists in this home are ever removed (not other tools' sandboxes, nor another `FLOW_FACTORY_HOME`'s); sandboxes from before the table have no rows and count as unused. Without sbx or an sbx profile nothing happens, silently. Files staged in sandboxes go with them |
-| `flow-factory graph <flow> [--open]` | a plain edge list (`review -> implement \| human_check`, from `get_graph().edges`) + Mermaid text; `--open` writes a self-contained HTML page with **vendored** mermaid.js and opens it (`open` / `xdg-open` / `wslview`) |
+| `floop list` | every flow in `flow_paths`, sorted: name, description (the `Args` docstring) and its arguments (option, type, `required` or default, description), read from the same click command as `run <flow> --help`. A flow that cannot load is listed with `cannot load: <error>` and the exit code is 1. `run` without a flow, or `run --help`, prints names and descriptions only |
+| `floop run <flow> [flow args…]` | starts a run, streams one log line per step, exits at a gate or the end |
+| `floop status` | all runs under one header, grouped `waiting`, `running`, `failed / dead`, `done` (empty groups left out, newest first within a group, grouped by the displayed status), plus the last activity of an agent call that has not finished |
+| `floop show <run>` | the steps the run went through (node, times, status; one row per gate: a `waiting` step and the re-run that answered it merge into one row whose duration is the human's wait and whose status is `human: answered`, `human: waiting` or `human: <status>`, recognised by the `waiting` status alone), the agent calls (node, role, status, round, duration, cost, session id), current gate message, registered artifact paths. Opens nothing |
+| `floop show <run> --call N` | the trace of one agent call (from its stream-json file) |
+| `floop respond <run> [--set k=v…]` | answers the waiting gate, then continues the run in this terminal |
+| `floop resume <run> [--force]` | continues after a crash/kill/Ctrl-C from the last checkpoint |
+| `floop delete <run>... [--force] [--dry-run] [--yes]`, `floop delete --older-than <age> [--include-failed] ...` | removes runs as if they never existed. Exactly one selector: run ids (any status; an unknown id is an error and nothing is deleted) or `--older-than` (`30d`, `12h`, `45m`: runs whose `updated_at` is older and whose displayed status is `done`, plus `failed`/`dead` with `--include-failed`; never `waiting` or `running`; none: `nothing to delete`). Prints the selected runs as the `status` table and `N run(s) to delete`; `--dry-run` stops there. Else asks `delete these N runs? [y/N]` (`delete this run? [y/N]` for one; `--yes` skips it; anything but y/yes is `aborted`, exit 1). Each run: the flow's `delete(ctx, state)` hook, the run folder, the run's rows in `runs`, `steps` and `calls`, and its LangGraph checkpoint thread (`delete_thread`). A running run is refused (the whole command, before deleting anything) unless `--force`, which SIGTERMs (then SIGKILLs) its process. Open agent calls are always killed first, like a resume claim (a dead run's agent may still run in its sandbox). If a flow cannot be loaded: by id the whole command is refused unless `--force`; by age that run is skipped with a warning (`skipped <id>: ...`); with `--force` it is deleted without the hook and warns that its cleanup was skipped. A raising hook deletes nothing for that run; a failing run warns (`failed <id>: ...`) and the others continue. Ends `deleted N run(s)` (`, failed M`); exit 1 if any failed or were skipped. Afterwards (only if every run was deleted) the sandboxes those runs used that no remaining run uses are removed, one `sandbox <name> removed` line each (`sbx rm --force`, then the scratch folder; a failing `sbx rm` prints `error: sbx rm <name> failed: …`, exit 1, after trying the others). `--sandboxes` removes every unused sandbox without deleting a run (alone, or after the runs when given with them; ids with `--older-than` stay refused); `--dry-run` lists the sandboxes (`sandbox <name> to remove`) and the prompt names them. Which sandboxes a run uses is the `run_sandboxes (run_id, name)` table, written when the run first makes one ready (`Executor.sandbox`, `None` for local). Only sandboxes listed by `sbx ls --json`, named `floop-…`, whose scratch folder `<home>/sandboxes/<name>` exists in this home are ever removed (not other tools' sandboxes, nor another `FLOOP_HOME`'s); sandboxes from before the table have no rows and count as unused. Without sbx or an sbx profile nothing happens, silently. Files staged in sandboxes go with them |
+| `floop graph <flow> [--open]` | a plain edge list (`review -> implement \| human_check`, from `get_graph().edges`) + Mermaid text; `--open` writes a self-contained HTML page with **vendored** mermaid.js and opens it (`open` / `xdg-open` / `wslview`) |
 
 - **Never** use LangGraph's `draw_mermaid_png()` default: it sends the graph to the mermaid.ink web
   service. Everything stays local.
@@ -187,7 +187,7 @@ No background service in v1. Each command runs in the foreground and exits.
   nothing. `respond` checks the flow hash before it imports the flow.
 - `graph --open` writes `<home>/graphs/<flow>.html` and runs the opener: `opener` in
   `config.toml`, else `open` on macOS, `wslview` on WSL, `xdg-open` on other Linux. mermaid.js is
-  vendored in the package (`src/flow_factory/vendor/`, version in its README) and inlined.
+  vendored in the package (`src/floop/vendor/`, version in its README) and inlined.
 - The pid is that of the Python process running the flow (`os.getpid()`), not of a wrapper such as
   `uv run`: killing a wrapper leaves its child running (spike 16).
 
@@ -246,7 +246,7 @@ result = ctx.agent.run(
 adapter   = "claude"               # default
 prompt    = "prompts/reviewer.md"
 model     = "sonnet"
-isolation = "workspace-readonly"   # a name; ~/.flow-factory maps it to an executor
+isolation = "workspace-readonly"   # a name; ~/.floop maps it to an executor
 
 [tools]                            # generic core, every adapter must map these
 allow = ["Read", "Bash(git diff:*)", "Bash(git log:*)"]
@@ -449,9 +449,9 @@ class Executor(Protocol):
   are 125 (no such sandbox, could not run) and 127 (command not found), and 125 is reported as an
   executor error. `sbx exec` starts a stopped sandbox by itself (about 1.4 s; 0.1 s when
   running), so `ensure_ready` only creates a missing sandbox (spike 12).
-- Sandbox name: `ff-<workspace folder name>-<hash>-<isolation name>`, the hash over workspace
+- Sandbox name: `floop-<workspace folder name>-<hash>-<isolation name>`, the hash over workspace
   path, isolation name, mount and template: profiles whose readable names collide never share a
-  sandbox, and a changed template gets a fresh one (the old one is removed by `flow-factory delete`, see its section). `ensure_ready`
+  sandbox, and a changed template gets a fresh one (the old one is removed by `floop delete`, see its section). `ensure_ready`
   checks the global `anthropic` secret, then runs `sbx create --skills off [-t <template>]
   claude <workspace>` if the sandbox is missing (`--skills off`: otherwise sbx mounts its shared
   skills store into the agent's `~/.claude/skills`). An existing sandbox must have exactly the
@@ -468,7 +468,7 @@ class Executor(Protocol):
   workspace whose `.git` is a file (linked worktree, submodule) gets no extra mounts: its git
   folder is outside the workspace and not mounted.
   Ready sandboxes are cached per process.
-- Commits happen in the sandbox, so on its first use in each flow-factory process
+- Commits happen in the sandbox, so on its first use in each floop process
   `ensure_ready` sets `git config --global user.name/user.email` in the sandbox to the host
   user's identity for that workspace: `git -C <workspace> config --global --includes`, so
   `includeIf "gitdir:…"` identities apply but the repo's own config (which an agent can write)
@@ -477,14 +477,14 @@ class Executor(Protocol):
 - **Templates are per project**, so a project gets only the toolchain it needs. `config.toml`
   `[project."<path>"] template = "<tag>"`; a project without a table uses the stock sbx `claude`
   image (Debian, git, Python 3, `uv`; a sandbox in about 25 s), which is all a Python project
-  needs. `just sbx-template java` builds `flow-factory-java:latest`: the stock image + JDK 25 +
+  needs. `just sbx-template java` builds `floop-java:latest`: the stock image + JDK 25 +
   Maven + Java's CA store (without `update-ca-certificates -f` Maven cannot download through the
   sbx proxy) + a Maven cache warmed on `demo/`; a sandbox from it takes about 10 s (installing
   JDK + Maven per sandbox took 3:45). Other stacks get their own `sbx-template <stack>` when a
   project needs one. Rebuild a template to update it. A template is a sandbox setting, so it is
   chosen in `config.toml`, never by the repo.
 - `stage` for sbx: `sbx cp` the call's generated config folder to
-  `/home/agent/ff-call/<run>-<call>-<random>/`, a fresh folder per call. The random part matters:
+  `/home/agent/floop-call/<run>-<call>-<random>/`, a fresh folder per call. The random part matters:
   the agent is root in its sandbox and could otherwise create the folder ahead of time, and
   `sbx cp` would copy into it, next to a planted `settings.json`.
 - sbx login: one global `anthropic` service secret (`sbx secret`) serves all sandboxes. Inside, the
@@ -494,11 +494,11 @@ class Executor(Protocol):
   `docker exec …`.
 - **Executors mount the project at the same absolute path**, so no path translation exists anywhere
   (confirmed for sbx, spike 14). The sandbox's `$HOME` is not the host's (`/home/agent` in sbx),
-  so per-call files go to a sandbox-side path such as `/home/agent/ff-call/<call>/`.
+  so per-call files go to a sandbox-side path such as `/home/agent/floop-call/<call>/`.
 - **Everything that executes project code goes through the executor**: agent calls, tests, and git
   commands (an agent can write `.git/hooks/*` or `core.fsmonitor`; host git would run them). When
   the host must run git itself, it uses `git -c core.hooksPath=/dev/null -c core.fsmonitor=false`.
-  `flow_factory.git.run_git(executor, cwd, *args)` always adds both, also inside an executor.
+  `floop.git.run_git(executor, cwd, *args)` always adds both, also inside an executor.
 - Deterministic steps get their executor with `ctx.executor("<isolation name>", workspace)`, mapped by
   `config.toml` exactly like agent profiles; a flow never picks an executor itself.
 - Claude Code's own sandbox (Seatbelt on macOS, bubblewrap on Linux) is an **adapter option**, not
@@ -507,7 +507,7 @@ class Executor(Protocol):
 ### Isolation profiles
 
 - A role's profile names an isolation profile (`isolation = "workspace-readonly"`).
-  `~/.flow-factory/config.toml` maps the name to a concrete executor per machine:
+  `~/.floop/config.toml` maps the name to a concrete executor per machine:
 
   ```toml
   min_executor = "sbx"    # refuse anything that resolves to "local" (top level, before the tables)
@@ -519,8 +519,8 @@ class Executor(Protocol):
   executor = "sbx"
   mount    = "readonly"
 
-  [project."~/scratch/ff-demo"]          # a Java project
-  template = "flow-factory-java:latest"
+  [project."~/scratch/floop-demo"]          # a Java project
+  template = "floop-java:latest"
   env = { UV_PROJECT_ENVIRONMENT = ".venv-sbx" }   # variables for every command of the project
   ```
 
@@ -557,7 +557,7 @@ class Executor(Protocol):
 
 ## 9. Configuration
 
-- The factory home is `~/.flow-factory/`, or `$FLOW_FACTORY_HOME` when set (tests use this to get a
+- The factory home is `~/.floop/`, or `$FLOOP_HOME` when set (tests use this to get a
   throwaway home). `flow_paths` entries may use `~` or be relative to the home.
 - `command_timeout_min = <minutes>` (optional, default 10): see §8.
 - `allow_any_shell_on_local = true` (optional, default false): see §10 Profiles.
@@ -574,7 +574,7 @@ class Executor(Protocol):
 ### Storage layout
 
 ```
-~/.flow-factory/
+~/.floop/
   config.toml
   factory.db                     # runs, steps, calls (1 row per agent call), LangGraph checkpoints
   graphs/<flow>.html             # written by `graph --open`
@@ -614,7 +614,7 @@ human check: approve → done | reject + note → implement | abort → stop
   rounds).
 - `--project` must be the top level of a git repository; `--project` and `--plan` are stored as
   absolute paths. `--key` may only hold letters, digits, `.`, `_` and `-`; `--max-rounds` ≥ 1.
-- Branch `ff/<KEY>-<run id without the flow name>`, created from `--base` (an existing branch of
+- Branch `floop/<KEY>-<run id without the flow name>`, created from `--base` (an existing branch of
   that name is an error). Setup adds the worktree folder to the project's `.git/info/exclude` if
   it is not ignored, and reuses an existing worktree when it reruns, but only if that folder is
   really the worktree on the expected branch (a plain folder would make git fall back to the main
@@ -685,12 +685,12 @@ Your global rules apply: TDD, unit + integration + e2e, **no mocks or test doubl
 - **Integration (`-m integration`)**: real LangGraph + real SQLite + real git in a temp repo + real
   `claude -p` on **Haiku** with small, tightly worded prompts. Checkpointing, interrupt/resume,
   kill-and-resume, session resume. Keep them as cheap as possible.
-- **E2E (`-m e2e`)**: `flow-factory run implement-review` against a tiny scratch repo on Haiku
+- **E2E (`-m e2e`)**: `floop run implement-review` against a tiny scratch repo on Haiku
   (local executor), to the gate, then `respond`.
 - **Slow (`-m slow`)**: the Haiku durability e2e tests (kill -9 / Ctrl-C during a call, then
   `resume`), about a minute each.
 - **Sbx (`-m sbx`)**: real Docker Sandboxes from the stock image (the demo e2e maps its
-  project to the `flow-factory-java` template; `FF_TEST_SBX_TEMPLATE` overrides it): the executor, an agent that cannot read outside its
+  project to the `floop-java` template; `FF_TEST_SBX_TEMPLATE` overrides it): the executor, an agent that cannot read outside its
   project, kill -9 + resume killing the agent inside the sandbox. Tests only remove sandboxes
   that mount their own temp folders. `just e2e-tests` runs slow + sbx (about 3 min).
 - **Demo (`-m demo`, `just e2e-demo`)**: implement-review on a fresh copy of `demo/` in sbx on

@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from flow_factory.agents.profile import Profile
-from flow_factory.agents.runner import any_shell
+from floop.agents.profile import Profile
+from floop.agents.runner import any_shell
 
 pytestmark = pytest.mark.unit
 

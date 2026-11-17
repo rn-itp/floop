@@ -16,13 +16,13 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 from pydantic import BaseModel
 
-from flow_factory import db
-from flow_factory.agents.runner import AgentRunner, check_agents, kill_leftover_agent
-from flow_factory.config import Config
-from flow_factory.context import FlowContext
-from flow_factory.discovery import FlowSpec, load_flow
-from flow_factory.executor import kill_leftover
-from flow_factory.flow_hash import flow_hash
+from floop import db
+from floop.agents.runner import AgentRunner, check_agents, kill_leftover_agent
+from floop.config import Config
+from floop.context import FlowContext
+from floop.discovery import FlowSpec, load_flow
+from floop.executor import kill_leftover
+from floop.flow_hash import flow_hash
 
 HEARTBEAT_INTERVAL_S = 5.0
 # Flows bound their own loops; LangGraph's default of 25 supersteps is far too low for them.
@@ -168,7 +168,7 @@ def _drive(
         # Ctrl-C counts as a kill: the open steps may rewrite their artifacts on resume.
         for seq, _ in open_steps.values():
             db.step_ended(conn, run_id, seq, "killed")
-        error = f"interrupted (Ctrl-C); continue with: flow-factory resume {run_id}"
+        error = f"interrupted (Ctrl-C); continue with: floop resume {run_id}"
         db.set_status(conn, run_id, "failed", error=error)
         return Outcome("failed", error=error)
     except Exception as exc:

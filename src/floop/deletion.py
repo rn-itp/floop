@@ -12,11 +12,11 @@ from typing import Any
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from flow_factory import db, engine, sbx
-from flow_factory.config import Config
-from flow_factory.context import FlowContext
-from flow_factory.discovery import FlowSpec, load_flow
-from flow_factory.run_status import StatusRow, pid_alive
+from floop import db, engine, sbx
+from floop.config import Config
+from floop.context import FlowContext
+from floop.discovery import FlowSpec, load_flow
+from floop.run_status import StatusRow, pid_alive
 
 KILL_GRACE_S = 5.0
 # How long to wait for another process that holds factory.db.

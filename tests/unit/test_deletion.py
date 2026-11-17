@@ -1,11 +1,11 @@
-# ABOUTME: Unit tests for the pure decisions of `flow-factory delete`: which statuses need --force
+# ABOUTME: Unit tests for the pure decisions of `floop delete`: which statuses need --force
 # ABOUTME: and which answers confirm, how an age is parsed, which runs an age or ids select.
 from pathlib import Path
 
 import pytest
 
-from flow_factory.db import RunRow
-from flow_factory.deletion import (
+from floop.db import RunRow
+from floop.deletion import (
     DeleteRefused,
     is_yes,
     needs_force,
@@ -14,7 +14,7 @@ from flow_factory.deletion import (
     sandboxes_to_remove,
     select_older_than,
 )
-from flow_factory.run_status import StatusRow
+from floop.run_status import StatusRow
 
 
 @pytest.mark.parametrize("status", ["waiting", "done", "failed", "dead"])
@@ -97,11 +97,11 @@ def test_a_running_run_refuses_everything_without_force():
     assert [r.id for r in pick_by_id(RUNS, ["a", "c"], status_of, force=True)] == ["a", "c"]
 
 
-OWNED = ["ff-a", "ff-b", "ff-c"]
+OWNED = ["floop-a", "floop-b", "floop-c"]
 
 
 def test_unused_owned_sandboxes_are_all_selected_without_deleted_rows():
-    assert sandboxes_to_remove(OWNED, [("r1", "ff-a")]) == ["ff-b", "ff-c"]
+    assert sandboxes_to_remove(OWNED, [("r1", "floop-a")]) == ["floop-b", "floop-c"]
 
 
 def test_no_rows_at_all_means_all_owned_are_unused():
@@ -109,25 +109,32 @@ def test_no_rows_at_all_means_all_owned_are_unused():
 
 
 def test_a_sandbox_used_by_a_remaining_run_stays():
-    assert sandboxes_to_remove(OWNED, [("r1", "ff-a"), ("r2", "ff-b")], [("r3", "ff-a")]) == []
+    assert (
+        sandboxes_to_remove(OWNED, [("r1", "floop-a"), ("r2", "floop-b")], [("r3", "floop-a")])
+        == []
+    )
 
 
 def test_a_run_delete_selects_only_the_deleted_runs_sandboxes():
-    rows = sandboxes_to_remove(OWNED, [("r1", "ff-c")], [("r2", "ff-a"), ("r2", "ff-c")])
-    assert rows == ["ff-a"]
+    rows = sandboxes_to_remove(OWNED, [("r1", "floop-c")], [("r2", "floop-a"), ("r2", "floop-c")])
+    assert rows == ["floop-a"]
 
 
 def test_an_old_sandbox_without_rows_is_not_touched_by_a_run_delete():
-    assert sandboxes_to_remove(OWNED, [], [("r2", "ff-a")]) == ["ff-a"]
+    assert sandboxes_to_remove(OWNED, [], [("r2", "floop-a")]) == ["floop-a"]
 
 
 def test_names_that_are_not_owned_are_never_selected():
-    assert sandboxes_to_remove(["ff-a"], [], [("r", "ff-a"), ("r", "af-agents")]) == ["ff-a"]
-    assert sandboxes_to_remove([], [], [("r", "ff-a")]) == []
+    assert sandboxes_to_remove(["floop-a"], [], [("r", "floop-a"), ("r", "af-agents")]) == [
+        "floop-a"
+    ]
+    assert sandboxes_to_remove([], [], [("r", "floop-a")]) == []
 
 
 def test_two_deleted_runs_sharing_a_sandbox_select_it_once():
-    assert sandboxes_to_remove(["ff-a"], [], [("r1", "ff-a"), ("r2", "ff-a")]) == ["ff-a"]
+    assert sandboxes_to_remove(["floop-a"], [], [("r1", "floop-a"), ("r2", "floop-a")]) == [
+        "floop-a"
+    ]
 
 
 def test_an_empty_deleted_set_selects_nothing():

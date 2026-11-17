@@ -1,4 +1,4 @@
-# flow-factory: spikes (milestone 0)
+# floop: spikes (milestone 0)
 
 Unknowns to settle before code depends on them. Scripts go in `spikes/`. For each, record the exact
 command, the relevant output, and the conclusion. Fill in the Claude Code and sbx versions used.

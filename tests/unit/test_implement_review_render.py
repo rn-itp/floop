@@ -12,7 +12,7 @@ render = flow_module("render")
 def state(**overrides):
     base = {
         "key": "LIB-1",
-        "branch": "ff/LIB-1-x",
+        "branch": "floop/LIB-1-x",
         "round": 2,
         "rounds_since_reset": 2,
         "blocked": None,
@@ -63,7 +63,7 @@ def test_page_has_outcome_tests_diff_and_summary():
     assert page.startswith("# LIB-1: review after round 2\n")
     assert "**Outcome:** approved" in page
     assert "**Tests:** passed (artifacts/test-r2.txt)" in page
-    assert "**Branch:** ff/LIB-1-x" in page
+    assert "**Branch:** floop/LIB-1-x" in page
     assert " Foo.java | 3 ++-" in page
     assert "Added the count command." in page
 

@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory.config import Config
-from flow_factory.context import FlowContext
-from flow_factory.discovery import load_flow
-from flow_factory.graph_view import edge_list, html_page, mermaid_text, opener_command
+from floop.config import Config
+from floop.context import FlowContext
+from floop.discovery import load_flow
+from floop.graph_view import edge_list, html_page, mermaid_text, opener_command
 
 pytestmark = pytest.mark.unit
 

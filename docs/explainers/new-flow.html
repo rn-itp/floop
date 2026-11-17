@@ -5,7 +5,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>flow-factory · Writing a new flow</title>
+<title>floop · Writing a new flow</title>
 <style>
 :root {
   --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #6b6560; --line: #d6d3d1;
@@ -140,7 +140,7 @@ td code { white-space: nowrap; }
 </head>
 <body>
 <main>
-<nav class="top"><a href="index.html">flow-factory explainers</a> › Writing a new flow</nav>
+<nav class="top"><a href="index.html">floop explainers</a> › Writing a new flow</nav>
 <h1>Writing a new flow</h1>
 <p class="lead">A flow is a folder with a <code>flow.py</code>. It can be a single step, or a graph of commands,
 agent calls, loops, parallel branches and human gates. This page shows each piece on its own, so you
@@ -167,9 +167,9 @@ don't need fade out below.</p>
 <p class="sub">Any folder you list in <code>flow_paths</code>. Each subfolder with a <code>flow.py</code> is a flow;
 anything else is skipped, so a <code>tests/</code> folder can sit next to your flows.</p>
 <div class="cols">
-  <pre class="code"><span class="c"># ~/.flow-factory/config.toml</span>
+  <pre class="code"><span class="c"># ~/.floop/config.toml</span>
 flow_paths = [
-  "~/Repos/WorkRepos/flow-factory/flows",   <span class="c"># the shipped flows</span>
+  "~/Repos/WorkRepos/floop/flows",   <span class="c"># the shipped flows</span>
   "~/my-flows",                             <span class="c"># yours</span>
 ]
 
@@ -182,8 +182,8 @@ tests/                <span class="c"># no flow.py: skipped</span>
   <ul class="rules">
     <li>The flow's name is the folder's with <code>_</code> → <code>-</code>: <code>release_notes</code> runs as <code>release-notes</code>.</li>
     <li>The same name in two folders is an error naming both. Nothing silently wins.</li>
-    <li><code>flow-factory list</code> shows every flow with its arguments, or the error that stops it from loading. A broken flow doesn't break the others.</li>
-    <li><code>flow.py</code> is imported as the package <code>flow_factory_flows.&lt;folder&gt;</code>, so files next to it are imported <b>relatively</b>: <code>from .routes import after_check</code>.</li>
+    <li><code>floop list</code> shows every flow with its arguments, or the error that stops it from loading. A broken flow doesn't break the others.</li>
+    <li><code>flow.py</code> is imported as the package <code>floop_flows.&lt;folder&gt;</code>, so files next to it are imported <b>relatively</b>: <code>from .routes import after_check</code>.</li>
     <li>At run start the whole folder is hashed. Edit it while a run waits and <code>respond</code>/<code>resume</code> ask for <code>--force</code>.</li>
   </ul>
 </div>
@@ -197,7 +197,7 @@ tests/                <span class="c"># no flow.py: skipped</span>
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel
 
-from flow_factory.context import FlowContext
+from floop.context import FlowContext
 
 
 class Args(BaseModel):
@@ -214,15 +214,15 @@ def build(ctx: FlowContext) -&gt; StateGraph:
     graph.add_edge("hello", END)
     return graph</pre>
   <ul class="rules">
-    <li>The <code>Args</code> docstring is the flow's description in <code>flow-factory list</code>.</li>
-    <li><code>build(ctx)</code> also runs for <code>flow-factory graph</code>, which only draws the graph. Then <code>ctx.args</code>, the run folder and <code>ctx.agent</code> are <code>None</code>, so do argument-dependent work <b>inside the nodes</b>, not in <code>build</code>.</li>
+    <li>The <code>Args</code> docstring is the flow's description in <code>floop list</code>.</li>
+    <li><code>build(ctx)</code> also runs for <code>floop graph</code>, which only draws the graph. Then <code>ctx.args</code>, the run folder and <code>ctx.agent</code> are <code>None</code>, so do argument-dependent work <b>inside the nodes</b>, not in <code>build</code>.</li>
     <li>A node gets the state and returns only the keys it changes.</li>
-    <li>Run it with <code>flow-factory run hello</code>: one step, then <code>run hello-… done</code>, and <code>hello.txt</code> in the run's <code>artifacts/</code>.</li>
+    <li>Run it with <code>floop run hello</code>: one step, then <code>run hello-… done</code>, and <code>hello.txt</code> in the run's <code>artifacts/</code>.</li>
   </ul>
 </div>
 
 <h2 id="args">Arguments become CLI options</h2>
-<p class="sub">The factory builds <code>flow-factory run &lt;flow&gt;</code>'s options and <code>--help</code> from <code>Args</code>,
+<p class="sub">The factory builds <code>floop run &lt;flow&gt;</code>'s options and <code>--help</code> from <code>Args</code>,
 and validates the input, without knowing what the arguments mean.</p>
 <section class="card" style="padding: 6px 12px;">
 <table>
@@ -400,7 +400,7 @@ extra_args = ["--effort", "high"]</pre>
     </div>
     <ul class="rules">
       <li>The schema must be a class at <b>module level in <code>flow.py</code></b>: the factory finds it by name when you answer. <code>gate()</code> refuses anything else.</li>
-      <li>You answer with <code>flow-factory respond &lt;run&gt;</code> (it asks for each field) or with <code>--set decision=revise --set note="…"</code>. A value the schema rejects is refused and the run stays as it was.</li>
+      <li>You answer with <code>floop respond &lt;run&gt;</code> (it asks for each field) or with <code>--set decision=revise --set note="…"</code>. A value the schema rejects is refused and the run stays as it was.</li>
       <li>What an answer <b>means</b> is up to your flow: here <code>revise</code> loops back to <code>draft</code>.</li>
       <li>When a run continues, the gate's node runs again <b>from its start</b>. Put nothing with side effects before <code>gate()</code>: build the page the human reads in its own node (<code>render</code>) before the gate.</li>
       <li>The answer goes into the state as plain values, not as the model object.</li>
@@ -447,7 +447,7 @@ extra_args = ["--effort", "high"]</pre>
 <section class="card block" data-b="cleanup" id="cleanup">
   <div class="kicker">CLEANUP</div>
   <h3>Cleaning up on delete</h3>
-  <p class="why"><code>flow-factory delete</code> removes a run's checkpoints and folder. If your flow made something outside the run folder, give it a <code>delete</code> hook in <code>flow.py</code>.</p>
+  <p class="why"><code>floop delete</code> removes a run's checkpoints and folder. If your flow made something outside the run folder, give it a <code>delete</code> hook in <code>flow.py</code>.</p>
   <div class="cols">
     <pre class="code">def delete(ctx: FlowContext, state: dict) -&gt; None:
     <span class="c">"""Cleanup before the run is deleted."""</span>
@@ -467,7 +467,7 @@ extra_args = ["--effort", "high"]</pre>
 <section class="card block" data-b="durable">
   <div class="kicker">ALWAYS</div>
   <h3>Every node may run twice</h3>
-  <p class="why">If the process dies mid-node (a crash, Ctrl-C, a closed laptop), <code>flow-factory resume</code> runs that node again from its start.</p>
+  <p class="why">If the process dies mid-node (a crash, Ctrl-C, a closed laptop), <code>floop resume</code> runs that node again from its start.</p>
   <ul class="rules">
     <li>Make nodes safe to rerun: write artifacts under the same name with the same content, and check for things before creating them.</li>
     <li>An agent call that was cut off continues its session instead of starting over. A call that had already finished runs again, because the node starts over: keep one agent call per node where you can.</li>
@@ -523,10 +523,10 @@ from typing import Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
-from flow_factory.agents.runner import Session
-from flow_factory.context import FlowContext
-from flow_factory.gate import gate
-from flow_factory.git import run_git
+from floop.agents.runner import Session
+from floop.context import FlowContext
+from floop.gate import gate
+from floop.git import run_git
 
 from .render import render_page
 from .routes import after_check
@@ -653,12 +653,12 @@ from pathlib import Path
 
 from langgraph.graph import END
 
-from flow_factory.discovery import load_flow
+from floop.discovery import load_flow
 
 FLOWS = Path(__file__).parent.parent
 load_flow("release-notes", FLOWS / "release_notes")
-routes = importlib.import_module("flow_factory_flows.release_notes.routes")
-render = importlib.import_module("flow_factory_flows.release_notes.render")
+routes = importlib.import_module("floop_flows.release_notes.routes")
+render = importlib.import_module("floop_flows.release_notes.render")
 
 
 def test_revise_goes_back_to_draft():
@@ -672,8 +672,8 @@ def test_page_lists_bullets_and_authors():
 
 
 def ff(home: Path, *args: str) -&gt; subprocess.CompletedProcess:
-    env = {**os.environ, "FLOW_FACTORY_HOME": str(home)}
-    return subprocess.run(["flow-factory", *args], env=env, capture_output=True, text=True)
+    env = {**os.environ, "FLOOP_HOME": str(home)}
+    return subprocess.run(["floop", *args], env=env, capture_output=True, text=True)
 
 
 def test_a_run_drafts_notes_and_stops_at_the_gate(tmp_path):
@@ -707,13 +707,13 @@ with the long paths shortened.</p>
   <div class="card ls"><div class="n">4</div><b>respond</b><span>Answer the gate; the run goes on in your terminal.</span></div>
   <div class="card ls"><div class="n">5</div><b>show</b><span>Steps, agent calls, cost, transcripts.</span></div>
 </div>
-<pre class="code" style="margin-top: 14px;"><span class="p">$ </span>flow-factory list
+<pre class="code" style="margin-top: 14px;"><span class="p">$ </span>floop list
 release-notes  Draft release notes from a project's git history, then ask a human.
     --project PATH                 required         The git repository to read
     --since TEXT                   default HEAD~10  Git revision the notes start after
     --audience [users|developers]  default users    Who reads the notes
 
-<span class="p">$ </span>flow-factory graph release-notes --open   <span class="c"># edge list + Mermaid; --open draws it locally</span>
+<span class="p">$ </span>floop graph release-notes --open   <span class="c"># edge list + Mermaid; --open draws it locally</span>
 __start__ -&gt; collect
 collect -&gt; authors | draft
 authors -&gt; render
@@ -721,35 +721,35 @@ draft -&gt; render
 render -&gt; check
 check -&gt; __end__ | draft
 
-<span class="p">$ </span>flow-factory run release-notes --project ~/code/notes-demo --since HEAD~3
+<span class="p">$ </span>floop run release-notes --project ~/code/notes-demo --since HEAD~3
 run release-notes-20261116-163617-ce54
 collect                 6.2s   <span class="c"># the first command creates the sandbox</span>
 authors                 0.6s
 draft                   5.5s
 render                  0.0s
 gate: Release notes, round 1.
-  notes: ~/.flow-factory/runs/release-notes-20261116-163617-ce54/artifacts/notes-r1.md
-answer with: flow-factory respond release-notes-20261116-163617-ce54
+  notes: ~/.floop/runs/release-notes-20261116-163617-ce54/artifacts/notes-r1.md
+answer with: floop respond release-notes-20261116-163617-ce54
 
-<span class="p">$ </span>flow-factory respond release-notes-20261116-163617-ce54 --set decision=approve
+<span class="p">$ </span>floop respond release-notes-20261116-163617-ce54 --set decision=approve
 check                   0.0s
 run release-notes-20261116-163617-ce54 done
 
-<span class="p">$ </span>flow-factory show release-notes-20261116-163617-ce54
+<span class="p">$ </span>floop show release-notes-20261116-163617-ce54
 ...
 calls:
     1  draft                writer                 done        r1       5.5s  $0.0039  6e7c3b45-…</pre>
 <div class="note"><b>Changed the flow while a run waits?</b> The folder hash no longer matches, so
-<code>flow-factory respond &lt;run&gt; --force</code> (or <code>flow-factory resume &lt;run&gt; --force</code>) continues it with the new code. Without
+<code>floop respond &lt;run&gt; --force</code> (or <code>floop resume &lt;run&gt; --force</code>) continues it with the new code. Without
 <code>--force</code> it stops and tells you why.</div>
 
 <h2 id="testing">Testing a flow</h2>
 <p class="sub">The same three layers as the factory itself, with no mocks: pure functions get unit
 tests, and anything that touches git, an agent or the CLI runs for real.</p>
 <div class="tests">
-  <div class="card"><h3>Pure modules</h3><p>Routing and rendering. Load the flow the way the factory does, with <code>load_flow</code>, then import its modules as <code>flow_factory_flows.&lt;folder&gt;.&lt;module&gt;</code>, so relative imports work.</p></div>
-  <div class="card"><h3>A real run</h3><p>A throwaway factory home (<code>FLOW_FACTORY_HOME</code>) with your flow folder, <code>model_override = "haiku"</code> and a local isolation, a throwaway git repo, then <code>flow-factory run</code> and <code>respond</code> as processes.</p></div>
-  <div class="card"><h3>Where they run</h3><p>From your flows folder, in the factory's environment: <code>uv run --project ~/Repos/WorkRepos/flow-factory pytest tests</code>. See <code>test_release_notes.py</code> above.</p></div>
+  <div class="card"><h3>Pure modules</h3><p>Routing and rendering. Load the flow the way the factory does, with <code>load_flow</code>, then import its modules as <code>floop_flows.&lt;folder&gt;.&lt;module&gt;</code>, so relative imports work.</p></div>
+  <div class="card"><h3>A real run</h3><p>A throwaway factory home (<code>FLOOP_HOME</code>) with your flow folder, <code>model_override = "haiku"</code> and a local isolation, a throwaway git repo, then <code>floop run</code> and <code>respond</code> as processes.</p></div>
+  <div class="card"><h3>Where they run</h3><p>From your flows folder, in the factory's environment: <code>uv run --project ~/Repos/WorkRepos/floop pytest tests</code>. See <code>test_release_notes.py</code> above.</p></div>
 </div>
 <div class="gap"><b>Not tried yet.</b> These LangGraph features may work, but no flow or test uses them
 yet: <code>Send</code> (a dynamic number of parallel branches), subgraphs, agent calls in parallel

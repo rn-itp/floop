@@ -1,4 +1,4 @@
-# ABOUTME: Locates the factory home (FLOW_FACTORY_HOME or ~/.flow-factory) and loads its
+# ABOUTME: Locates the factory home (FLOOP_HOME or ~/.floop) and loads its
 # ABOUTME: config.toml. Security-relevant settings only ever come from this file.
 import os
 import re
@@ -80,8 +80,8 @@ def _same_folder(a: Path, b: Path) -> bool:
 
 
 def factory_home() -> Path:
-    env = os.environ.get("FLOW_FACTORY_HOME")
-    return Path(env) if env else Path.home() / ".flow-factory"
+    env = os.environ.get("FLOOP_HOME")
+    return Path(env) if env else Path.home() / ".floop"
 
 
 def load_config(home: Path) -> Config:

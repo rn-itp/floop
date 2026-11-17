@@ -10,8 +10,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from flow_factory.config import Config, IsolationProfile
-from flow_factory.executor import (
+from floop.config import Config, IsolationProfile
+from floop.executor import (
     Completed,
     ExecutorError,
     check_cwd,
@@ -21,7 +21,7 @@ from flow_factory.executor import (
 )
 
 AGENT_HOME = Path("/home/agent")
-STAGE_ROOT = AGENT_HOME / "ff-call"
+STAGE_ROOT = AGENT_HOME / "floop-call"
 TAG_VAR = "FF_TAG"
 # `sbx exec` exits 125 when it could not run the command (no such sandbox, sbx failure).
 SBX_FAILED = 125
@@ -51,7 +51,7 @@ def sandbox_name(
     collide never share one, and a changed template or mount gets a fresh sandbox."""
     made_from = "\0".join([str(workspace), isolation, profile.mount, template or ""])
     digest = hashlib.sha256(made_from.encode()).hexdigest()[:8]
-    return f"ff-{_slug(workspace.name) or 'ws'}-{digest}-{_slug(isolation) or 'profile'}"
+    return f"floop-{_slug(workspace.name) or 'ws'}-{digest}-{_slug(isolation) or 'profile'}"
 
 
 def protected_git_paths(workspace: Path) -> list[Path]:
@@ -343,7 +343,7 @@ def _find(name: str) -> dict[str, Any] | None:
 
 
 def owned_sandboxes(home: Path) -> list[str]:
-    """Sandboxes of this factory home: listed by `sbx ls`, named `ff-…`, with a scratch folder
+    """Sandboxes of this factory home: listed by `sbx ls`, named `floop-…`, with a scratch folder
     in `<home>/sandboxes`. Empty when sbx is not installed."""
     if shutil.which("sbx") is None:
         return []
@@ -352,7 +352,9 @@ def owned_sandboxes(home: Path) -> list[str]:
         raise ExecutorError(f"sbx ls failed ({listed.returncode}): {listed.stderr.strip()}")
     root = home.resolve() / "sandboxes"
     names = (s.get("name") for s in json.loads(listed.stdout))
-    return [n for n in names if isinstance(n, str) and n.startswith("ff-") and (root / n).is_dir()]
+    return [
+        n for n in names if isinstance(n, str) and n.startswith("floop-") and (root / n).is_dir()
+    ]
 
 
 def remove_sandbox(home: Path, name: str) -> None:

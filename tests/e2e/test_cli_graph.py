@@ -1,4 +1,4 @@
-# ABOUTME: E2E tests for `flow-factory graph`: the edge list plus Mermaid text, and --open writing
+# ABOUTME: E2E tests for `floop graph`: the edge list plus Mermaid text, and --open writing
 # ABOUTME: a local HTML page and handing it to the configured opener (`true` in tests).
 from pathlib import Path
 

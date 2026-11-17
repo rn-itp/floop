@@ -1,4 +1,4 @@
-# flow-factory
+# floop
 
 A small, fully local "software factory". It runs **flows**: chains of agent calls (a local coding
 agent CLI with a role, such as implementer or reviewer), deterministic steps, review loops and
@@ -12,7 +12,7 @@ key.
 
 1. **The factory is generic.** It runs flows and knows nothing about "approve", branches, plans or
    Jira. Flow-specific things go in through flow arguments, gate answer schemas and artifacts.
-2. **Security lives in `~/.flow-factory/`, never in a repo.** Flows name an isolation profile; your
+2. **Security lives in `~/.floop/`, never in a repo.** Flows name an isolation profile; your
    machine config decides what it means (sbx, docker, local) and sets a floor (`min_executor`).
 
 ## Status
@@ -26,13 +26,13 @@ Quick start (the full steps are in [`docs/setup.md`](docs/setup.md)):
 
 ```bash
 uv sync
-uv tool install --editable .     # flow-factory on your PATH
+uv tool install --editable .     # floop on your PATH
 sbx secret set anthropic         # once: agents in sandboxes log in with it
-mkdir -p ~/.flow-factory         # then write ~/.flow-factory/config.toml, see docs/setup.md
-flow-factory list                # the flows, what they do and their arguments
-flow-factory run implement-review --project ~/scratch/ff-demo \
+mkdir -p ~/.floop         # then write ~/.floop/config.toml, see docs/setup.md
+floop list                # the flows, what they do and their arguments
+floop run implement-review --project ~/scratch/floop-demo \
   --plan path/to/plan.mdx --key LIB-1 --test-cmd "mvn -B -q test"
-flow-factory respond <run-id> --set decision=approve   # or reject --set note=...
+floop respond <run-id> --set decision=approve   # or reject --set note=...
 ```
 
 [`docs/usage.md`](docs/usage.md) covers writing a plan, following a run, answering gates, `resume`
@@ -40,7 +40,7 @@ and `delete`.
 
 Projects without a `[project."<path>"]` table use the stock sbx image (Python and uv, no Java).
 sbx needs the global `anthropic` secret (`sbx secret ls`), which agents log in with. Each project
-gets one sandbox per isolation profile (`ff-<project>-<hash>-<profile>`, see `sbx ls`); remove one
+gets one sandbox per isolation profile (`floop-<project>-<hash>-<profile>`, see `sbx ls`); remove one
 with `sbx rm` to start it fresh. `executor = "local"` runs everything on your machine without
 isolation, for debugging the factory (`min_executor = "sbx"` refuses it).
 
@@ -64,7 +64,7 @@ Runs on macOS and Linux/WSL.
 folder here; flows need their target to be its own git repo, so make a scratch copy:
 
 ```bash
-just demo-reset                 # → ~/scratch/ff-demo, git repo with a baseline commit on main
+just demo-reset                 # → ~/scratch/floop-demo, git repo with a baseline commit on main
 FORCE=1 just demo-reset         # replace an existing copy (deletes its worktrees and branches)
 ```
 

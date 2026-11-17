@@ -57,8 +57,8 @@ def setup(ff_home, tmp_path):
 
 
 def start(ff_home, slow, marker):
-    env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
-    argv = [sys.executable, "-m", "flow_factory.cli", "run", "stamp"]
+    env = {**os.environ, "FLOOP_HOME": str(ff_home)}
+    argv = [sys.executable, "-m", "floop.cli", "run", "stamp"]
     argv += ["--slow", str(slow), "--marker", str(marker)]
     return subprocess.Popen(
         argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
@@ -111,7 +111,7 @@ def test_ctrl_c_fails_the_run_and_resume_overwrites(ff, setup):
     proc.send_signal(signal.SIGINT)
     out, err = proc.communicate(timeout=30)
     assert proc.returncode == 1
-    assert f"flow-factory resume {run_id}" in err
+    assert f"floop resume {run_id}" in err
     assert "Traceback" not in err
     assert " failed " in ff("status").stdout
     slow.unlink()
@@ -166,9 +166,9 @@ def test_killed_step_cannot_overwrite_another_steps_artifact(ff, ff_home, tmp_pa
     (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
     slow = tmp_path / "slow"
     slow.touch()
-    env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
+    env = {**os.environ, "FLOOP_HOME": str(ff_home)}
     proc = subprocess.Popen(
-        [sys.executable, "-m", "flow_factory.cli", "run", "two", "--slow", str(slow)],
+        [sys.executable, "-m", "floop.cli", "run", "two", "--slow", str(slow)],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

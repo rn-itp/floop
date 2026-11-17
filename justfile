@@ -1,4 +1,4 @@
-# ABOUTME: Commands for working on flow-factory.
+# ABOUTME: Commands for working on floop.
 # ABOUTME: Run `just` to list them.
 
 # List the commands
@@ -6,7 +6,7 @@ default:
     @just --list
 
 # Create a scratch git repo from demo/ for flows to target (FORCE=1 to replace an existing one)
-demo-reset target="~/scratch/ff-demo":
+demo-reset target="~/scratch/floop-demo":
     scripts/demo_reset.sh {{target}}
 
 # Build a local sbx template for a project stack (java: JDK 25 + Maven); see config [project]

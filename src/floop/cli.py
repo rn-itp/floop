@@ -1,4 +1,4 @@
-# ABOUTME: The flow-factory command line: list, run, status, show, respond, resume, delete, graph.
+# ABOUTME: The floop command line: list, run, status, show, respond, resume, delete, graph.
 # ABOUTME: Each command runs in the foreground and exits; all state lives in the factory home.
 import subprocess
 import sys
@@ -11,25 +11,25 @@ from typing import Annotated, Any, NoReturn
 import typer
 from pydantic import BaseModel
 
-from flow_factory import db, deletion, engine, graph_view
-from flow_factory.agents.profile import ProfileError
-from flow_factory.agents.runner import CALLS_DIR, call_stem
-from flow_factory.agents.stream import format_trace, parse
-from flow_factory.config import Config, ConfigError, factory_home, load_config
-from flow_factory.context import FlowContext
-from flow_factory.discovery import FlowError, args_command, find_flow, load_flow
-from flow_factory.executor import ExecutorError
-from flow_factory.flow_hash import flow_hash
-from flow_factory.gate import AnswerError, parse_set_args, resolve_schema, validate_answer
-from flow_factory.listing import format_listing, list_flows
-from flow_factory.run_status import (
+from floop import db, deletion, engine, graph_view
+from floop.agents.profile import ProfileError
+from floop.agents.runner import CALLS_DIR, call_stem
+from floop.agents.stream import format_trace, parse
+from floop.config import Config, ConfigError, factory_home, load_config
+from floop.context import FlowContext
+from floop.discovery import FlowError, args_command, find_flow, load_flow
+from floop.executor import ExecutorError
+from floop.flow_hash import flow_hash
+from floop.gate import AnswerError, parse_set_args, resolve_schema, validate_answer
+from floop.listing import format_listing, list_flows
+from floop.run_status import (
     StatusRow,
     activity_text,
     display_status,
     format_status_table,
     pid_alive,
 )
-from flow_factory.step_rows import format_duration, format_step_rows, merge_gates
+from floop.step_rows import format_duration, format_step_rows, merge_gates
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -97,7 +97,7 @@ def _print_gate(config: Config, run_id: str, payload: dict[str, Any]) -> None:
 def _report(config: Config, run_id: str, outcome: engine.Outcome) -> None:
     if outcome.status == "waiting":
         _print_gate(config, run_id, outcome.gate)
-        typer.echo(f"answer with: flow-factory respond {run_id}")
+        typer.echo(f"answer with: floop respond {run_id}")
     elif outcome.status == "done":
         typer.echo(f"run {run_id} done")
     else:
@@ -166,13 +166,13 @@ def run(ctx: typer.Context, flow: Annotated[str | None, typer.Argument()] = None
     if flow is None or flow in ("--help", "-h"):
         with _clean_errors():
             listings = list_flows(config)
-        typer.echo("Usage: flow-factory run <flow> [flow arguments…]\n")
+        typer.echo("Usage: floop run <flow> [flow arguments…]\n")
         if listings:
             typer.echo(format_listing(listings, with_args=False) + "\n")
         else:
             typer.echo(f"no flows found in {_paths(config)}\n")
         typer.echo(
-            "See `flow-factory list` for the arguments, or `flow-factory run <flow> --help`."
+            "See `floop list` for the arguments, or `floop run <flow> --help`."
         )
         raise typer.Exit(0 if flow is not None else 2)
     try:
@@ -180,7 +180,7 @@ def run(ctx: typer.Context, flow: Annotated[str | None, typer.Argument()] = None
         command = args_command(spec.args_model, lambda args: _start(config, spec, args))
     except FlowError as exc:
         _fail(str(exc))
-    command.main(ctx.args, prog_name=f"flow-factory run {flow}", standalone_mode=True)
+    command.main(ctx.args, prog_name=f"floop run {flow}", standalone_mode=True)
 
 
 def _start(config: Config, spec, args: BaseModel) -> None:
@@ -325,7 +325,7 @@ def resume(
     if current == "running":
         _fail(f"run {run_id} is still running (pid {run.pid})")
     if current == "waiting":
-        _fail(f"run {run_id} is waiting at a gate; answer it with: flow-factory respond {run_id}")
+        _fail(f"run {run_id} is waiting at a gate; answer it with: floop respond {run_id}")
     if current == "done":
         _fail(f"run {run_id} is already done")
     _check_hash(run, force)

@@ -1,5 +1,5 @@
-# ABOUTME: Shared pytest fixtures: an isolated factory home (FLOW_FACTORY_HOME) per test and a
-# ABOUTME: helper that runs the real flow-factory CLI in a subprocess against it.
+# ABOUTME: Shared pytest fixtures: an isolated factory home (FLOOP_HOME) per test and a
+# ABOUTME: helper that runs the real floop CLI in a subprocess against it.
 import os
 import subprocess
 import sys
@@ -41,9 +41,9 @@ def ff(ff_home: Path) -> Callable[..., subprocess.CompletedProcess]:
     def run(
         *args: str, check: bool = True, timeout: float = 60, input: str | None = None
     ) -> subprocess.CompletedProcess:
-        env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
+        env = {**os.environ, "FLOOP_HOME": str(ff_home)}
         result = subprocess.run(
-            [sys.executable, "-m", "flow_factory.cli", *args],
+            [sys.executable, "-m", "floop.cli", *args],
             env=env,
             capture_output=True,
             text=True,
@@ -52,7 +52,7 @@ def ff(ff_home: Path) -> Callable[..., subprocess.CompletedProcess]:
         )
         if check and result.returncode != 0:
             raise AssertionError(
-                f"flow-factory {' '.join(args)} exited {result.returncode}\n"
+                f"floop {' '.join(args)} exited {result.returncode}\n"
                 f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
             )
         return result

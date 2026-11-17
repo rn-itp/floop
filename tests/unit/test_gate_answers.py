@@ -6,8 +6,8 @@ from typing import Literal
 import pytest
 from pydantic import BaseModel
 
-from flow_factory.discovery import FlowError
-from flow_factory.gate import AnswerError, gate, parse_set_args, resolve_schema, validate_answer
+from floop.discovery import FlowError
+from floop.gate import AnswerError, gate, parse_set_args, resolve_schema, validate_answer
 
 pytestmark = pytest.mark.unit
 

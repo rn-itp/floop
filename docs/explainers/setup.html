@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<!-- ABOUTME: Visual setup walkthrough for flow-factory: a checklist from prerequisites to the first
+<!-- ABOUTME: Visual setup walkthrough for floop: a checklist from prerequisites to the first
      ABOUTME: gate, an annotated config.toml, a template chooser, and the errors you may meet. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>flow-factory · Setup walkthrough</title>
+<title>floop · Setup walkthrough</title>
 <style>
 :root {
   --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #6b6560; --line: #d6d3d1;
@@ -124,7 +124,7 @@ footer a { color: var(--accent); }
 </head>
 <body>
 <main>
-<nav class="top"><a href="index.html">flow-factory explainers</a> › Setup walkthrough</nav>
+<nav class="top"><a href="index.html">floop explainers</a> › Setup walkthrough</nav>
 <h1>Setup walkthrough</h1>
 <p class="lead">From nothing to your first run waiting at a gate. Tick each step as you finish it; your
 progress is saved in this browser.</p>
@@ -156,12 +156,12 @@ progress is saved in this browser.</p>
       <h3>Install the CLI</h3>
       <p class="why">An editable install follows the repo, so code changes apply at once.</p>
       <div class="cols">
-        <div class="term"><button class="copy">copy</button><pre><span class="p">$ </span>cd flow-factory
+        <div class="term"><button class="copy">copy</button><pre><span class="p">$ </span>cd floop
 <span class="p">$ </span>uv sync                       <span class="c"># Python 3.12, pinned deps</span>
-<span class="p">$ </span>uv tool install --editable .  <span class="c"># flow-factory on your PATH</span></pre></div>
+<span class="p">$ </span>uv tool install --editable .  <span class="c"># floop on your PATH</span></pre></div>
         <div>
-          <div class="see"><b>You should see</b> <code>flow-factory --help</code> list the commands: list, run, status, show, respond, resume, graph, delete.</div>
-          <div class="fail tip"><b>After a dependency change</b> reinstall it with <code>uv tool install --editable . --reinstall</code>. Without the install, use <code>uv run flow-factory …</code> inside the repo.</div>
+          <div class="see"><b>You should see</b> <code>floop --help</code> list the commands: list, run, status, show, respond, resume, graph, delete.</div>
+          <div class="fail tip"><b>After a dependency change</b> reinstall it with <code>uv tool install --editable . --reinstall</code>. Without the install, use <code>uv run floop …</code> inside the repo.</div>
         </div>
       </div>
     </div>
@@ -187,16 +187,16 @@ progress is saved in this browser.</p>
   <div class="step" data-s="4">
     <button class="check" aria-label="mark step 4 done"><span>4</span></button>
     <div class="card body">
-      <h3>Write <code>~/.flow-factory/config.toml</code></h3>
+      <h3>Write <code>~/.floop/config.toml</code></h3>
       <p class="why">The one file that decides isolation on this machine. The annotated example below explains every line; start from it.</p>
       <div class="cols">
-        <div class="term"><button class="copy">copy</button><pre><span class="p">$ </span>mkdir -p ~/.flow-factory
-<span class="p">$ </span>$EDITOR ~/.flow-factory/config.toml
-<span class="p">$ </span>flow-factory list</pre></div>
+        <div class="term"><button class="copy">copy</button><pre><span class="p">$ </span>mkdir -p ~/.floop
+<span class="p">$ </span>$EDITOR ~/.floop/config.toml
+<span class="p">$ </span>floop list</pre></div>
         <div>
           <div class="see"><b>You should see</b> <code>implement-review</code> with its description and arguments.</div>
           <div class="fail"><b>Typical first errors</b>
-            <span class="msg">no config file at ~/.flow-factory/config.toml</span>
+            <span class="msg">no config file at ~/.floop/config.toml</span>
             <span class="msg">…: flow path … does not exist</span>
             <span class="msg">…[project."…"] has unknown keys: …</span></div>
         </div>
@@ -210,11 +210,11 @@ progress is saved in this browser.</p>
       <h3>Give each project the toolchain it needs</h3>
       <p class="why">The stock sandbox image has Python and uv. Anything else comes from a template, chosen per project in config.toml. Use the chooser below.</p>
       <div class="cols">
-        <div class="term"><button class="copy">copy</button><pre><span class="p">$ </span>just sbx-template java   <span class="c"># flow-factory-java:latest</span>
+        <div class="term"><button class="copy">copy</button><pre><span class="p">$ </span>just sbx-template java   <span class="c"># floop-java:latest</span>
 <span class="p">$ </span>sbx ls                   <span class="c"># sandboxes appear on first use</span></pre></div>
         <div>
-          <div class="see"><b>Sandboxes</b> are named <code>ff-&lt;project&gt;-&lt;hash&gt;-&lt;profile&gt;</code>, made on first use and reused. A changed template gets a new one.</div>
-          <div class="fail"><b>If a sandbox's mounts don't match</b><span class="msg">sandbox ff-… exists with other mounts (…); remove it with: sbx rm ff-…</span>Only ever remove <code>ff-*</code> sandboxes.</div>
+          <div class="see"><b>Sandboxes</b> are named <code>floop-&lt;project&gt;-&lt;hash&gt;-&lt;profile&gt;</code>, made on first use and reused. A changed template gets a new one.</div>
+          <div class="fail"><b>If a sandbox's mounts don't match</b><span class="msg">sandbox floop-… exists with other mounts (…); remove it with: sbx rm floop-…</span>Only ever remove <code>floop-*</code> sandboxes.</div>
         </div>
       </div>
     </div>
@@ -224,15 +224,15 @@ progress is saved in this browser.</p>
     <button class="check" aria-label="mark step 6 done"><span>6</span></button>
     <div class="card body">
       <h3>Run the demo to its gate</h3>
-      <p class="why">A small Java project (library loans), copied to its own git repo. It needs the Java template and the <code>[project."~/scratch/ff-demo"]</code> table.</p>
+      <p class="why">A small Java project (library loans), copied to its own git repo. It needs the Java template and the <code>[project."~/scratch/floop-demo"]</code> table.</p>
       <div class="cols">
         <div class="term"><button class="copy">copy</button><pre><span class="p">$ </span>just demo-reset
-<span class="p">$ </span>flow-factory run implement-review \
-    --project ~/scratch/ff-demo \
+<span class="p">$ </span>floop run implement-review \
+    --project ~/scratch/floop-demo \
     --plan ~/scratch/plan.mdx --key LIB-1 \
     --test-cmd "mvn -B -q test"</pre></div>
         <div>
-          <div class="see"><b>You should see</b> the steps print one by one, then <code>gate: LIB-1 round N: …</code>, the path of <code>review-rN.md</code> and <code>answer with: flow-factory respond …</code>.</div>
+          <div class="see"><b>You should see</b> the steps print one by one, then <code>gate: LIB-1 round N: …</code>, the path of <code>review-rN.md</code> and <code>answer with: floop respond …</code>.</div>
           <div class="fail tip"><b>Start over</b> with <code>FORCE=1 just demo-reset</code>, which replaces the copy and its worktrees and branches.</div>
         </div>
       </div>
@@ -275,7 +275,7 @@ from a repo or a flow.</p>
 
 <script>
 const $ = (id) => document.getElementById(id);
-const KEY = "flow-factory-setup-done";
+const KEY = "floop-setup-done";
 const STEPS = [...document.querySelectorAll(".step")];
 let done = new Set(JSON.parse(localStorage.getItem(KEY) || "[]"));
 function paint() {
@@ -303,7 +303,7 @@ document.querySelectorAll("button.copy").forEach((b) => (b.onclick = () => {
 
 // [html, title, tags, text, default]
 const CFG = [
-  ['<span class="k">flow_paths</span> = [<span class="s">"~/Repos/flow-factory/flows"</span>]', "flow_paths", ["req"],
+  ['<span class="k">flow_paths</span> = [<span class="s">"~/Repos/floop/flows"</span>]', "flow_paths", ["req"],
    "The folders searched for flows. Each subfolder with a <code>flow.py</code> is a flow, named after the folder (<code>implement_review</code> → <code>implement-review</code>). Absolute, with <code>~</code>, or relative to the factory home.", "Required in practice: without it there are no flows."],
   ['<span class="k">min_executor</span> = <span class="s">"sbx"</span>', "min_executor", ["sec"],
    "The weakest executor any isolation profile may resolve to. With <code>\"sbx\"</code>, a profile that says <code>local</code> is refused and the run doesn't start.", "Default \"local\". Set it to \"sbx\" on any machine where agents do real work."],
@@ -317,11 +317,11 @@ const CFG = [
    "What the reviewer runs in.", ""],
   ['<span class="k">executor</span> = <span class="s">"sbx"</span>', "executor", ["sec"], "As above.", ""],
   ['<span class="k">mount</span> = <span class="s">"readonly"</span>', "mount", ["sec"],
-   "The project is mounted read-only; an empty scratch folder from <code>~/.flow-factory/sandboxes/</code> is the sandbox's writable primary workspace. Writes to the project fail.", "Default \"readwrite\". \"readonly\" needs sbx: local can't make anything read-only."],
+   "The project is mounted read-only; an empty scratch folder from <code>~/.floop/sandboxes/</code> is the sandbox's writable primary workspace. Writes to the project fail.", "Default \"readwrite\". \"readonly\" needs sbx: local can't make anything read-only."],
   ['', null],
-  ['<span class="h">[project."~/scratch/ff-demo"]</span>', '[project."<path>"]', ["sec"],
+  ['<span class="h">[project."~/scratch/floop-demo"]</span>', '[project."<path>"]', ["sec"],
    "Settings for one project, keyed by its absolute path (or <code>~/…</code>). It matches the same folder through symlinks, and letter case on macOS. Two tables for one folder are an error.", "Optional. A project without a table uses the stock image and no extra env."],
-  ['<span class="k">template</span> = <span class="s">"flow-factory-java:latest"</span>', "template", ["sec"],
+  ['<span class="k">template</span> = <span class="s">"floop-java:latest"</span>', "template", ["sec"],
    "The sbx image this project's sandboxes are made from. <code>just sbx-template java</code> builds this one: JDK 25, Maven and a warm Maven cache.", "Default: the stock claude image (Debian, git, Python 3, uv)."],
   ['', null],
   ['<span class="h">[project."~/code/my-api"]</span>', '[project."<path>"]', ["sec"],
@@ -364,9 +364,9 @@ pick(1);
 const CHOICES = {
   python: ['[project."~/code/my-api"]\nenv = { UV_PROJECT_ENVIRONMENT = ".venv-sbx" }',
     "No template needed: the stock image has Python 3 and uv.<ul><li>The env line keeps the sandbox's Linux venv in <code>.venv-sbx</code> and your host's in <code>.venv</code>, so they stop replacing each other.</li><li>Add <code>.venv-sbx/</code> to the project's <code>.gitignore</code>.</li><li><code>--test-cmd \"uv run pytest\"</code></li></ul>"],
-  java: ['[project."~/code/my-service"]\ntemplate = "flow-factory-java:latest"',
+  java: ['[project."~/code/my-service"]\ntemplate = "floop-java:latest"',
     "Build the template once with <code>just sbx-template java</code> (JDK 25, Maven, Java's CA store so Maven can download through the sbx proxy, and a warm Maven cache).<ul><li>A sandbox from it is ready in about 10 s.</li><li><code>--test-cmd \"mvn -B -q test\"</code></li></ul>"],
-  node: ['[project."~/code/my-web-app"]\ntemplate = "flow-factory-<stack>:latest"',
+  node: ['[project."~/code/my-web-app"]\ntemplate = "floop-<stack>:latest"',
     "Only Java has a template today. A stack the stock image lacks needs its own <code>sbx-template &lt;stack&gt;</code> recipe first: the stock image plus that toolchain.<ul><li>Give each project only the toolchain it needs, never a Java toolchain for a Python project.</li><li>Rebuild a template to update it; the next run gets a fresh sandbox.</li></ul>"],
 };
 function choose(c) {

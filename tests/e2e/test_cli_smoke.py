@@ -1,4 +1,4 @@
-# ABOUTME: E2E smoke test: the flow-factory CLI starts and lists its commands.
+# ABOUTME: E2E smoke test: the floop CLI starts and lists its commands.
 # ABOUTME: Runs the real CLI in a subprocess.
 import pytest
 

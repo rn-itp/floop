@@ -1,4 +1,4 @@
-# ABOUTME: Unit tests for the HTML explainers in docs/explainers: finding `flow-factory` commands in
+# ABOUTME: Unit tests for the HTML explainers in docs/explainers: finding `floop` commands in
 # ABOUTME: HTML; every page has ABOUTME lines, loads nothing remote and links to real pages.
 import re
 
@@ -17,43 +17,43 @@ pytestmark = pytest.mark.unit
 
 
 def test_finds_a_command_in_a_code_element_and_stops_at_its_end():
-    html = "<p>Then <code>flow-factory respond &lt;run&gt; --set x=1</code>, and later --force.</p>"
-    assert html_command_lines(html) == ["flow-factory respond <run> --set x=1"]
+    html = "<p>Then <code>floop respond &lt;run&gt; --set x=1</code>, and later --force.</p>"
+    assert html_command_lines(html) == ["floop respond <run> --set x=1"]
 
 
 def test_finds_commands_across_pre_lines_and_continuations():
     html = (
-        '<pre><span class="g">$</span> flow-factory run toy \\\n'
+        '<pre><span class="g">$</span> floop run toy \\\n'
         '    --rounds 3 <span class="pin">1</span> \\\n    --sleep 0\n'
-        "flow-factory status   # all runs</pre>"
+        "floop status   # all runs</pre>"
     )
     assert html_command_lines(html) == [
-        "flow-factory run toy --rounds 3 --sleep 0",
-        "flow-factory status",
+        "floop run toy --rounds 3 --sleep 0",
+        "floop status",
     ]
 
 
 def test_finds_commands_in_script_strings():
     html = (
-        "<script>const A = ['flow-factory respond <run> --set decision=reject \\\\\\n"
-        '  --set note="x"\', "flow-factory abort\\nflow-factory delete <run> --yes"];</script>'
+        "<script>const A = ['floop respond <run> --set decision=reject \\\\\\n"
+        '  --set note="x"\', "floop abort\\nfloop delete <run> --yes"];</script>'
     )
     assert html_command_lines(html) == [
-        'flow-factory respond <run> --set decision=reject --set note="x"',
-        "flow-factory delete <run> --yes",
+        'floop respond <run> --set decision=reject --set note="x"',
+        "floop delete <run> --yes",
     ]
 
 
 def test_finds_commands_in_markup_inside_script_strings():
     html = (
-        '<script>const T = "then <code>flow-factory respond &lt;run&gt; --set a=b</code>.";'
+        '<script>const T = "then <code>floop respond &lt;run&gt; --set a=b</code>.";'
         "</script>"
     )
-    assert html_command_lines(html) == ["flow-factory respond <run> --set a=b"]
+    assert html_command_lines(html) == ["floop respond <run> --set a=b"]
 
 
 def test_ignores_words_that_are_not_commands():
-    html = '<nav><a href="index.html">flow-factory explainers</a></nav><p>flow-factory --help</p>'
+    html = '<nav><a href="index.html">floop explainers</a></nav><p>floop --help</p>'
     assert html_command_lines(html) == []
 
 

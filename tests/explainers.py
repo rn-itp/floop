@@ -1,4 +1,4 @@
-# ABOUTME: Helpers for the explainer tests: the HTML pages in docs/explainers, the `flow-factory`
+# ABOUTME: Helpers for the explainer tests: the HTML pages in docs/explainers, the `floop`
 # ABOUTME: commands they show, what they would load from the network, and their links to each other.
 import html as html_lib
 import re
@@ -12,7 +12,7 @@ COMMANDS = {"list", "run", "status", "show", "respond", "resume", "graph", "dele
 _SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script>", re.DOTALL)
 _MARKUP = re.compile(r"</?(?:a|b|i|br|code|li|ul|span)\b[^>]*>")
 _PIN = re.compile(r'<span class="pin"[^>]*>.*?</span>', re.DOTALL)
-_COMMAND = re.compile(r"flow-factory\s+([a-z][\w-]*)")
+_COMMAND = re.compile(r"floop\s+([a-z][\w-]*)")
 _REMOTE = [
     re.compile(r"""\bsrc\s*=\s*["']?(?:https?:)?//""", re.IGNORECASE),
     re.compile(r"""<link\b[^>]*\bhref\s*=\s*["']?(?:https?:)?//""", re.IGNORECASE),
@@ -26,7 +26,7 @@ _HREF = re.compile(r"""\bhref\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 
 
 def html_command_lines(page: str) -> list[str]:
-    """The `flow-factory <command> …` lines a page shows: in <pre> blocks, <code> elements, prose
+    """The `floop <command> …` lines a page shows: in <pre> blocks, <code> elements, prose
     and script strings. Callout pins, shell and JS line continuations and comments are dropped."""
     scripts = "\n".join(_SCRIPT.findall(page))
     scripts = scripts.replace("\\\\\\n", " ")  # a shell `\` continuation inside a JS string

@@ -3,7 +3,7 @@
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel
 
-from flow_factory.context import FlowContext
+from floop.context import FlowContext
 
 
 class Args(BaseModel):

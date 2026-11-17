@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory import db
+from floop import db
 
 pytestmark = pytest.mark.e2e
 

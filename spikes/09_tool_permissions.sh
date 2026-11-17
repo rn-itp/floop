@@ -4,7 +4,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${OUT:-$HERE/../tmp/spike-out}"; mkdir -p "$OUT"
-cd "${DEMO:-$HOME/scratch/ff-demo}"
+cd "${DEMO:-$HOME/scratch/floop-demo}"
 rm -f spike9-*.txt
 show() { python3 -c '
 import json, sys

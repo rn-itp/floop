@@ -2,7 +2,7 @@
 # ABOUTME: re-run that answered it become one row with the human's wait. Pure, no database.
 from dataclasses import dataclass
 
-from flow_factory.db import StepRow
+from floop.db import StepRow
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,4 @@
-# Setting up flow-factory
+# Setting up floop
 
 For someone who knows git, a terminal and Claude Code. This guide describes what exists today; the
 reasoning is in [`design.md`](design.md) (the source of truth). Next: [`usage.md`](usage.md).
@@ -14,13 +14,13 @@ The same visually, with a checklist and an annotated config: [`explainers/setup.
 ## Install the CLI
 
 ```bash
-git clone <this repo> && cd flow-factory
+git clone <this repo> && cd floop
 uv sync                          # Python 3.12 and the pinned dependencies
-uv tool install --editable .     # puts `flow-factory` on your PATH
+uv tool install --editable .     # puts `floop` on your PATH
 ```
 
 An editable install follows the repo, so code changes apply at once. Reinstall after dependency
-changes (`uv tool install --editable . --reinstall`). Without it, use `uv run flow-factory …` from
+changes (`uv tool install --editable . --reinstall`). Without it, use `uv run floop …` from
 the repo.
 
 ## sbx
@@ -37,24 +37,24 @@ it is missing, checks that it has the mounts the profile expects, and copies you
 `user.name` and `user.email` into it (commits happen in the sandbox). Any failure stops the run
 with a message that says what to do.
 
-There is one sandbox per (project, isolation profile), named `ff-<project>-<hash>-<profile>`:
+There is one sandbox per (project, isolation profile), named `floop-<project>-<hash>-<profile>`:
 
 ```bash
 sbx ls                           # the sandboxes
-sbx rm ff-ff-demo-1a2b3c4d-workspace-readwrite   # start that one fresh; it is recreated on the next run
+sbx rm floop-floop-demo-1a2b3c4d-workspace-readwrite   # start that one fresh; it is recreated on the next run
 ```
 
-Only ever remove sandboxes whose name starts with `ff-`; others are not ours. The factory never
+Only ever remove sandboxes whose name starts with `floop-`; others are not ours. The factory never
 removes a sandbox itself.
 
-## `~/.flow-factory/config.toml`
+## `~/.floop/config.toml`
 
-The factory reads one file. `FLOW_FACTORY_HOME` points it at another folder (the config is then
-`$FLOW_FACTORY_HOME/config.toml`), for a second setup or for experiments.
+The factory reads one file. `FLOOP_HOME` points it at another folder (the config is then
+`$FLOOP_HOME/config.toml`), for a second setup or for experiments.
 
 ```toml
 # Where flows live: absolute, with ~, or relative to the factory home.
-flow_paths = ["~/flow-factory/flows"]
+flow_paths = ["~/floop/flows"]
 
 # The weakest executor an isolation profile may resolve to: "local" (this machine, no isolation)
 # or "sbx". With "sbx", a profile that says "local" is refused.
@@ -87,8 +87,8 @@ executor = "sbx"
 mount = "readonly"               # "readwrite" (default) or "readonly"; readonly needs sbx
 
 # Settings for one project, keyed by its absolute path (or ~/...).
-[project."~/scratch/ff-demo"]
-template = "flow-factory-java:latest"   # sbx image for this project's sandboxes
+[project."~/scratch/floop-demo"]
+template = "floop-java:latest"   # sbx image for this project's sandboxes
 env = { UV_PROJECT_ENVIRONMENT = ".venv-sbx" }   # variables for every command of this project
 ```
 
@@ -120,7 +120,7 @@ A project without a `[project."<path>"]` table uses the stock sbx image (Python 
 projects build the Java image once (JDK 25, Maven) and name it in the project's table:
 
 ```bash
-just sbx-template java           # builds flow-factory-java:latest
+just sbx-template java           # builds floop-java:latest
 ```
 
 A Python project that you also run from the host sets `UV_PROJECT_ENVIRONMENT`, so the sandbox
@@ -136,20 +136,20 @@ Add `.venv-sbx/` to that project's `.gitignore`.
 ## Check that it works
 
 ```bash
-flow-factory list                # the flows, what they do and their arguments
+floop list                # the flows, what they do and their arguments
 ```
 
 Then the demo: a small Java project, copied to its own git repo.
 
 ```bash
-just demo-reset                  # ~/scratch/ff-demo, a git repo with a baseline commit on main
+just demo-reset                  # ~/scratch/floop-demo, a git repo with a baseline commit on main
 ```
 
-The demo needs the `[project."~/scratch/ff-demo"]` table above and `just sbx-template java`. Write
+The demo needs the `[project."~/scratch/floop-demo"]` table above and `just sbx-template java`. Write
 a small `plan.mdx` (see [`usage.md`](usage.md)) and run:
 
 ```bash
-flow-factory run implement-review --project ~/scratch/ff-demo \
+floop run implement-review --project ~/scratch/floop-demo \
   --plan ~/scratch/plan.mdx --key LIB-1 --test-cmd "mvn -B -q test"
 ```
 
@@ -159,7 +159,7 @@ again.
 ## Where things are stored
 
 ```
-~/.flow-factory/
+~/.floop/
   config.toml
   factory.db           # runs, steps, agent calls and checkpoints (SQLite)
   runs/<run-id>/       # one folder per run: calls/ (transcripts), artifacts/

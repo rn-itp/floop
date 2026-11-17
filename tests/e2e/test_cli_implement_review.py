@@ -67,7 +67,7 @@ def test_run_to_human_check_then_approve(ff, ff_home, project, tmp_path):
 
     worktree = project / ".worktrees" / run_id
     branch = git(worktree, "branch", "--show-current").strip()
-    assert branch.startswith("ff/K-1-")
+    assert branch.startswith("floop/K-1-")
     assert git(project, "log", "-1", "--format=%s", branch).strip() == "K-1: round 1"
     assert git(project, "show", f"{branch}:hello.txt").strip() == "hello"
 

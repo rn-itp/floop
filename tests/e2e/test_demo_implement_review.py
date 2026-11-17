@@ -45,14 +45,14 @@ def in_sbx(ff_home, tmp_path):
         'model_override = "haiku"\n'
         + sbx_isolation_toml()
         # The demo is a Java project: its sandboxes come from the Java template.
-        + project_template_toml(tmp_path / "ff-demo")
+        + project_template_toml(tmp_path / "floop-demo")
     )
     yield
     remove_sandboxes_mounting(tmp_path)
 
 
 def test_demo_project_review_loop(ff, ff_home, tmp_path, in_sbx):
-    project = tmp_path / "ff-demo"
+    project = tmp_path / "floop-demo"
     subprocess.run(
         [str(REPO / "scripts" / "demo_reset.sh"), str(project)], check=True, capture_output=True
     )

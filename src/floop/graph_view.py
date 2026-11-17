@@ -5,7 +5,7 @@ import sys
 from importlib import resources
 from pathlib import Path
 
-from flow_factory.config import Config
+from floop.config import Config
 
 
 def edge_list(graph) -> str:
@@ -29,7 +29,7 @@ def mermaid_text(graph) -> str:
 
 
 def html_page(mermaid: str, title: str) -> str:
-    library = resources.files("flow_factory").joinpath("vendor/mermaid.min.js").read_text()
+    library = resources.files("floop").joinpath("vendor/mermaid.min.js").read_text()
     return (
         '<!doctype html>\n<html><head><meta charset="utf-8">'
         f"<title>{html.escape(title)}</title></head><body>\n"

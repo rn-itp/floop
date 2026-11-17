@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from flow_factory import db
+from floop import db
 
 from ..conftest import REPO
 
@@ -45,9 +45,9 @@ def sleepy_flow(ff_home, tmp_path):
 
 
 def start_and_wait_for_sleep(ff_home, workdir):
-    env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
+    env = {**os.environ, "FLOOP_HOME": str(ff_home)}
     proc = subprocess.Popen(
-        [sys.executable, "-m", "flow_factory.cli", "run", "toy-agent", "--cwd", str(workdir)],
+        [sys.executable, "-m", "floop.cli", "run", "toy-agent", "--cwd", str(workdir)],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -88,7 +88,7 @@ def test_ctrl_c_kills_the_agent_and_resume_continues(ff, sleepy_flow, workdir):
     proc, run_id, conn, agent_pid = start_and_wait_for_sleep(sleepy_flow, workdir)
     proc.send_signal(signal.SIGINT)
     _, err = proc.communicate(timeout=30)
-    assert proc.returncode == 1 and f"flow-factory resume {run_id}" in err
+    assert proc.returncode == 1 and f"floop resume {run_id}" in err
     time.sleep(0.3)
     assert not alive(agent_pid)
     assert db.list_calls(conn, run_id)[-1].status == "interrupted"

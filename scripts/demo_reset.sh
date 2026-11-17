@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TARGET="${1:-$HOME/scratch/ff-demo}"
+TARGET="${1:-$HOME/scratch/floop-demo}"
 
 if [ -e "$TARGET" ]; then
   if [ "${FORCE:-0}" != "1" ]; then
@@ -19,6 +19,6 @@ mkdir -p "$TARGET"
 cp -R "$ROOT/demo/." "$TARGET/"
 git -C "$TARGET" init -q -b main
 git -C "$TARGET" add -A
-git -C "$TARGET" -c user.name="flow-factory" -c user.email="flow-factory@localhost" \
+git -C "$TARGET" -c user.name="floop" -c user.email="floop@localhost" \
   commit -q -m "chore: baseline of the library-loans demo"
 echo "Demo project ready at $TARGET"

@@ -1,4 +1,4 @@
-# ABOUTME: Helpers for the guide tests: find `flow-factory` command lines in markdown, split them
+# ABOUTME: Helpers for the guide tests: find `floop` command lines in markdown, split them
 # ABOUTME: into command path and options, and extract the config example from docs/setup.md.
 import re
 import shlex
@@ -9,7 +9,7 @@ SETUP = REPO / "docs" / "setup.md"
 GUIDES = [REPO / "README.md", SETUP, REPO / "docs" / "usage.md"]
 
 _FENCE = re.compile(r"^```[\w-]*\n(.*?)^```", re.DOTALL | re.MULTILINE)
-_COMMAND = re.compile(r"^(?:uv run )?(flow-factory\b(?![-\w]).*)$")
+_COMMAND = re.compile(r"^(?:uv run )?(floop\b(?![-\w]).*)$")
 
 
 def _fenced_blocks(markdown: str) -> list[str]:
@@ -31,7 +31,7 @@ def _strip_comment(line: str) -> str:
 
 
 def command_lines(markdown: str) -> list[str]:
-    """The `flow-factory ...` commands in fenced blocks, continuations joined, comments and a
+    """The `floop ...` commands in fenced blocks, continuations joined, comments and a
     leading `uv run` removed."""
     found = []
     for block in _fenced_blocks(markdown):
@@ -45,7 +45,7 @@ def command_lines(markdown: str) -> list[str]:
 
 def split_command(line: str) -> tuple[str, list[str]]:
     """(`delete`, ["--yes"]) or (`run implement-review`, [...]): the command path and the
-    names of the --options in a `flow-factory` line."""
+    names of the --options in a `floop` line."""
     tokens = shlex.split(line)[1:]
     path = tokens[:1]
     if path == ["run"] and len(tokens) > 1 and re.fullmatch(r"[a-z][\w-]*", tokens[1]):

@@ -15,16 +15,16 @@ from typing import Any
 from langgraph.config import get_config
 from pydantic import BaseModel, ValidationError
 
-from flow_factory import db
-from flow_factory.agents.claude import check_profile, claude_argv, write_call_config
-from flow_factory.agents.profile import (
+from floop import db
+from floop.agents.claude import check_profile, claude_argv, write_call_config
+from floop.agents.profile import (
     Profile,
     ProfileError,
     load_profile,
     profile_path,
     render_prompt,
 )
-from flow_factory.agents.stream import (
+from floop.agents.stream import (
     AgentError,
     activity_label,
     check_result,
@@ -32,9 +32,9 @@ from flow_factory.agents.stream import (
     parse,
     summarize,
 )
-from flow_factory.config import Config
-from flow_factory.executor import Executor, ExecutorError, executor_for, resolve_isolation
-from flow_factory.run_status import parse_etime
+from floop.config import Config
+from floop.executor import Executor, ExecutorError, executor_for, resolve_isolation
+from floop.run_status import parse_etime
 
 __all__ = [
     "AgentError",

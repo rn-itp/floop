@@ -1,4 +1,4 @@
-# ABOUTME: Unit tests for the `flow-factory list` text: argument rows from a click command and
+# ABOUTME: Unit tests for the `floop list` text: argument rows from a click command and
 # ABOUTME: the formatting of flow listings, including flows that cannot load.
 from pathlib import Path
 from typing import Literal
@@ -6,8 +6,8 @@ from typing import Literal
 import pytest
 from pydantic import BaseModel, Field
 
-from flow_factory.discovery import args_command
-from flow_factory.listing import ArgRow, FlowListing, arg_rows, format_listing
+from floop.discovery import args_command
+from floop.listing import ArgRow, FlowListing, arg_rows, format_listing
 
 pytestmark = pytest.mark.unit
 

@@ -1,4 +1,4 @@
-# ABOUTME: E2E check that every `flow-factory` command line in the README and the two guides
+# ABOUTME: E2E check that every `floop` command line in the README and the two guides
 # ABOUTME: names a real command and only options its --help lists (no LLM, the CLI as a process).
 import pytest
 

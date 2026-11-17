@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from flow_factory import db
+from floop import db
 
 from ..conftest import REPO
 
@@ -31,9 +31,9 @@ def status_of(ff, run_id) -> str:
 
 
 def start_background(ff_home, *args):
-    env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
+    env = {**os.environ, "FLOOP_HOME": str(ff_home)}
     return subprocess.Popen(
-        [sys.executable, "-m", "flow_factory.cli", "run", "toy", *args],
+        [sys.executable, "-m", "floop.cli", "run", "toy", *args],
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -59,7 +59,7 @@ def test_run_stops_at_gate_and_status_shows_waiting(ff):
     run_id = run_id_of(result)
     assert "Toy flow at round 2." in result.stdout
     assert "artifacts/count-r2.txt" in result.stdout
-    assert f"flow-factory respond {run_id}" in result.stdout
+    assert f"floop respond {run_id}" in result.stdout
     assert status_of(ff, run_id) == "waiting"
 
 

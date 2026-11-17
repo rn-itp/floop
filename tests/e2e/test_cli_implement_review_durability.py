@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from flow_factory import db
+from floop import db
 
 from ..conftest import REPO
 
@@ -78,12 +78,12 @@ def test_compacted_before_gate_and_killed_round_continues(ff, ff_home, setup):
     [compaction] = calls_of(conn, run_id, "compact", 1, kind="compact")
     assert (compaction.role, compaction.status) == ("implementer", "done")
 
-    env = {**os.environ, "FLOW_FACTORY_HOME": str(ff_home)}
+    env = {**os.environ, "FLOOP_HOME": str(ff_home)}
     respond = subprocess.Popen(
         [
             sys.executable,
             "-m",
-            "flow_factory.cli",
+            "floop.cli",
             "respond",
             run_id,
             "--set",

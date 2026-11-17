@@ -8,14 +8,14 @@ import time
 
 import pytest
 
-from flow_factory import db
-from flow_factory.config import load_config
-from flow_factory.context import FlowContext
-from flow_factory.deletion import delete_run, latest_state
-from flow_factory.discovery import find_flow
-from flow_factory.engine import start_run
-from flow_factory.executor import LocalExecutor
-from flow_factory.git import GitError, run_git
+from floop import db
+from floop.config import load_config
+from floop.context import FlowContext
+from floop.deletion import delete_run, latest_state
+from floop.discovery import find_flow
+from floop.engine import start_run
+from floop.executor import LocalExecutor
+from floop.git import GitError, run_git
 
 from ..unit.implement_review import flow_module
 
@@ -69,7 +69,7 @@ def test_delete_removes_one_run_and_keeps_the_other(config):
 def test_a_failed_database_delete_keeps_the_folder_so_it_can_be_retried(config, monkeypatch):
     spec, run_id = start_toy(config)
     run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
-    monkeypatch.setattr("flow_factory.deletion.DB_TIMEOUT_S", 0.1)
+    monkeypatch.setattr("floop.deletion.DB_TIMEOUT_S", 0.1)
     # Another process holds the database: the deletion fails before it removed anything.
     lock = sqlite3.connect(config.home / "factory.db", isolation_level=None)
     lock.execute("BEGIN EXCLUSIVE")
@@ -151,7 +151,7 @@ def hook_ctx(config):
 
 def test_implement_review_hook_removes_a_dirty_worktree_and_keeps_the_branch(config, project):
     worktree = project / ".worktrees" / "r1"
-    steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    steps.create_worktree(EX, project, worktree, "floop/K-1", "main")
     (worktree / "README.md").write_text("edited\n")
     (worktree / "new.txt").write_text("untracked\n")
 
@@ -159,7 +159,7 @@ def test_implement_review_hook_removes_a_dirty_worktree_and_keeps_the_branch(con
 
     assert not worktree.exists()
     assert "worktree" not in run_git(EX, project, "worktree", "list").stdout.split("\n", 1)[1]
-    assert "ff/K-1" in run_git(EX, project, "branch", "--list", "ff/K-1").stdout
+    assert "floop/K-1" in run_git(EX, project, "branch", "--list", "floop/K-1").stdout
 
 
 @pytest.mark.parametrize("state", [{}, {"project": "/nowhere", "worktree": "/nowhere/wt"}])
@@ -169,7 +169,7 @@ def test_implement_review_hook_does_nothing_without_a_worktree(config, state):
 
 def test_implement_review_hook_raises_when_the_worktree_cannot_be_removed(config, project):
     worktree = project / ".worktrees" / "r1"
-    steps.create_worktree(EX, project, worktree, "ff/K-1", "main")
+    steps.create_worktree(EX, project, worktree, "floop/K-1", "main")
     run_git(EX, project, "worktree", "lock", str(worktree))
 
     with pytest.raises(GitError, match="locked"):

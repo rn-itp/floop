@@ -7,7 +7,7 @@ from typing import Any
 from langgraph.types import interrupt
 from pydantic import BaseModel, ValidationError
 
-from flow_factory.discovery import FlowError
+from floop.discovery import FlowError
 
 
 class AnswerError(Exception):

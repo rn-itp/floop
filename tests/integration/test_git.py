@@ -4,8 +4,8 @@ import subprocess
 
 import pytest
 
-from flow_factory.executor import LocalExecutor
-from flow_factory.git import GitError, run_git
+from floop.executor import LocalExecutor
+from floop.git import GitError, run_git
 
 pytestmark = pytest.mark.integration
 

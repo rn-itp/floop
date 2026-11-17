@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<!-- ABOUTME: Visual explainer of day-to-day flow-factory use: the run lifecycle, annotated status
+<!-- ABOUTME: Visual explainer of day-to-day floop use: the run lifecycle, annotated status
      ABOUTME: and show output, a plan's anatomy, what to answer at a gate, and recovering runs. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>flow-factory · Day-to-day usage</title>
+<title>floop · Day-to-day usage</title>
 <style>
 :root {
   --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #6b6560; --line: #d6d3d1;
@@ -129,7 +129,7 @@ footer a { color: var(--accent); }
 </head>
 <body>
 <main>
-<nav class="top"><a href="index.html">flow-factory explainers</a> › Day-to-day usage</nav>
+<nav class="top"><a href="index.html">floop explainers</a> › Day-to-day usage</nav>
 <h1>Day-to-day usage</h1>
 <p class="lead">Write a plan, start a run, get on with something else, answer the gate. This page shows
 the commands you'll use and how to read what they print.</p>
@@ -162,10 +162,10 @@ it. Three parts do most of the work.</p>
 </section>
 
 <h2 id="run">2 · Start a run</h2>
-<p class="sub">Every argument, as <code>flow-factory run implement-review --help</code> lists them. The run
+<p class="sub">Every argument, as <code>floop run implement-review --help</code> lists them. The run
 prints each step as it finishes and stays in your terminal; Ctrl-C is safe.</p>
 <section class="card annot">
-  <div class="term"><pre><span class="g">$</span> flow-factory run implement-review \
+  <div class="term"><pre><span class="g">$</span> floop run implement-review \
     --project ~/code/my-service <span class="pin" data-p="r1">1</span> \
     --plan ~/plans/LIB-1.mdx <span class="pin" data-p="r2">2</span> \
     --key LIB-1 <span class="pin" data-p="r3">3</span> \
@@ -177,12 +177,12 @@ prints each step as it finishes and stays in your terminal; Ctrl-C is safe.</p>
 <span class="m">verify                 87.3s</span>
 <span class="m">…</span>
 <span class="o">gate: LIB-1 round 1: approved. Open disputes: 0.</span> <span class="pin" data-p="r7">7</span>
-<span class="m">  review: ~/.flow-factory/runs/implement-review-…/artifacts/review-r1.md</span>
-<span class="m">answer with: flow-factory respond implement-review-20261116-114335-3228</span></pre></div>
+<span class="m">  review: ~/.floop/runs/implement-review-…/artifacts/review-r1.md</span>
+<span class="m">answer with: floop respond implement-review-20261116-114335-3228</span></pre></div>
   <div class="notes" data-for="run">
     <div class="note" data-p="r1"><span class="num">1</span><p><b>--project</b>The git repo to change. Your checkout isn't touched: the run makes <code>.worktrees/&lt;run&gt;</code> inside it.</p></div>
     <div class="note" data-p="r2"><span class="num">2</span><p><b>--plan</b>Copied into the run folder at the start, so editing it later doesn't change the run.</p></div>
-    <div class="note" data-p="r3"><span class="num">3</span><p><b>--key</b>Used in the branch name <code>ff/LIB-1-…</code> and in the commits <code>LIB-1: round N</code>.</p></div>
+    <div class="note" data-p="r3"><span class="num">3</span><p><b>--key</b>Used in the branch name <code>floop/LIB-1-…</code> and in the commits <code>LIB-1: round N</code>.</p></div>
     <div class="note" data-p="r4"><span class="num">4</span><p><b>--test-cmd</b>Run by the flow with <code>sh -c</code> in the worktree after every round. <code>--test-timeout-min</code> (default 15) bounds it.</p></div>
     <div class="note" data-p="r5"><span class="num">5</span><p><b>--max-rounds, --base</b>Rounds before the flow asks you (default 3), and the branch or commit to start from (default <code>main</code>).</p></div>
     <div class="note" data-p="r6"><span class="num">6</span><p><b>The run id</b><code>&lt;flow&gt;-&lt;date&gt;-&lt;time&gt;-&lt;hex&gt;</code>. Every other command takes it.</p></div>
@@ -191,7 +191,7 @@ prints each step as it finishes and stays in your terminal; Ctrl-C is safe.</p>
 </section>
 
 <h2 id="status">3 · Follow your runs</h2>
-<p class="sub"><code>flow-factory status</code> lists every run, grouped by what needs you first. Click a
+<p class="sub"><code>floop status</code> lists every run, grouped by what needs you first. Click a
 number.</p>
 <section class="card annot stacked">
   <div class="term"><pre>RUN                                     FLOW               STATUS   UPDATED              ACTIVITY
@@ -217,11 +217,11 @@ implement-review-20261113-164350-cc58   implement-review   <span class="g">done<
   </div>
 </section>
 
-<p class="sub" style="margin-top: 28px"><code>flow-factory show &lt;run&gt;</code> zooms in on one run: its
+<p class="sub" style="margin-top: 28px"><code>floop show &lt;run&gt;</code> zooms in on one run: its
 steps, agent calls and, while it waits, the gate.</p>
 <section class="card annot">
   <div class="term"><pre>run      implement-review-20261116-114335-3228
-flow     implement-review (~/Repos/flow-factory/flows/implement_review)
+flow     implement-review (~/Repos/floop/flows/implement_review)
 status   <span class="g">done</span>
 created  2026-11-16 11:43:35
 steps:
@@ -249,7 +249,7 @@ calls:
 </section>
 
 <p class="sub" style="margin-top: 20px">Everything a run produced is in
-<code>~/.flow-factory/runs/&lt;run&gt;/</code>: <code>calls/*.jsonl</code> (each agent call's raw transcript;
+<code>~/.floop/runs/&lt;run&gt;/</code>: <code>calls/*.jsonl</code> (each agent call's raw transcript;
 <code>tail -f</code> one to watch it live) and <code>artifacts/</code> (<code>review-rN.md</code>,
 <code>diff-rN.patch</code>, <code>test-rN.txt</code>).</p>
 
@@ -285,43 +285,43 @@ continue.</p>
   <div class="card case">
     <h3>The terminal closed, or you pressed Ctrl-C</h3>
     <div class="sym">status: <code>dead</code></div>
-    <div class="cmd">flow-factory resume &lt;run&gt;</div>
+    <div class="cmd">floop resume &lt;run&gt;</div>
     <p>Continues from the last checkpoint. If it stopped mid agent call, that call's session continues instead of starting over.</p>
   </div>
   <div class="card case">
     <h3>A step failed</h3>
     <div class="sym">status: <code>failed</code>, and <code>show</code> prints the error (a test timeout, sbx not running…)</div>
     <div class="cmd"><span class="m"># fix the cause, then</span>
-flow-factory resume &lt;run&gt;</div>
+floop resume &lt;run&gt;</div>
     <p>The failed step runs again; completed steps aren't repeated.</p>
   </div>
   <div class="card case">
     <h3>The flow changed since the run started</h3>
     <div class="sym">warning: flow implement-review changed since the run started; rerun with --force to continue anyway</div>
-    <div class="cmd">flow-factory respond &lt;run&gt; --force --set decision=approve
-flow-factory resume &lt;run&gt; --force</div>
+    <div class="cmd">floop respond &lt;run&gt; --force --set decision=approve
+floop resume &lt;run&gt; --force</div>
     <p>Happens after you edit the flow's files (or merge changes to them) while a run waits. <code>--force</code> continues with the current flow.</p>
   </div>
   <div class="card case">
     <h3>Clean up</h3>
     <div class="sym">runs pile up: transcripts, artifacts, checkpoints</div>
-    <div class="cmd">flow-factory delete &lt;run&gt;... --dry-run   <span class="m"># list only</span>
-flow-factory delete --older-than 30d      <span class="m"># done runs</span>
-flow-factory delete --older-than 30d --include-failed
-flow-factory delete --sandboxes           <span class="m"># unused sandboxes</span>
-flow-factory delete &lt;run&gt; --force --yes  <span class="m"># even a running one</span></div>
+    <div class="cmd">floop delete &lt;run&gt;... --dry-run   <span class="m"># list only</span>
+floop delete --older-than 30d      <span class="m"># done runs</span>
+floop delete --older-than 30d --include-failed
+floop delete --sandboxes           <span class="m"># unused sandboxes</span>
+floop delete &lt;run&gt; --force --yes  <span class="m"># even a running one</span></div>
     <p>Removes the folder, database rows and checkpoints; for implement-review, also the worktree. Branches are kept.</p>
   </div>
 </div>
 
 <h2 id="after">6 · After approval</h2>
-<p class="sub">The worktree is gone and the branch <code>ff/&lt;KEY&gt;-…</code> holds one commit per round.
+<p class="sub">The worktree is gone and the branch <code>floop/&lt;KEY&gt;-…</code> holds one commit per round.
 Nothing was pushed: merge it, or open an MR from it.</p>
 <section class="card" style="padding: 16px 18px">
-  <div class="term" style="border-radius: 10px"><pre><span class="g">$</span> git log --oneline main..ff/LIB-1-20261116-114335-3228
+  <div class="term" style="border-radius: 10px"><pre><span class="g">$</span> git log --oneline main..floop/LIB-1-20261116-114335-3228
 <span class="m">0877c89 LIB-1: round 2
 4a1d2e6 LIB-1: round 1</span>
-<span class="g">$</span> git merge --no-ff ff/LIB-1-20261116-114335-3228</pre></div>
+<span class="g">$</span> git merge --no-ff floop/LIB-1-20261116-114335-3228</pre></div>
 </section>
 
 <footer>
@@ -341,19 +341,19 @@ document.querySelectorAll(".annot").forEach((box) => {
 
 const GATE = {
   good: ["approve", "v-approve", "The reviewer approved, the tests pass, and you agree.",
-    "flow-factory respond <run> --set decision=approve",
+    "floop respond <run> --set decision=approve",
     "The flow commits anything left over, removes the worktree and keeps the branch. Merge it when you like."],
   nit: ["reject", "v-reject", "Something should change first: a name, a missing case, the plan read differently. Say it in the note.",
-    'flow-factory respond <run> --set decision=reject \\\n  --set note="keep the old constructor; add a test for an empty list"',
+    'floop respond <run> --set decision=reject \\\n  --set note="keep the old constructor; add a test for an empty list"',
     "The note goes to the implementer, the round limit starts again (up to --max-rounds more), and the gate comes back."],
   limit: ["reject", "v-reject", "The agents disagree. Disputed findings are listed first on the review page. You settle them in the note.",
-    'flow-factory respond <run> --set decision=reject \\\n  --set note="F2: the reviewer is right, fix it. F3: keep it as is."',
+    'floop respond <run> --set decision=reject \\\n  --set note="F2: the reviewer is right, fix it. F3: keep it as is."',
     "Or approve as it is, if the open findings don't matter to you."],
   blocked: ["reject", "v-reject", "The implementer stopped and asked you something. No tests or review ran this round. Answer it in the note.",
-    'flow-factory respond <run> --set decision=reject \\\n  --set note="use the existing LoanRepository; no new table"',
+    'floop respond <run> --set decision=reject \\\n  --set note="use the existing LoanRepository; no new table"',
     "Approving a blocked round keeps its edits as that round's commit and finishes the run."],
   wrong: ["abort", "v-abort", "Rewriting the plan beats steering a run that started from the wrong one.",
-    "flow-factory respond <run> --set decision=abort\nflow-factory delete <run> --yes",
+    "floop respond <run> --set decision=abort\nfloop delete <run> --yes",
     "abort keeps the worktree and branch so you can look around; delete removes the run and the worktree. Delete the empty branch with git, then start a new run from the fixed plan."],
 };
 const $ = (id) => document.getElementById(id);

@@ -6,8 +6,8 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
-from flow_factory.agents.runner import Session
-from flow_factory.context import FlowContext
+from floop.agents.runner import Session
+from floop.context import FlowContext
 
 
 class Args(BaseModel):

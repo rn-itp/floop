@@ -2,8 +2,8 @@
 # ABOUTME: test command, one commit per round, the diff against the base, and cleanup.
 from pathlib import Path
 
-from flow_factory.executor import Executor
-from flow_factory.git import run_git
+from floop.executor import Executor
+from floop.git import run_git
 
 
 class WorktreeError(Exception):

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory.config import (
+from floop.config import (
     ConfigError,
     IsolationProfile,
     ProjectSettings,
@@ -64,10 +64,10 @@ def test_opener_optional(tmp_path):
 
 
 def test_home_from_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("FLOW_FACTORY_HOME", str(tmp_path))
+    monkeypatch.setenv("FLOOP_HOME", str(tmp_path))
     assert factory_home() == tmp_path
-    monkeypatch.delenv("FLOW_FACTORY_HOME")
-    assert factory_home() == Path.home() / ".flow-factory"
+    monkeypatch.delenv("FLOOP_HOME")
+    assert factory_home() == Path.home() / ".floop"
 
 
 def test_isolation_profiles_map_names_to_executors(tmp_path):
@@ -134,12 +134,12 @@ def test_template_is_not_an_isolation_setting(tmp_path):
 def test_project_templates_keyed_by_absolute_path(tmp_path):
     write_config(
         tmp_path,
-        'flow_paths = []\n[project."~/scratch/ff-demo"]\ntemplate = "flow-factory-java:latest"\n'
+        'flow_paths = []\n[project."~/scratch/floop-demo"]\ntemplate = "floop-java:latest"\n'
         '[project."/abs/py"]\n',
     )
     config = load_config(tmp_path)
     assert config.projects == {
-        Path.home() / "scratch" / "ff-demo": ProjectSettings(template="flow-factory-java:latest"),
+        Path.home() / "scratch" / "floop-demo": ProjectSettings(template="floop-java:latest"),
         Path("/abs/py"): ProjectSettings(template=None),
     }
 

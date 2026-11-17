@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from flow_factory.agents.runner import session_to_continue
+from floop.agents.runner import session_to_continue
 
 pytestmark = pytest.mark.unit
 

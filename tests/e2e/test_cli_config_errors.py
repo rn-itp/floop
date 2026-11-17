@@ -10,9 +10,9 @@ pytestmark = pytest.mark.e2e
 
 
 def run_cli(home, *args):
-    env = {**os.environ, "FLOW_FACTORY_HOME": str(home)}
+    env = {**os.environ, "FLOOP_HOME": str(home)}
     return subprocess.run(
-        [sys.executable, "-m", "flow_factory.cli", *args],
+        [sys.executable, "-m", "floop.cli", *args],
         env=env,
         capture_output=True,
         text=True,

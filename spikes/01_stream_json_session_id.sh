@@ -4,7 +4,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${OUT:-$HERE/../tmp/spike-out}"; mkdir -p "$OUT"
-cd "${DEMO:-$HOME/scratch/ff-demo}"
+cd "${DEMO:-$HOME/scratch/floop-demo}"
 start=$(python3 -c 'import time;print(time.time())')
 claude -p "Reply with the single word: pong" --model haiku --output-format stream-json --verbose </dev/null \
   | tee "$OUT/01.jsonl" | python3 "$HERE/events.py" "$start"

@@ -6,10 +6,10 @@ from pathlib import Path
 from langgraph.config import get_config
 from pydantic import BaseModel
 
-from flow_factory import db
-from flow_factory.agents.runner import AgentRunner
-from flow_factory.config import Config
-from flow_factory.executor import Executor, executor_for
+from floop import db
+from floop.agents.runner import AgentRunner
+from floop.config import Config
+from floop.executor import Executor, executor_for
 
 ARTIFACTS_DIR = "artifacts"
 

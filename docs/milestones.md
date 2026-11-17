@@ -1,4 +1,4 @@
-# flow-factory: milestones
+# floop: milestones
 
 Vertical slices. Each milestone runs end to end and is built test-first. A milestone is done
 only when every "done when" check passes and the test output is clean.
@@ -12,12 +12,12 @@ Done when: every row in `spikes.md` has a result.
 
 ## 1. Skeleton (no LLM)
 
-`uv` project, `~/.flow-factory/config.toml` loading, SQLite, the CLI (`run`, `status`, `show`,
+`uv` project, `~/.floop/config.toml` loading, SQLite, the CLI (`run`, `status`, `show`,
 `respond`, `resume`, `graph`), flow discovery from `flow_paths` with `Args` → CLI options, and a
 **toy flow with only deterministic steps, a loop and one gate**.
 
 Done when:
-- `flow-factory run toy …` runs to the gate and exits; `status` shows it waiting.
+- `floop run toy …` runs to the gate and exits; `status` shows it waiting.
 - `respond` with a valid answer continues it; an invalid answer is rejected with the schema error.
 - Killing the process mid-flow (`kill -9`) and running `resume` continues from the last
   checkpoint; `status` showed it as dead before.
@@ -92,18 +92,18 @@ image (Python + uv). Templates carry toolchains only; the git identity is synced
 
 ## 5.2. Dogfooding prep
 
-`implement-review` stops assuming Java, so it can run on flow-factory itself.
+`implement-review` stops assuming Java, so it can run on floop itself.
 
 Done when:
 - The implementer may run any shell command except `git commit/push/reset/checkout` (the sandbox
   is the boundary). A profile that allows unrestricted `Bash` refuses to run on `local` unless
   `config.toml` sets `allow_any_shell_on_local = true`.
 - `--test-cmd` is required (no Java default).
-- flow-factory's unit tests pass in a sandbox from the stock image.
+- floop's unit tests pass in a sandbox from the stock image.
 
 ## Dogfooding
 
-From here on, flow-factory runs in a sandbox on its own repo, taking items from
+From here on, floop runs in a sandbox on its own repo, taking items from
 `improvements.md`.
 
 ## 6. A TUI to manage runs (to refine and confirm)
@@ -113,7 +113,7 @@ milestone 8) and put it before the multi-repo flow. To be refined.**
 
 Goal: manage everything without remembering run ids and commands, from the terminal.
 
-- **A TUI** (`flow-factory ui`, a guess at the name) over the same SQLite state and run folders:
+- **A TUI** (`floop tui`; Razvan named the tool floop on 2026-11-17) over the same SQLite state and run folders:
   the runs (running, waiting on you, failed, done), answering gates, following an agent's
   activity, opening artifacts and transcripts. No server and no background service: it is one
   more foreground command, reusing what `status`, `show`, `respond` and `delete` already do.

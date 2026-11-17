@@ -6,12 +6,12 @@ from contextlib import redirect_stderr
 
 import pytest
 
-from flow_factory import db
-from flow_factory.agents.profile import ProfileError
-from flow_factory.agents.runner import check_agents
-from flow_factory.config import load_config
-from flow_factory.discovery import find_flow, load_flow
-from flow_factory.engine import continue_run, start_run
+from floop import db
+from floop.agents.profile import ProfileError
+from floop.agents.runner import check_agents
+from floop.config import load_config
+from floop.discovery import find_flow, load_flow
+from floop.engine import continue_run, start_run
 
 from ..conftest import REPO
 
@@ -94,7 +94,7 @@ def test_heartbeat_is_written(config):
 
 
 def test_continue_refuses_run_claimed_elsewhere(config):
-    from flow_factory.engine import RunClaimedError
+    from floop.engine import RunClaimedError
 
     run_id, _ = start_toy(config)
     conn = db.open_db(config.home / "factory.db")
@@ -113,7 +113,7 @@ def test_continue_refuses_run_claimed_elsewhere(config):
 
 
 def test_build_failure_marks_failed(config, tmp_path, capsys):
-    from flow_factory.discovery import load_flow
+    from floop.discovery import load_flow
 
     folder = tmp_path / "boom"
     folder.mkdir()

@@ -15,12 +15,12 @@ from typing import TYPE_CHECKING, Any, Literal
 import click
 from pydantic import BaseModel, ValidationError
 
-from flow_factory.config import Config
+from floop.config import Config
 
 if TYPE_CHECKING:
     from langgraph.graph import StateGraph
 
-    from flow_factory.context import FlowContext
+    from floop.context import FlowContext
 
 
 class FlowError(Exception):
@@ -42,7 +42,7 @@ def flow_name(folder: Path) -> str:
     return folder.name.replace("_", "-")
 
 
-FLOWS_PACKAGE = "flow_factory_flows"
+FLOWS_PACKAGE = "floop_flows"
 
 
 def flow_dirs(config: Config) -> dict[str, Path]:
@@ -69,7 +69,7 @@ def find_flow(config: Config, name: str) -> FlowSpec:
 
 
 def load_flow(name: str, folder: Path) -> FlowSpec:
-    """Import flow.py as the package `flow_factory_flows.<folder>`, so each flow's sibling
+    """Import flow.py as the package `floop_flows.<folder>`, so each flow's sibling
     modules (imported relatively: `from .render import x`) stay separate from other flows'."""
     source = folder / "flow.py"
     if not source.is_file():

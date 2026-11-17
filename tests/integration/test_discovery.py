@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from flow_factory.config import Config
-from flow_factory.discovery import FlowError, discover_flows, find_flow
+from floop.config import Config
+from floop.discovery import FlowError, discover_flows, find_flow
 
 pytestmark = pytest.mark.integration
 
@@ -109,14 +109,14 @@ def test_find_flow_ignores_broken_other_flow(tmp_path):
 
 
 def test_load_flow_missing_folder_is_flow_error(tmp_path):
-    from flow_factory.discovery import load_flow
+    from floop.discovery import load_flow
 
     with pytest.raises(FlowError, match="gone"):
         load_flow("gone", tmp_path / "gone")
 
 
 def test_list_flows_survives_a_broken_flow(tmp_path):
-    from flow_factory.listing import list_flows
+    from floop.listing import list_flows
 
     good = VALID_FLOW.replace(
         '    name: str = "x"',

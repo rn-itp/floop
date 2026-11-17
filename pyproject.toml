@@ -1,5 +1,5 @@
 [project]
-name = "flow-factory"
+name = "floop"
 version = "0.1.0"
 description = "A small, fully local runner for agent flows on LangGraph"
 authors = [
@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.scripts]
-flow-factory = "flow_factory.cli:main"
+floop = "floop.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
@@ -34,9 +34,9 @@ addopts = ["--strict-markers", "-m", "not demo and not slow and not sbx"]
 markers = [
     "unit: pure logic, no LLM, no subprocess",
     "integration: real LangGraph, SQLite, files",
-    "e2e: the flow-factory CLI as a subprocess",
+    "e2e: the floop CLI as a subprocess",
     "slow: Haiku e2e tests that take about a minute each (`just e2e-tests`)",
-    "sbx: runs in Docker Sandboxes (needs sbx and the flow-factory-java template)",
+    "sbx: runs in Docker Sandboxes (needs sbx and the floop-java template)",
     "demo: implement-review on a copy of the demo project (slow, costs money)",
 ]
 filterwarnings = ["error"]
