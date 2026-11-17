@@ -45,10 +45,7 @@ def test_finds_commands_in_script_strings():
 
 
 def test_finds_commands_in_markup_inside_script_strings():
-    html = (
-        '<script>const T = "then <code>floop respond &lt;run&gt; --set a=b</code>.";'
-        "</script>"
-    )
+    html = '<script>const T = "then <code>floop respond &lt;run&gt; --set a=b</code>.";</script>'
     assert html_command_lines(html) == ["floop respond <run> --set a=b"]
 
 

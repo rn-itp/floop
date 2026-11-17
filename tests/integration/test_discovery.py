@@ -155,3 +155,9 @@ def test_a_non_callable_alias_is_refused(tmp_path):
     make_flow(tmp_path, "bad", VALID_FLOW + "\nalias = 'x'\n")
     with pytest.raises(FlowError, match="alias"):
         find_flow(config_for(tmp_path), "bad")
+
+
+def test_a_flow_with_a_detach_argument_is_refused(tmp_path):
+    make_flow(tmp_path, "shadow2", VALID_FLOW.replace("label", "detach"))
+    with pytest.raises(FlowError, match="field 'detach' is reserved by floop"):
+        find_flow(config_for(tmp_path), "shadow2")

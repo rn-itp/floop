@@ -1,5 +1,7 @@
 # ABOUTME: The floop command line: list, run, status, show, respond, resume, delete, graph.
 # ABOUTME: Each command runs in the foreground and exits; all state lives in the factory home.
+import json
+import os
 import subprocess
 import sys
 import time
@@ -11,7 +13,7 @@ from typing import Annotated, Any, NoReturn
 import typer
 from pydantic import BaseModel
 
-from floop import aliases, db, deletion, engine, graph_view
+from floop import aliases, db, deletion, detach, engine, graph_view
 from floop.agents.profile import ProfileError
 from floop.agents.runner import CALLS_DIR, call_stem
 from floop.agents.stream import format_trace, parse
@@ -34,6 +36,16 @@ from floop.step_rows import format_duration, format_step_rows, merge_gates
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 ForceOption = Annotated[bool, typer.Option("--force", help="Continue even if the flow changed")]
+
+
+DetachOption = Annotated[
+    bool,
+    typer.Option("--detach", help="Continue in a background process, print the run id and return"),
+]
+
+CLAIM_WAIT_S = 10.0
+CLAIM_POLL_S = 0.1
+LOG_TAIL_LINES = 20
 
 
 def _fail(message: str, code: int = 1) -> NoReturn:
@@ -176,19 +188,62 @@ def run(ctx: typer.Context, flow: Annotated[str | None, typer.Argument()] = None
     try:
         spec = find_flow(config, flow)
         command = args_command(
-            spec.args_model, lambda args, name: _start(config, spec, args, name), name_option=True
+            spec.args_model,
+            lambda args, name, detached: _start(config, spec, args, name, detached),
+            name_option=True,
         )
     except FlowError as exc:
         _fail(str(exc))
     command.main(ctx.args, prog_name=f"floop run {flow}", standalone_mode=True)
 
 
-def _start(config: Config, spec, args: BaseModel, name: str | None) -> None:
+def _detach(config: Config, run_id: str, alias: str | None, **drive: Any) -> None:
+    """Start the background `_drive` process, wait until it has claimed the run (or exited), print
+    the log path and exit. An early failure shows the end of run.log and exits 1."""
+    if not drive.get("start"):
+        typer.echo(f"run {run_id} ({alias})")
+    log = engine.run_dir(config, run_id) / detach.LOG_NAME
+    with log.open("ab") as log_file:
+        proc = subprocess.Popen(
+            detach.drive_argv(run_id, **drive),
+            stdin=subprocess.DEVNULL,
+            stdout=log_file,
+            stderr=log_file,
+            start_new_session=True,
+        )
+    conn = db.open_db(engine.db_path(config))
+    deadline = time.monotonic() + CLAIM_WAIT_S
+    try:
+        while True:
+            row = db.get_run(conn, run_id)
+            claimed = row is not None and row.pid == proc.pid
+            exited = proc.poll() is not None
+            if claimed:
+                break
+            if exited:
+                lines = log.read_text(errors="replace").splitlines()[-LOG_TAIL_LINES:]
+                typer.echo("\n".join(lines), err=True)
+                _fail(f"the background process for run {run_id} exited without starting it")
+            if time.monotonic() >= deadline:
+                typer.echo(f"warning: run {run_id} has not started yet; see {log}", err=True)
+                break
+            time.sleep(CLAIM_POLL_S)
+    finally:
+        conn.close()
+    typer.echo(f"log {log}")
+    sys.exit(0)
+
+
+def _start(config: Config, spec, args: BaseModel, name: str | None, detached: bool = False) -> None:
     if name is not None:
         try:
             aliases.normalise(name)
         except aliases.AliasError as exc:
             _fail(str(exc), code=2)
+    if detached:
+        with _clean_errors():
+            run_id, alias = engine.create_run(config, spec, args, sys.stdout, name)
+        _detach(config, run_id, alias, start=True)
     with _clean_errors():
         run_id, outcome = engine.start_run(config, spec, args, sys.stdout, name)
     run = db.get_run(db.open_db(engine.db_path(config)), run_id)
@@ -249,6 +304,9 @@ def show(
     if activity:
         typer.echo(f"activity {activity}")
     typer.echo(f"created  {_when(run.created_at)}")
+    log = engine.run_dir(config, run.id) / detach.LOG_NAME
+    if log.exists():
+        typer.echo(f"log      {log}")
     if run.error:
         typer.echo(f"error    {run.error}")
     typer.echo("steps:")
@@ -301,6 +359,7 @@ def respond(
         list[str] | None, typer.Option("--set", help="Answer a field: --set name=value")
     ] = None,
     force: ForceOption = False,
+    detached: DetachOption = False,
 ) -> None:
     """Answer the gate a run is waiting on, then continue it in this terminal."""
     config = _config()
@@ -316,6 +375,8 @@ def respond(
             answer = validate_answer(schema, values)
         except AnswerError as exc:
             _fail(str(exc))
+        if detached:
+            _detach(config, run.id, run.alias, answer=answer.model_dump(mode="json"))
         outcome = engine.continue_run(
             config, run.id, sys.stdout, answer.model_dump(), expected=("waiting", run.pid)
         )
@@ -326,6 +387,7 @@ def respond(
 def resume(
     run_id: str,
     force: ForceOption = False,
+    detached: DetachOption = False,
 ) -> None:
     """Continue a dead or failed run from its last checkpoint."""
     config = _config()
@@ -341,8 +403,38 @@ def resume(
     if current == "done":
         _fail(f"run {run.id} is already done")
     _check_hash(run, force)
+    if detached:
+        _detach(config, run.id, run.alias)
     with _clean_errors():
         outcome = engine.continue_run(config, run.id, sys.stdout, expected=(run.status, run.pid))
+    _report(config, run.id, outcome, run.alias)
+
+
+@app.command(name="_drive", hidden=True)
+def drive(
+    run_id: str,
+    start: Annotated[bool, typer.Option("--start")] = False,
+    answer: Annotated[str | None, typer.Option("--answer")] = None,
+) -> None:
+    """Drive a run in this process; started by `--detach`, which already checked everything."""
+    config = _config()
+    kind = "run" if start else "respond" if answer is not None else "resume"
+    typer.echo(detach.header_line(kind, os.getpid(), datetime.now()))
+    sys.stdout.flush()
+    run = _run_row(config, run_id)
+    with _clean_errors():
+        if start:
+            outcome = engine.continue_run(
+                config, run.id, sys.stdout, fresh=True, expected=("running", None)
+            )
+        elif answer is not None:
+            outcome = engine.continue_run(
+                config, run.id, sys.stdout, json.loads(answer), expected=("waiting", run.pid)
+            )
+        else:
+            outcome = engine.continue_run(
+                config, run.id, sys.stdout, expected=(run.status, run.pid)
+            )
     _report(config, run.id, outcome, run.alias)
 
 

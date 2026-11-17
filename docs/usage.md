@@ -131,6 +131,10 @@ floop respond <run-id> --set decision=abort
 
 Without `--set`, `respond` asks for each field.
 
+`run`, `respond` and `resume` take `--detach`: they check everything in the foreground, start the
+run in a background process, print the run id and the path of its `run.log`, and return. Follow
+it with `floop status` and `floop show`.
+
 ## When something goes wrong
 
 A run that is `dead` (its process is gone: a killed terminal, a reboot) or `failed` continues
