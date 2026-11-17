@@ -44,3 +44,8 @@ def test_test_command_is_required():
     # No default: the flow does not assume a stack (it used to default to Maven).
     with pytest.raises(ValidationError, match="test_cmd"):
         flow.Args(project=Path("/p"), plan=Path("/plan"), key="K-1")
+
+
+def test_alias_is_the_lowercased_key():
+    args = flow.Args(project=Path("/p"), plan=Path("/plan"), key="FF-11", test_cmd="t")
+    assert flow.alias(args) == "ff-11"

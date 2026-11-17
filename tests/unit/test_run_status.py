@@ -70,13 +70,13 @@ def test_parse_etime(etime, seconds):
     assert parse_etime(etime) == seconds
 
 
-def _row(run_id, status, updated_at, activity=""):
-    return StatusRow(run_id, "toy", status, updated_at, f"T{int(updated_at)}", activity)
+def _row(run_id, status, updated_at, activity="", alias=None):
+    return StatusRow(run_id, "toy", status, updated_at, f"T{int(updated_at)}", activity, alias)
 
 
 def test_status_table_without_rows_is_only_the_header():
     out = format_status_table([])
-    assert out.startswith("RUN") and "\n" not in out
+    assert out.startswith("NAME RUN") and "\n" not in out
 
 
 def test_status_table_groups_in_order_and_omits_empty():
@@ -114,8 +114,8 @@ def test_status_table_widens_run_column_for_long_ids():
     long_id = "x" * 60
     out = format_status_table([_row(long_id, "done", 1), _row("short", "done", 2)])
     lines = out.splitlines()
-    assert lines[0].index("FLOW") == 61
-    assert lines[-1].index("toy") == 61
+    assert lines[0].index("FLOW") == 66
+    assert lines[-1].index("toy") == 66
     assert len(lines[2]) == len(lines[0])
 
 
@@ -124,3 +124,28 @@ def test_status_table_shows_unknown_statuses_last_under_other():
     out = format_status_table(rows)
     assert "── other (1)" in out
     assert out.index("── done (1)") < out.index("── other (1)") < out.index("p ")
+
+
+def test_status_table_has_a_name_column_before_run():
+    out = format_status_table([_row("run-1", "done", 1, alias="ff-11")])
+    header, _, _, line = out.splitlines()
+    assert header.index("NAME") == 0 and header.index("NAME") < header.index("RUN")
+    assert line.startswith("ff-11 run-1 ")
+    assert line.index("run-1") == header.index("RUN")
+
+
+def test_status_table_shows_a_dash_without_an_alias():
+    out = format_status_table(
+        [_row("old-run", "done", 1), _row("new-run", "done", 2, alias="mine")]
+    )
+    lines = out.splitlines()
+    assert lines[-1].startswith("-    old-run ")
+    assert lines[-2].startswith("mine new-run ")
+
+
+def test_status_table_widens_name_column_for_long_aliases():
+    alias = "a" * 40
+    out = format_status_table([_row("r", "done", 1, alias=alias), _row("s", "done", 2)])
+    lines = out.splitlines()
+    assert lines[0].index("RUN") == 41
+    assert lines[-1].index("r ") == 41

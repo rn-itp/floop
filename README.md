@@ -32,7 +32,7 @@ mkdir -p ~/.floop         # then write ~/.floop/config.toml, see docs/setup.md
 floop list                # the flows, what they do and their arguments
 floop run implement-review --project ~/scratch/floop-demo \
   --plan path/to/plan.mdx --key LIB-1 --test-cmd "mvn -B -q test"
-floop respond <run-id> --set decision=approve   # or reject --set note=...
+floop respond lib-1 --set decision=approve   # the run's name or id; or reject --set note=...
 ```
 
 [`docs/usage.md`](docs/usage.md) covers writing a plan, following a run, answering gates, `resume`

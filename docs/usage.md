@@ -67,6 +67,13 @@ floop run implement-review \
 | `--test-timeout-min` | Minutes the test command may take (default 15); a timeout fails the step. |
 | `--base` | Branch or commit to start from (default `main`). |
 | `--max-rounds` | Review rounds before the flow asks you (default 3). |
+| `--name` | A short name for the run (default: the key, lowercased). |
+
+Every run has a name too, shown as `run <id> (<name>)` and in the `NAME` column of `floop status`.
+`show`, `respond`, `resume` and `delete` take the name wherever they take a run id
+(`floop show lib-1`). A name is lowercase letters, digits, `.`, `_` and `-`, at most 40 characters.
+A name that is already taken refuses the run; choose another with `--name`. Deleting a run frees
+its name.
 
 The run works in a git worktree at `<project>/.worktrees/<run>`, on a new branch
 `floop/<KEY>-<run id without the flow name>` made from `--base`. Your own checkout is not touched.

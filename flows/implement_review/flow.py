@@ -285,6 +285,11 @@ def build(ctx: FlowContext) -> StateGraph:
     return graph
 
 
+def alias(args: Args) -> str:
+    """The run's name: the ticket key, so `floop show ff-11` works."""
+    return args.key.lower()
+
+
 def delete(ctx: FlowContext, state: dict[str, Any]) -> None:
     """Cleanup hook for `floop delete`: drop the run's worktree and its uncommitted edits.
     The branch stays: committed rounds may hold work worth keeping."""

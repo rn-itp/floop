@@ -171,21 +171,21 @@ prints each step as it finishes and stays in your terminal; Ctrl-C is safe.</p>
     --key LIB-1 <span class="pin" data-p="r3">3</span> \
     --test-cmd "mvn -B -q test" <span class="pin" data-p="r4">4</span> \
     --max-rounds 3 --base main <span class="pin" data-p="r5">5</span>
-<span class="m">run implement-review-20261116-114335-3228</span> <span class="pin" data-p="r6">6</span>
+<span class="m">run implement-review-20261116-114335-3228 (lib-1)</span> <span class="pin" data-p="r6">6</span>
 <span class="m">setup                   5.9s</span>
 <span class="m">implement             207.9s</span>
 <span class="m">verify                 87.3s</span>
 <span class="m">…</span>
 <span class="o">gate: LIB-1 round 1: approved. Open disputes: 0.</span> <span class="pin" data-p="r7">7</span>
 <span class="m">  review: ~/.floop/runs/implement-review-…/artifacts/review-r1.md</span>
-<span class="m">answer with: floop respond implement-review-20261116-114335-3228</span></pre></div>
+<span class="m">answer with: floop respond lib-1</span></pre></div>
   <div class="notes" data-for="run">
     <div class="note" data-p="r1"><span class="num">1</span><p><b>--project</b>The git repo to change. Your checkout isn't touched: the run makes <code>.worktrees/&lt;run&gt;</code> inside it.</p></div>
     <div class="note" data-p="r2"><span class="num">2</span><p><b>--plan</b>Copied into the run folder at the start, so editing it later doesn't change the run.</p></div>
     <div class="note" data-p="r3"><span class="num">3</span><p><b>--key</b>Used in the branch name <code>floop/LIB-1-…</code> and in the commits <code>LIB-1: round N</code>.</p></div>
     <div class="note" data-p="r4"><span class="num">4</span><p><b>--test-cmd</b>Run by the flow with <code>sh -c</code> in the worktree after every round. <code>--test-timeout-min</code> (default 15) bounds it.</p></div>
     <div class="note" data-p="r5"><span class="num">5</span><p><b>--max-rounds, --base</b>Rounds before the flow asks you (default 3), and the branch or commit to start from (default <code>main</code>).</p></div>
-    <div class="note" data-p="r6"><span class="num">6</span><p><b>The run id</b><code>&lt;flow&gt;-&lt;date&gt;-&lt;time&gt;-&lt;hex&gt;</code>. Every other command takes it.</p></div>
+    <div class="note" data-p="r6"><span class="num">6</span><p><b>The run id and its name</b>The id is <code>&lt;flow&gt;-&lt;date&gt;-&lt;time&gt;-&lt;hex&gt;</code>; the name in brackets is shorter (implement-review uses the key; <code>--name</code> sets another). Every other command takes either.</p></div>
     <div class="note" data-p="r7"><span class="num">7</span><p><b>The gate</b>The process ends here. The run waits, with no process, until you <code>respond</code>.</p></div>
   </div>
 </section>
@@ -194,20 +194,20 @@ prints each step as it finishes and stays in your terminal; Ctrl-C is safe.</p>
 <p class="sub"><code>floop status</code> lists every run, grouped by what needs you first. Click a
 number.</p>
 <section class="card annot stacked">
-  <div class="term"><pre>RUN                                     FLOW               STATUS   UPDATED              ACTIVITY
+  <div class="term"><pre>NAME    RUN                                     FLOW               STATUS   UPDATED              ACTIVITY
 
-<span class="m">── waiting (1) ──────────────────────────────────────────────────────────────────────────────────</span> <span class="pin" data-p="s1">1</span>
-implement-review-20261116-114335-3228   implement-review   <span class="o">waiting</span>  2026-11-16 11:49:31
+<span class="m">── waiting (1) ────────────────────────────────────────────────────────────────────────────────────────</span> <span class="pin" data-p="s1">1</span>
+lib-1   implement-review-20261116-114335-3228   implement-review   <span class="o">waiting</span>  2026-11-16 11:49:31
 
-<span class="m">── running (1) ──────────────────────────────────────────────────────────────────────────────────</span> <span class="pin" data-p="s2">2</span>
-implement-review-20261116-103146-62e8   implement-review   <span class="b">running</span>  2026-11-16 10:35:02  <span class="v">implement r1, 4s ago: Bash: uv run pytest</span> <span class="pin" data-p="s3">3</span>
+<span class="m">── running (1) ────────────────────────────────────────────────────────────────────────────────────────</span> <span class="pin" data-p="s2">2</span>
+lib-2   implement-review-20261116-103146-62e8   implement-review   <span class="b">running</span>  2026-11-16 10:35:02  <span class="v">implement r1, 4s ago: Bash: uv run pytest</span> <span class="pin" data-p="s3">3</span>
 
-<span class="m">── failed / dead (1) ────────────────────────────────────────────────────────────────────────────</span>
-implement-review-20261115-170212-91ab   implement-review   <span class="r">dead</span>     2026-11-15 17:09:44 <span class="pin" data-p="s4">4</span>
+<span class="m">── failed / dead (1) ──────────────────────────────────────────────────────────────────────────────────</span>
+lib-3   implement-review-20261115-170212-91ab   implement-review   <span class="r">dead</span>     2026-11-15 17:09:44 <span class="pin" data-p="s4">4</span>
 
-<span class="m">── done (2) ─────────────────────────────────────────────────────────────────────────────────────</span>
-implement-review-20261113-165733-714e   implement-review   <span class="g">done</span>     2026-11-13 17:04:13 <span class="pin" data-p="s5">5</span>
-implement-review-20261113-164350-cc58   implement-review   <span class="g">done</span>     2026-11-13 16:48:01</pre></div>
+<span class="m">── done (2) ───────────────────────────────────────────────────────────────────────────────────────────</span>
+-       implement-review-20261113-165733-714e   implement-review   <span class="g">done</span>     2026-11-13 17:04:13 <span class="pin" data-p="s5">5</span>
+-       implement-review-20261113-164350-cc58   implement-review   <span class="g">done</span>     2026-11-13 16:48:01</pre></div>
   <div class="notes">
     <div class="note" data-p="s1"><span class="num">1</span><p><b>waiting first</b>Runs at a gate need you, so they come first. Within a group, the newest is first.</p></div>
     <div class="note" data-p="s2"><span class="num">2</span><p><b>running</b>A run whose process is alive and whose heartbeat is fresh.</p></div>
@@ -221,6 +221,7 @@ implement-review-20261113-164350-cc58   implement-review   <span class="g">done<
 steps, agent calls and, while it waits, the gate.</p>
 <section class="card annot">
   <div class="term"><pre>run      implement-review-20261116-114335-3228
+name     lib-1
 flow     implement-review (~/Repos/floop/flows/implement_review)
 status   <span class="g">done</span>
 created  2026-11-16 11:43:35

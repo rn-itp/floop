@@ -68,7 +68,7 @@ def test_step_lines_are_printed(config):
     out = io.StringIO()
     run_id, _ = start_run(config, spec, spec.args_model(), out)
     lines = out.getvalue().splitlines()
-    assert lines[0] == f"run {run_id}"
+    assert lines[0].startswith(f"run {run_id} (toy-")
     assert [line.split()[0] for line in lines[1:]] == ["start", "step", "step"]
 
 

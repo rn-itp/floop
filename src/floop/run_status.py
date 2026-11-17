@@ -64,6 +64,7 @@ class StatusRow:
     updated_at: float
     updated: str
     activity: str
+    alias: str | None = None
 
 
 _GROUPS = (
@@ -80,7 +81,11 @@ def format_status_table(rows: list[StatusRow]) -> str:
     done, then other for any status none of those name), newest first within a group. Empty
     groups are left out."""
     width = max([_MIN_RUN_WIDTH, *(len(r.run_id) for r in rows)])
-    header = f"{'RUN':<{width}} {'FLOW':<18} {'STATUS':<8} {'UPDATED':<19}  ACTIVITY"
+    name_width = max([len("NAME"), *(len(r.alias or "-") for r in rows)])
+    header = (
+        f"{'NAME':<{name_width}} {'RUN':<{width}} {'FLOW':<18} {'STATUS':<8} "
+        f"{'UPDATED':<19}  ACTIVITY"
+    )
     lines = [header]
     known = {s for _, statuses in _GROUPS for s in statuses}
     # A status no group names is still shown, last, rather than silently dropped.
@@ -92,6 +97,9 @@ def format_status_table(rows: list[StatusRow]) -> str:
         lines.append("")
         lines.append(f"── {title} ({len(group)}) ".ljust(len(header), "─"))
         for r in group:
-            line = f"{r.run_id:<{width}} {r.flow:<18} {r.status:<8} {r.updated:<19}"
+            line = (
+                f"{r.alias or '-':<{name_width}} {r.run_id:<{width}} {r.flow:<18} "
+                f"{r.status:<8} {r.updated:<19}"
+            )
             lines.append(f"{line}  {r.activity}" if r.activity else line)
     return "\n".join(lines)
