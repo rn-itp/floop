@@ -21,7 +21,7 @@ def test_agent_call_is_listed_and_traced(ff, workdir):
     assert f"run {run_id} done" in result.stdout
 
     shown = ff("show", run_id).stdout
-    calls = shown.split("calls:\n", 1)[1].splitlines()
+    calls = shown.split("calls:\n", 1)[1].split("\ncommands:", 1)[0].splitlines()
     assert len(calls) == 1
     assert calls[0].split()[:4] == ["1", "ask", "echo", "done"]
 

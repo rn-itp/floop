@@ -18,6 +18,7 @@ from floop import aliases, db, deletion, detach, engine, graph_view
 from floop.agents.profile import ProfileError
 from floop.agents.runner import CALLS_DIR, call_stem
 from floop.agents.stream import format_trace, parse
+from floop.command_log import short_argv
 from floop.config import Config, ConfigError, factory_home, load_config
 from floop.context import FlowContext
 from floop.discovery import FlowError, args_command, find_flow, load_flow
@@ -341,10 +342,23 @@ def show(
             f"  {c.seq:>3}  {c.node:<20} {role:<22} {c.status:<11} {label:<4} {took:>8} "
             f"{cost:>8}  {c.session_id}"
         )
+    _print_commands(db.list_commands(db.open_db(engine.db_path(config)), run.id))
     if current == "waiting":
         with _clean_errors():
             payload, _ = _waiting_gate(config, run)
         _print_gate(config, run.id, payload)
+
+
+def _print_commands(commands: list[db.CommandRow]) -> None:
+    """The `commands:` section: seq, node, status, exit code, duration, argv, log path."""
+    typer.echo("commands:" if commands else "commands: none")
+    for c in commands:
+        took = "" if c.ended_at is None else format_duration(c.ended_at - c.started_at)
+        code = "" if c.exit_code is None else str(c.exit_code)
+        typer.echo(
+            f"  {c.seq:>3}  {c.node:<20} {c.status:<11} {code:>4} {took:>8}  "
+            f"{short_argv(c.argv):<60}  {c.log}"
+        )
 
 
 def _writes(config: Config, run_id: str, steps: list[db.StepRow]) -> dict[str, dict[str, Any]]:
@@ -376,6 +390,7 @@ def _show_node(config: Config, run_id: str, node: str, round_: int | None) -> No
     for line in format_step_rows(merge_gates(own, time.time())):
         typer.echo(line)
     values = _writes(config, run_id, steps).get(task_id, {})
+    _print_commands(db.list_commands(db.open_db(engine.db_path(config)), run_id, task_id))
     if not values:
         typer.echo("wrote: nothing")
         return

@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from floop.command_log import CommandLog
 from floop.config import Config, IsolationProfile
 from floop.executor import (
     Completed,
@@ -164,8 +165,14 @@ class SbxExecutor:
     agent_home = AGENT_HOME
 
     def __init__(
-        self, config: Config, isolation: str, profile: IsolationProfile, workspace: Path
+        self,
+        config: Config,
+        isolation: str,
+        profile: IsolationProfile,
+        workspace: Path,
+        commands: CommandLog | None = None,
     ) -> None:
+        self.commands = commands
         # sbx mounts real paths: /var/folders/… on macOS is really /private/var/folders/….
         self.workspace = workspace.resolve()
         self.profile = profile
@@ -187,14 +194,10 @@ class SbxExecutor:
         found = _find(self.name)
         if found is None:
             self.scratch.mkdir(parents=True, exist_ok=True)
-            done = subprocess.run(
+            done = self._sbx_recorded(
                 create_argv(
                     self.name, self.workspace, self.profile, self.scratch, self.template, protected
-                ),
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=SBX_TIMEOUT_S,
+                )
             )
             # Another run may have created it in the meantime.
             found = _find(self.name)
@@ -213,6 +216,14 @@ class SbxExecutor:
         self._sync_git_identity()
         _READY.add((self.name, tuple(expected)))
 
+    def _sbx_recorded(self, argv: list[str]) -> Completed:
+        """One of the executor's own `sbx` commands (not a query), with its output streamed to
+        the command log when there is one."""
+        record = self.commands.start(argv, self.workspace) if self.commands else None
+        return run_captured(
+            argv, self.workspace, None, None, SBX_TIMEOUT_S, f"sbx {argv[1]}", record=record
+        )
+
     def _sync_git_identity(self) -> None:
         """Commits happen in the sandbox, so it needs the identity the host uses for this
         project. Templates carry toolchains only. A value the host lacks is left unset (a
@@ -220,7 +231,9 @@ class SbxExecutor:
         for key in ("user.name", "user.email"):
             value = host_git_config(self.workspace, key)
             if value:
-                done = _sbx("exec", self.name, "git", "config", "--global", key, value)
+                done = self._sbx_recorded(
+                    ["sbx", "exec", self.name, "git", "config", "--global", key, value]
+                )
                 if done.returncode != 0:
                     raise ExecutorError(f"cannot set {key} in {self.name}: {done.stderr.strip()}")
 
@@ -235,6 +248,7 @@ class SbxExecutor:
         check_cwd(self.workspace, cwd)
         limit = self.default_timeout_s if timeout is None else timeout
         tag = str(uuid.uuid4())
+        record = self.commands.start(argv, cwd) if self.commands is not None else None
         done = run_captured(
             exec_argv(
                 self.name,
@@ -251,6 +265,7 @@ class SbxExecutor:
             limit,
             argv[0],
             kill_more=lambda: kill_tagged(self.name, tag),
+            record=record,
         )
         if done.returncode == SBX_FAILED:
             raise ExecutorError(
@@ -301,11 +316,11 @@ class SbxExecutor:
         # Unguessable: an agent (root in its sandbox) could otherwise create the folder ahead of
         # time, and `sbx cp` would then copy into it, next to a planted settings.json.
         dest = STAGE_ROOT / f"{name}-{uuid.uuid4().hex[:12]}"
-        made = _sbx("exec", self.name, "mkdir", "-p", str(STAGE_ROOT))
+        made = self._sbx_recorded(["sbx", "exec", self.name, "mkdir", "-p", str(STAGE_ROOT)])
         if made.returncode != 0:
             raise ExecutorError(f"cannot prepare {STAGE_ROOT} in {self.name}: {made.stderr}")
         # dest does not exist yet, so the folder is copied to it (not into it).
-        copied = _sbx("cp", str(folder), f"{self.name}:{dest}")
+        copied = self._sbx_recorded(["sbx", "cp", str(folder), f"{self.name}:{dest}"])
         if copied.returncode != 0:
             raise ExecutorError(f"sbx cp to {self.name} failed: {copied.stderr.strip()}")
         return dest

@@ -251,7 +251,9 @@ calls:
 
 <p class="sub" style="margin-top: 20px">Everything a run produced is in
 <code>~/.floop/runs/&lt;run&gt;/</code>: <code>calls/*.jsonl</code> (each agent call's raw transcript;
-<code>tail -f</code> one to watch it live) and <code>artifacts/</code> (<code>review-rN.md</code>,
+<code>tail -f</code> one to watch it live), <code>commands/NNN-&lt;step&gt;.log</code> (the output of each
+test, git or sandbox-setup command, written as it prints; <code>show</code> lists them under
+<code>commands:</code>) and <code>artifacts/</code> (<code>review-rN.md</code>,
 <code>diff-rN.patch</code>, <code>test-rN.txt</code>).</p>
 
 <h2 id="gate">4 · Answer the gate</h2>

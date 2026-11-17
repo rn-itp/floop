@@ -351,3 +351,19 @@ def test_parallel_branches_and_fan_out_each_have_their_own_writes(config):
     assert len(set(rounds["copy"])) == 3
     assert sorted(writes[t]["copies"][0] for t in rounds["copy"]) == [1, 2, 3]
     assert all(set(writes[t]) == {"copies"} for t in rounds["copy"])
+
+
+def test_a_command_run_in_a_node_is_recorded_with_its_task_id(config, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    spec = find_flow(config, "toy-branches")
+    args = spec.args_model(command="echo from-left", workspace=str(work))
+    run_id, outcome = start_run(config, spec, args, io.StringIO())
+    assert outcome.status == "done"
+    conn = db.open_db(config.home / "factory.db")
+    (row,) = db.list_commands(conn, run_id)
+    left = node_rounds(db.list_steps(conn, run_id))["left"][0]
+    assert (row.node, row.task_id, row.status) == ("left", left, "done")
+    assert row.argv == ["sh", "-c", "echo from-left"]
+    assert (config.home / "runs" / run_id / row.log).read_text() == "from-left\n"
+    assert row.log == "commands/001-left.log"

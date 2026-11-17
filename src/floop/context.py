@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from floop import db
 from floop.agents.runner import AgentRunner
+from floop.command_log import CommandLog
 from floop.config import Config
 from floop.executor import Executor, executor_for
 
@@ -32,7 +33,10 @@ class FlowContext:
         bound to `workspace`: the host folder it mounts (commands run in it or below)."""
         if self.config is None:
             raise ValueError("executors are only available during a run")
-        executor = executor_for(self.config, isolation, workspace)
+        commands = None
+        if self.run_id is not None and self.run_dir is not None:
+            commands = CommandLog(self.config, self.run_id, self.run_dir)
+        executor = executor_for(self.config, isolation, workspace, commands)
         executor.ensure_ready()
         if executor.sandbox is not None and self.run_id is not None:
             conn = db.open_db(self.config.home / "factory.db")
