@@ -40,7 +40,7 @@ class FlowSpec:
     """Optional `alias(args) -> str`: the name a run of this flow gets unless `--name` is given."""
 
 
-RESERVED_ARGS = ("name",)
+RESERVED_ARGS = ("name", "detach")
 """Option names floop owns on every flow; a flow's `Args` cannot have a field of that name."""
 
 
@@ -139,7 +139,8 @@ def args_command(
     name_option: bool = False,
 ) -> click.Command:
     """A click command with an option per field of `model`. With `name_option` it also has
-    floop's `--name`, and `callback` is called as `callback(args, name)` (else `callback(args)`)."""
+    floop's `--name` and `--detach`, and `callback` is called as `callback(args, name, detach)`
+    (else `callback(args)`)."""
     params: list[click.Parameter] = []
     for field_name, field in model.model_fields.items():
         option = "--" + field_name.replace("_", "-")
@@ -189,14 +190,24 @@ def args_command(
             )
         )
 
+    if name_option:
+        params.append(
+            click.Option(
+                ["--detach"],
+                is_flag=True,
+                help="Start the run in a background process, print its id and return",
+            )
+        )
+
     def invoke(**values: Any) -> None:
         run_name = values.pop("run_name", None)
+        detach = values.pop("detach", False)
         try:
             args = model.model_validate(values)
         except ValidationError as exc:
             raise click.UsageError(str(exc)) from exc
         if name_option:
-            callback(args, run_name)
+            callback(args, run_name, detach)
         else:
             callback(args)
 

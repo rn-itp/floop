@@ -81,7 +81,8 @@ this file when a decision changes; do not leave stale decisions in place.
   the name of a run of the flow unless `--name` is given (see §6, run names). implement-review
   returns its key, so `--key FF-11` runs are `ff-11`. A flow's `Args` cannot have a field named
   `name`: it is reserved for floop's `--name` option on every flow, so a flow cannot shadow it
-  (`FlowError`: "field 'name' is reserved by floop"; FF-12 reserves `detach` the same way).
+  (`FlowError`: "field 'name' is reserved by floop"). `detach` is reserved the same way, for
+  floop's `--detach` option.
 - `flows/toy_agent/` makes one Haiku call with an output schema (role `echo`), for testing agent
   calls end to end.
 - `flows/toy/` is a flow with only deterministic steps, a loop and one gate, for testing the
@@ -154,14 +155,24 @@ No background service in v1. Each command runs in the foreground and exits.
 | Command | What |
 |---|---|
 | `floop list` | every flow in `flow_paths`, sorted: name, description (the `Args` docstring) and its arguments (option, type, `required` or default, description), read from the same click command as `run <flow> --help`. A flow that cannot load is listed with `cannot load: <error>` and the exit code is 1. `run` without a flow, or `run --help`, prints names and descriptions only |
-| `floop run <flow> [flow args…] [--name <alias>]` | starts a run, streams one log line per step, exits at a gate or the end. The first line is `run <id> (<alias>)`; the gate hint is `answer with: floop respond <alias>`. `--name` is a factory option on every flow (it shows in `run <flow> --help`); an invalid one is exit 2 with one `error:` line and no run |
+| `floop run <flow> [flow args…] [--name <alias>] [--detach]` | starts a run, streams one log line per step, exits at a gate or the end. The first line is `run <id> (<alias>)`; the gate hint is `answer with: floop respond <alias>`. `--name` is a factory option on every flow (it shows in `run <flow> --help`); an invalid one is exit 2 with one `error:` line and no run. `--detach` (also a factory option) does everything up to creating the run row and folder in the foreground, then starts the run in a background process and returns (see below) |
 | `floop status` | all runs under one header (a `NAME` column before `RUN`, `-` for a run without an alias; `delete` prints the same table), grouped `waiting`, `running`, `failed / dead`, `done` (empty groups left out, newest first within a group, grouped by the displayed status), plus the last activity of an agent call that has not finished |
 | `floop show <run>` | `name <alias>` under `run`, the steps the run went through (node, times, status; one row per gate: a `waiting` step and the re-run that answered it merge into one row whose duration is the human's wait and whose status is `human: answered`, `human: waiting` or `human: <status>`, recognised by the `waiting` status alone), the agent calls (node, role, status, round, duration, cost, session id), current gate message, registered artifact paths. Opens nothing |
 | `floop show <run> --call N` | the trace of one agent call (from its stream-json file) |
-| `floop respond <run> [--set k=v…]` | answers the waiting gate, then continues the run in this terminal |
-| `floop resume <run> [--force]` | continues after a crash/kill/Ctrl-C from the last checkpoint |
+| `floop respond <run> [--set k=v…] [--detach]` | answers the waiting gate, then continues the run in this terminal (`--detach`: the checks and the answer stay in the foreground, the continuing is a background process) |
+| `floop resume <run> [--force] [--detach]` | continues after a crash/kill/Ctrl-C from the last checkpoint |
 | `floop delete <run>... [--force] [--dry-run] [--yes]`, `floop delete --older-than <age> [--include-failed] ...` | removes runs as if they never existed. Exactly one selector: run ids (any status; an unknown id is an error and nothing is deleted) or `--older-than` (`30d`, `12h`, `45m`: runs whose `updated_at` is older and whose displayed status is `done`, plus `failed`/`dead` with `--include-failed`; never `waiting` or `running`; none: `nothing to delete`). Prints the selected runs as the `status` table and `N run(s) to delete`; `--dry-run` stops there. Else asks `delete these N runs? [y/N]` (`delete this run? [y/N]` for one; `--yes` skips it; anything but y/yes is `aborted`, exit 1). Each run: the flow's `delete(ctx, state)` hook, the run folder, the run's rows in `runs`, `steps` and `calls`, and its LangGraph checkpoint thread (`delete_thread`). A running run is refused (the whole command, before deleting anything) unless `--force`, which SIGTERMs (then SIGKILLs) its process. Open agent calls are always killed first, like a resume claim (a dead run's agent may still run in its sandbox). If a flow cannot be loaded: by id the whole command is refused unless `--force`; by age that run is skipped with a warning (`skipped <id>: ...`); with `--force` it is deleted without the hook and warns that its cleanup was skipped. A raising hook deletes nothing for that run; a failing run warns (`failed <id>: ...`) and the others continue. Ends `deleted N run(s)` (`, failed M`); exit 1 if any failed or were skipped. Afterwards (only if every run was deleted) the sandboxes those runs used that no remaining run uses are removed, one `sandbox <name> removed` line each (`sbx rm --force`, then the scratch folder; a failing `sbx rm` prints `error: sbx rm <name> failed: …`, exit 1, after trying the others). `--sandboxes` removes every unused sandbox without deleting a run (alone, or after the runs when given with them; ids with `--older-than` stay refused); `--dry-run` lists the sandboxes (`sandbox <name> to remove`) and the prompt names them. Which sandboxes a run uses is the `run_sandboxes (run_id, name)` table, written when the run first makes one ready (`Executor.sandbox`, `None` for local). Only sandboxes listed by `sbx ls --json`, named `floop-…`, whose scratch folder `<home>/sandboxes/<name>` exists in this home are ever removed (not other tools' sandboxes, nor another `FLOOP_HOME`'s); sandboxes from before the table have no rows and count as unused. Without sbx or an sbx profile nothing happens, silently. Files staged in sandboxes go with them |
 | `floop graph <flow> [--open]` | a plain edge list (`review -> implement \| human_check`, from `get_graph().edges`) + Mermaid text; `--open` writes a self-contained HTML page with **vendored** mermaid.js and opens it (`open` / `xdg-open` / `wslview`) |
+
+**`--detach`.** The background process is `sys.executable -m floop.cli _drive <run-id>` (hidden
+command; `--start` for a new run, `--answer <json>` for a respond, nothing for a resume). It calls
+`engine.continue_run` like the foreground commands, so claiming, the heartbeat and kill handling
+are unchanged. It runs in its own session with stdin from `/dev/null` and stdout/stderr appended
+to `runs/<run>/run.log`, starting each part with `--- <ISO time> <run|respond|resume> (pid <pid>)`.
+The command waits (at most 10 s) until the run row carries that pid or the process exited; if it
+exited without claiming, it prints the last 20 log lines to stderr and exits 1. Output: the
+`run <id> (<alias>)` line, then `log <path>`. A detached run is still one process per run, not a
+service. Foreground runs write no `run.log`.
 
 - **Never** use LangGraph's `draw_mermaid_png()` default: it sends the graph to the mermaid.ink web
   service. Everything stays local.
@@ -602,6 +613,7 @@ class Executor(Protocol):
     calls/003-implement-r2.config/ # generated settings.json, mcp.json, plugin/skills
     calls/003-implement-r2.prompt.md # the rendered prompt
     artifacts/…                  # flow-registered, write-once files
+    run.log                      # stdout+stderr of detached processes (`--detach`), appended
 ```
 
 ## 10. The first flow: `implement-review`

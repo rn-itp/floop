@@ -80,6 +80,15 @@ def start_run(
 ) -> tuple[str, Outcome]:
     """Create the run and drive it. `name` is the alias asked for with `--name`. A taken alias
     raises db.AliasTakenError before any run row or folder exists."""
+    run_id, _ = create_run(config, spec, args, out, name)
+    return run_id, continue_run(config, run_id, out, fresh=True, expected=("running", None))
+
+
+def create_run(
+    config: Config, spec: FlowSpec, args: BaseModel, out: TextIO, name: str | None = None
+) -> tuple[str, str]:
+    """Check the agents, create the run row and folder and print `run <id> (<alias>)`, without
+    driving the run. Returns the run id and its alias."""
     check_agents(config, spec.dir)
     asked = requested_alias(spec, args, name)
     conn = db.open_db(db_path(config))
@@ -114,8 +123,9 @@ def start_run(
     else:
         raise FlowError(f"flow {spec.name}: no free fallback name after {FALLBACK_TRIES} tries")
     run_dir(config, run_id).mkdir(parents=True)
+    conn.close()
     _line(out, f"run {run_id} ({alias})")
-    return run_id, _drive(config, conn, spec, args, run_id, {}, out, ("running", None))
+    return run_id, alias
 
 
 def continue_run(
@@ -124,8 +134,10 @@ def continue_run(
     out: TextIO,
     resume_value: dict[str, Any] | None = None,
     expected: tuple[str, int | None] | None = None,
+    fresh: bool = False,
 ) -> Outcome:
-    """Drive an existing run on. `expected` is the (status, pid) the caller checked; the claim
+    """Drive an existing run on; with `fresh` it is a new run and starts from the graph's
+    beginning. `expected` is the (status, pid) the caller checked; the claim
     fails with RunClaimedError if the run changed since, so two processes never drive one run."""
     conn = db.open_db(db_path(config))
     run = db.get_run(conn, run_id)
@@ -133,7 +145,7 @@ def continue_run(
         raise KeyError(run_id)
     spec = load_flow(run.flow, run.flow_dir)
     args = spec.args_model.model_validate(json.loads(run.args_json))
-    graph_input = None if resume_value is None else Command(resume=resume_value)
+    graph_input = {} if fresh else None if resume_value is None else Command(resume=resume_value)
     claim = expected if expected is not None else (run.status, run.pid)
     return _drive(config, conn, spec, args, run_id, graph_input, out, claim)
 
