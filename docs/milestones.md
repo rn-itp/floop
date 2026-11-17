@@ -106,25 +106,83 @@ Done when:
 From here on, floop runs in a sandbox on its own repo, taking items from
 `improvements.md`.
 
-## 6. A TUI to manage runs (to refine and confirm)
+## 6. A TUI to manage runs
 
-**Status: added by Razvan on 2026-11-16; on 2026-11-17 he split it from the web UI (now
-milestone 8) and put it before the multi-repo flow. To be refined.**
+**Status: confirmed by Razvan on 2026-11-17, from the visual plan
+`tmp/milestone-6-tui-visual-plan.html` (not committed; its decisions are below).**
 
 Goal: manage everything without remembering run ids and commands, from the terminal.
 
-- **A TUI** (`floop tui`; Razvan named the tool floop on 2026-11-17) over the same SQLite state and run folders:
-  the runs (running, waiting on you, failed, done), answering gates, following an agent's
-  activity, opening artifacts and transcripts. No server and no background service: it is one
-  more foreground command, reusing what `status`, `show`, `respond` and `delete` already do.
-  Library: Textual is my suggestion (Python, and its headless test driver runs the real app).
-- **Run aliases**: a short, readable name for a run (given at `run`, or made from the flow and
-  `--key`), accepted wherever a run id is today and shown in `status`.
-- **Detached runs**: `run --detach` runs in the background and logs to a file; the TUI is where
-  you follow and answer them.
+### Decisions
 
-Aliases and `--detach` were in the combined UI milestone; keeping them here (not in the web UI)
-is my call, as the TUI is where they are first needed.
+- **`floop tui`** (Textual) is an interface only: it never runs a flow. It reads SQLite and the
+  run folders, and answering, resuming and deleting start a **detached** floop command. Closing
+  the TUI, or a bug in it, never touches a run. Starting a run stays on the command line (often
+  an agent running `run --detach`).
+- **Two screens.** The overview has two tabs, **Needs attention** (waiting, running, failed and
+  dead runs, by status then oldest update, no age filter: a failed run stays until it is resumed
+  or deleted) and **All runs** (filter, sort, search). Columns include created and updated times
+  and "cost". Counts of waiting, running and failed runs are always in the title bar.
+- **The run screen**: a navigable graph on the left, the selected node's tabs on the right
+  (**trace, commands, state, files**; **gate** and **log** where they apply), switched with
+  `[` and `]`. The graph is a compact list drawn by floop from LangGraph's nodes and edges (not
+  its ASCII art): loops as a ↺ note, branches that run together as siblings, a marker per round,
+  room for per-repo copies once milestone 7 records them. The cursor starts on the node that
+  matters (running, the open gate, the failed one, or the last); `←`/`→` pick a node's round;
+  empty tabs are greyed in place. A running node's tab follows live. An agent node's commands
+  tab includes the agent's own shell commands, from its trace.
+- **Answering a gate** is a lazygit-style popup on `a`, from anywhere on a waiting run's screen
+  or its row in the overview. The form is built from the gate schema (choices as radio buttons,
+  text as a box, `ctrl+e` for the editor); `enter` starts `floop respond <run> --detach --set …`
+  with no second confirmation. Delete and resume confirmations use the same popup.
+- **Run aliases**: `run --name`, else a default a flow may derive from its args
+  (implement-review: its key), with `-2`, `-3` … when the name is taken. An alias is accepted
+  wherever a run id is, and shown in `status`.
+- **`--detach`** on `run`, `respond` and `resume`: prints the run id and returns at once; the
+  run's output goes to a log in its run folder. Agent-friendly.
+- **Command output is written as it comes**, for every command an Executor runs (local and sbx),
+  tests included, to a log in the run folder.
+- Textual, refreshing about once a second.
+- **Not in this milestone**: starting a run from the TUI, desktop notifications (in
+  `improvements.md`), the web UI (milestone 8) and charts, per-repo copies in the graph (the data
+  comes with milestone 7).
+
+### 6.1. Groundwork (no TUI)
+
+Dogfooded with implement-review, like FF-1 to FF-10.
+
+- `--detach` on `run`, `respond` and `resume`.
+- Run aliases.
+- Command logs written live for every Executor command, local and sbx.
+- Per-node "state written", from LangGraph's checkpoint history.
+- All of it visible through `status` and `show`.
+
+Done when:
+- `floop run <flow> … --detach` prints the run id and returns while the run goes on; `status`
+  shows it running, then waiting or done; its output is in the run folder. `respond --detach`
+  and `resume --detach` do the same.
+- A run started without `--name` gets its flow's default alias (implement-review: the key), and
+  `-2` when that is taken; `--name` overrides it. `show`, `respond`, `resume` and `delete` accept
+  the alias; `status` shows it.
+- While a test command runs, its output grows in a log file in the run folder, through the local
+  executor and through sbx.
+- `show` tells, per step, which state keys it wrote, also for parallel branches and loops
+  (release-notes, implement-review), and the command logs it produced.
+
+### 6.2. The overview screen
+
+`floop tui` with Textual: Needs attention / All runs, the summary strip, the title counts;
+answer (the popup form), resume and delete from the list; refresh from SQLite about once a
+second. First version built by Claude and checked with screenshots (the flow's reviewer cannot
+see a TUI); follow-ups go through the flow. Tested with Textual's headless driver on the real
+app.
+
+### 6.3. The run screen
+
+The graph (loops, branches, rounds, room for per-repo copies); the tabs (trace, commands,
+state, files, gate, log), following live; `g` opens the browser graph with the current node
+highlighted. Built like 6.2: a first version by Claude, checked with screenshots, then
+follow-ups through the flow.
 
 ## 7. A multi-repo flow: plan, implement, review (to refine and confirm)
 
