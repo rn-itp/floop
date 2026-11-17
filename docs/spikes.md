@@ -196,3 +196,51 @@ showed the Python child running `lg_driver.py … start`, and it was killed by h
            the mount inside the VM: the host's files did not change
            git add, git commit, git worktree add still work
 ```
+
+### 23: which node, round and branch wrote which state (2026-11-17, LangGraph 1.2.20, host)
+Question for milestone 6.1: can a run's checkpoint history say exactly what each node execution
+wrote to the state, including parallel branches and loops, so `show` and the TUI can show it?
+
+`spikes/23_checkpoint_history.sh` runs the release-notes example (`docs/examples/flows`, Haiku,
+local executor) through one revise loop (`respond` revise, then approve), then
+`spikes/23_checkpoint_history.py` prints `graph.get_state_history()` oldest first, the
+`writes` table, a `Send` fan-out graph (milestone 7's shape) and the task ids of a toy graph
+whose node fails once and is resumed, with a gate. Output in `tmp/spike-out/23*.log`.
+```
+step   1 next=('authors', 'draft')                       ← the two parallel branches
+      task authors  id=68b61d54 path=('__pregel_pull', 'authors')  result={'authors': ['Ann']}
+      task draft    id=51ac7674 path=('__pregel_pull', 'draft')    result={'round': 1, 'notes': …}
+step   3 task check id=b87c1f35 interrupts=1 result={'decision': 'revise', 'note': 'Shorter.'}
+step   4 task draft id=efd14cfb                          result={'round': 2, 'notes': …}
+metadata keys: ['parents', 'source', 'step']             ← no 'writes' in 1.2.20
+Send x3: task implement_repo id=8d819221 path=('__pregel_push', 0, False) result={'done': ['console ok']}
+         task implement_repo id=d5c4f1f6 path=('__pregel_push', 1, False) result={'done': ['agents ok']}
+stream_mode="tasks":  work bf9bfb77 start / error, (resume) work bf9bfb77 start / end
+                      gate 8c1538f5 start / interrupt, (answer) gate 8c1538f5 start / end
+history:              work bf9bfb77 error=True result={'n': 2}   ← stale error, real result
+inside the node:      get_config()["metadata"]["langgraph_checkpoint_ns"] = "work:2f7b80d9-…",
+                      the same id as that task's stream events (a second run, so other ids)
+SqliteSaver.list(): pending_writes (task_id, channel, value) per checkpoint, no flow import:
+                      1 68b61d54 authors ['Ann'] · 1 51ac7674 round 1 · 1 51ac7674 notes {…}
+```
+Conclusions:
+- **Node and branch: yes, exactly.** Each checkpoint lists the tasks that ran from it, each with
+  its own id, node name and `result` (what that node returned). Parallel branches are separate
+  tasks of one step, each with only its own writes. `Send` copies of one node are separate tasks
+  too (path `('__pregel_push', i, …)`), but the `Send` argument (which repo) is not in the
+  history; it is in the `input` of the task's `stream_mode="tasks"` start event, which the
+  engine already sees.
+- **Round: not in LangGraph.** LangGraph has steps, not rounds; a node's round is its Nth
+  execution (the Nth task with that name). The flow's own `round` key is a flow concept.
+- **The task id joins it all.** The id in the engine's `stream_mode="tasks"` events is the
+  history's task id. A failed (or killed) attempt and its resumed rerun share the id, and so do
+  a gate's waiting step and the rerun that answers it: every `steps` row of one node execution
+  has the same task id. A task that failed before its rerun keeps `error=True` in the history
+  next to its real result, so the `steps` table, not the history, says how an attempt ended.
+- **No flow import needed.** `SqliteSaver.list()` gives each checkpoint's `pending_writes`
+  `(task_id, channel, value)`; dropping the `branch:*` and `__*` channels leaves exactly the
+  state keys a task wrote. So `show` can read what a node wrote even when the flow no longer
+  loads.
+- **Design impact (6.1):** store the task id on each `steps` row (and on `calls` and command
+  rows, read inside a node from `get_config()`); a step's "state written" is the pending writes
+  with its task id; a node's rounds are its distinct task ids in order.
