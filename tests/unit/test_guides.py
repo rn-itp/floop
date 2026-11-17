@@ -29,11 +29,7 @@ def test_joins_backslash_continuations():
 
 def test_ignores_comments_but_not_a_hash_inside_quotes():
     text = (
-        "```bash\n"
-        "floop list   # the flows\n"
-        "# floop status\n"
-        'floop run toy --x "a #b" # note\n'
-        "```\n"
+        '```bash\nfloop list   # the flows\n# floop status\nfloop run toy --x "a #b" # note\n```\n'
     )
     assert command_lines(text) == ["floop list", 'floop run toy --x "a #b"']
 
