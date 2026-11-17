@@ -92,13 +92,17 @@ floop show implement-review-20261116-114335-3228 --node implement   # what it wr
 ```
 
 `status` shows what each running run is doing right now. `show <run>` lists the steps, the agent
-calls (role, status, time, cost, session) and, for a waiting run, the gate and the paths of its
+calls (role, status, time, cost, session), the commands (tests, git, sandbox setup: status, exit
+code, time, command, log file) and, for a waiting run, the gate and the paths of its
 artifacts.
 
 Everything of a run is in `~/.floop/runs/<run id>/`:
 
 - `calls/*.jsonl`: the raw transcript of each agent call (`tail -f` one to watch it live), with
   `.prompt.md` (what the agent was asked) and `.stderr` next to it.
+- `commands/NNN-<step>.log`: the output of every command a step ran (the tests, git, a sandbox's
+  creation), written line by line as the command prints: `tail -f` one to watch a test run. The
+  `commands:` section of `show` lists them.
 - `artifacts/`: `review-rN.md` (the review page: outcome, tests, assumptions, findings),
   `diff-rN.patch` (the diff against the base) and `test-rN.txt` (the test output) for each round.
 

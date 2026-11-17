@@ -1,4 +1,4 @@
-# ABOUTME: The factory database (factory.db): one row per run, per executed step and per agent call.
+# ABOUTME: The factory database (factory.db): one row per run, executed step, agent call, command.
 # ABOUTME: LangGraph's checkpoint tables live in the same file, created by its SqliteSaver.
 import json
 import sqlite3
@@ -57,6 +57,20 @@ CREATE TABLE IF NOT EXISTS run_sandboxes (
     run_id TEXT NOT NULL REFERENCES runs(id),
     name TEXT NOT NULL,
     PRIMARY KEY (run_id, name)
+);
+CREATE TABLE IF NOT EXISTS commands (
+    run_id TEXT NOT NULL REFERENCES runs(id),
+    seq INTEGER NOT NULL,
+    node TEXT NOT NULL,
+    task_id TEXT,
+    argv TEXT NOT NULL,
+    cwd TEXT NOT NULL,
+    started_at REAL NOT NULL,
+    ended_at REAL,
+    status TEXT NOT NULL,
+    exit_code INTEGER,
+    log TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (run_id, seq)
 );
 """
 # Columns added after a table first shipped: (table, column, type). open_db adds them to older
@@ -443,6 +457,80 @@ def list_calls(conn: sqlite3.Connection, run_id: str) -> list[CallRow]:
     return [_call_from_row(r) for r in rows]
 
 
+@dataclass
+class CommandRow:
+    run_id: str
+    seq: int
+    node: str
+    task_id: str | None
+    argv: list[str]
+    cwd: str
+    started_at: float
+    ended_at: float | None
+    status: str
+    exit_code: int | None
+    log: str
+    """The log file, relative to the run folder."""
+
+
+_COMMAND_COLUMNS = (
+    "run_id, seq, node, task_id, argv, cwd, started_at, ended_at, status, exit_code, log"
+)
+
+
+def command_started(
+    conn: sqlite3.Connection,
+    run_id: str,
+    node: str,
+    task_id: str | None,
+    argv: list[str],
+    cwd: str,
+) -> int:
+    """Record a command before it starts; returns its seq within the run."""
+    (seq,) = conn.execute(
+        "INSERT INTO commands (run_id, seq, node, task_id, argv, cwd, started_at, status) "
+        "SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, 'running' FROM commands "
+        "WHERE run_id = ? RETURNING seq",
+        (run_id, node, task_id, json.dumps(argv), cwd, time.time(), run_id),
+    ).fetchone()
+    return seq
+
+
+def command_log_path(conn: sqlite3.Connection, run_id: str, seq: int, log: str) -> None:
+    conn.execute("UPDATE commands SET log = ? WHERE run_id = ? AND seq = ?", (log, run_id, seq))
+
+
+def command_ended(
+    conn: sqlite3.Connection, run_id: str, seq: int, status: str, exit_code: int | None
+) -> None:
+    conn.execute(
+        "UPDATE commands SET ended_at = ?, status = ?, exit_code = ? WHERE run_id = ? AND seq = ?",
+        (time.time(), status, exit_code, run_id, seq),
+    )
+
+
+def close_open_commands(conn: sqlite3.Connection, run_id: str) -> None:
+    """Mark the run's unfinished commands `interrupted` (their process died with the run)."""
+    conn.execute(
+        "UPDATE commands SET ended_at = ?, status = 'interrupted' WHERE run_id = ? AND "
+        "status = 'running'",
+        (time.time(), run_id),
+    )
+
+
+def list_commands(
+    conn: sqlite3.Connection, run_id: str, task_id: str | None = None
+) -> list[CommandRow]:
+    """The run's commands in order; only those of one node execution when `task_id` is given."""
+    sql = f"SELECT {_COMMAND_COLUMNS} FROM commands WHERE run_id = ?"
+    params: list = [run_id]
+    if task_id is not None:
+        sql += " AND task_id = ?"
+        params.append(task_id)
+    rows = conn.execute(sql + " ORDER BY seq", params).fetchall()
+    return [CommandRow(*r[:4], json.loads(r[4]), *r[5:]) for r in rows]
+
+
 def record_sandbox(conn: sqlite3.Connection, run_id: str, name: str) -> None:
     """Note that the run uses the sandbox `name` (once per run and name)."""
     conn.execute("INSERT OR IGNORE INTO run_sandboxes (run_id, name) VALUES (?, ?)", (run_id, name))
@@ -455,11 +543,11 @@ def list_run_sandboxes(conn: sqlite3.Connection) -> list[tuple[str, str]]:
 
 
 def delete_run(conn: sqlite3.Connection, run_id: str) -> None:
-    """Remove the run's rows from `calls`, `steps`, `run_sandboxes` and `runs` (not LangGraph's
-    checkpoints)."""
+    """Remove the run's rows from `calls`, `commands`, `steps`, `run_sandboxes` and `runs` (not
+    LangGraph's checkpoints)."""
     conn.execute("BEGIN IMMEDIATE")
     try:
-        for table in ("calls", "steps", "run_sandboxes"):
+        for table in ("calls", "commands", "steps", "run_sandboxes"):
             conn.execute(f"DELETE FROM {table} WHERE run_id = ?", (run_id,))
         conn.execute("DELETE FROM runs WHERE id = ?", (run_id,))
     except BaseException:

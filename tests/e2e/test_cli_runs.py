@@ -360,3 +360,28 @@ def test_show_node_errors(ff):
     both = ff("show", run_id, "--node", "step", "--call", "1", check=False)
     assert both.returncode == 2
     assert "cannot be given together" in both.stderr
+
+
+def test_show_has_no_commands_for_the_toy_flow(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    assert "commands: none" in ff("show", run_id).stdout
+
+
+def test_show_lists_the_commands_a_run_made_and_delete_removes_them(ff, ff_home, workdir):
+    result = ff("run", "toy-branches", "--command", "echo hi", "--workspace", str(workdir))
+    run_id = run_id_of(result)
+    out = ff("show", run_id).stdout
+    section = out.split("commands:")[1].splitlines()
+    assert section[0] == ""
+    row = section[1].split()
+    assert row[:3] == ["1", "left", "done"] and row[3] == "0"
+    assert "sh -c 'echo hi'" in section[1] and section[1].endswith("commands/001-left.log")
+    assert (ff_home / "runs" / run_id / "commands" / "001-left.log").read_text() == "hi\n"
+    node = ff("show", run_id, "--node", "left").stdout
+    assert "commands:" in node and "sh -c 'echo hi'" in node
+    other = ff("show", run_id, "--node", "right").stdout
+    assert "commands: none" in other
+    ff("delete", run_id, "--yes")
+    conn = db.open_db(ff_home / "factory.db")
+    assert db.list_commands(conn, run_id) == []
+    assert not (ff_home / "runs" / run_id).exists()

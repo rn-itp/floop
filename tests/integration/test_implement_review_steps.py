@@ -4,6 +4,9 @@ import subprocess
 
 import pytest
 
+from floop import db
+from floop.command_log import CommandLog
+from floop.config import Config
 from floop.executor import ExecutorTimeout, LocalExecutor
 from floop.git import run_git
 
@@ -167,3 +170,13 @@ def test_diff_ignores_external_diff_from_repo_config(project):
 def test_run_tests_times_out(project):
     with pytest.raises(ExecutorTimeout, match="timed out after 0.005 min"):
         steps.run_tests(EX, project, "sleep 5", timeout_s=0.3)
+
+
+def test_run_tests_leaves_a_command_row_and_a_log(project, tmp_path):
+    home = tmp_path / "ff-home"
+    (home / "runs" / "r1").mkdir(parents=True)
+    log = CommandLog(Config(home=home, flow_paths=[], opener=None), "r1", home / "runs" / "r1")
+    steps.run_tests(LocalExecutor(commands=log), project, "echo test-output")
+    (row,) = db.list_commands(db.open_db(home / "factory.db"), "r1")
+    assert row.status == "done" and row.argv[:2] == ["sh", "-c"]
+    assert "test-output" in (home / "runs" / "r1" / row.log).read_text()

@@ -32,6 +32,7 @@ from floop.agents.stream import (
     parse,
     summarize,
 )
+from floop.command_log import CommandLog
 from floop.config import Config
 from floop.executor import Executor, ExecutorError, executor_for, resolve_isolation
 from floop.node_state import task_id_from_namespace
@@ -273,7 +274,8 @@ class AgentRunner:
     def _prepare(self, role: str, workspace: Path) -> tuple[Profile, Executor]:
         # Checked again here: a profile may have changed since the run started.
         profile = _checked(self.config, self.flow_dir, role)
-        executor = executor_for(self.config, profile.isolation, workspace)
+        commands = CommandLog(self.config, self.run_id, self.run_dir)
+        executor = executor_for(self.config, profile.isolation, workspace, commands)
         if self.config.model_override is not None:
             profile = profile.model_copy(update={"model": self.config.model_override})
         executor.ensure_ready()

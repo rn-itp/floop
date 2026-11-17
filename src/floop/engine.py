@@ -185,6 +185,7 @@ def _drive(
     if not db.claim_run(conn, run_id, os.getpid(), *expected):
         raise RunClaimedError(f"run {run_id} was taken over by another process")
     db.close_open_steps(conn, run_id, "killed")
+    db.close_open_commands(conn, run_id)
     kill_open_calls(conn, run_id)
     stop = threading.Event()
     beat = threading.Thread(target=_heartbeat_loop, args=(config, run_id, stop), daemon=True)

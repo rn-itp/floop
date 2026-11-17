@@ -4,11 +4,15 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
+from floop import db
+from floop.command_log import CommandLog
+from floop.config import Config
 from floop.executor import ExecutorError, ExecutorTimeout, LocalExecutor
 
 pytestmark = pytest.mark.integration
@@ -193,3 +197,96 @@ def test_project_env_reaches_run_and_spawn_and_the_call_env_overrides_it(tmp_pat
 def _alive(pid: int) -> bool:
     ps = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
     return ps.returncode == 0 and not ps.stdout.strip().startswith("Z")
+
+
+@pytest.fixture
+def logged(tmp_path):
+    """A LocalExecutor with a CommandLog for run `r1`, and where its rows and logs end up."""
+    home = tmp_path / "ff-home"
+    run_dir = home / "runs" / "r1"
+    run_dir.mkdir(parents=True)
+    config = Config(home=home, flow_paths=[], opener=None)
+    work = tmp_path / "work"
+    work.mkdir()
+    executor = LocalExecutor(commands=CommandLog(config, "r1", run_dir))
+    return executor, work, run_dir, home / "factory.db"
+
+
+def rows_of(db_path):
+    return db.list_commands(db.open_db(db_path), "r1")
+
+
+def test_output_reaches_the_log_while_the_command_runs(logged):
+    executor, work, run_dir, db_path = logged
+    result = {}
+    runner = threading.Thread(
+        target=lambda: result.update(
+            done=executor.run(["sh", "-c", "echo one; sleep 2; echo two >&2"], cwd=work)
+        )
+    )
+    runner.start()
+    log = run_dir / "commands" / "001--.log"
+    deadline = time.monotonic() + 1.5
+    while time.monotonic() < deadline and not (log.exists() and "one" in log.read_text()):
+        time.sleep(0.05)
+    assert log.read_text() == "one\n"
+    assert rows_of(db_path)[0].status == "running"
+    runner.join()
+    assert log.read_text() == "one\ntwo\n"
+    (row,) = rows_of(db_path)
+    assert (row.status, row.exit_code, row.log) == ("done", 0, "commands/001--.log")
+    assert row.argv == ["sh", "-c", "echo one; sleep 2; echo two >&2"]
+    assert (row.node, row.task_id, row.cwd) == ("-", None, str(work))
+    assert (result["done"].stdout, result["done"].stderr) == ("one\n", "two\n")
+
+
+def test_a_nonzero_exit_is_done_with_its_code(logged):
+    executor, work, _, db_path = logged
+    assert executor.run(["sh", "-c", "exit 3"], cwd=work).returncode == 3
+    (row,) = rows_of(db_path)
+    assert (row.status, row.exit_code) == ("done", 3)
+
+
+def test_a_timed_out_command_is_recorded_and_its_grandchild_dies(logged):
+    executor, work, run_dir, db_path = logged
+    pidfile = work / "pid"
+    with pytest.raises(ExecutorTimeout):
+        executor.run(
+            ["sh", "-c", f"echo before; sleep 30 & echo $! > {pidfile}; wait"],
+            cwd=work,
+            timeout=0.7,
+        )
+    (row,) = rows_of(db_path)
+    assert (row.status, row.exit_code) == ("timed out", None)
+    assert row.ended_at is not None
+    assert (run_dir / row.log).read_text() == "before\n"
+    time.sleep(0.1)
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pidfile.read_text()), 0)
+
+
+def test_a_command_that_cannot_start_is_recorded_as_interrupted(logged):
+    executor, work, _, db_path = logged
+    with pytest.raises(FileNotFoundError):
+        executor.run(["no-such-command-ff"], cwd=work)
+    assert [r.status for r in rows_of(db_path)] == ["interrupted"]
+
+
+def test_commands_are_numbered_from_one(logged):
+    executor, work, run_dir, db_path = logged
+    executor.run(["true"], cwd=work)
+    executor.run(["true"], cwd=work)
+    assert [r.seq for r in rows_of(db_path)] == [1, 2]
+    assert sorted(p.name for p in (run_dir / "commands").iterdir()) == ["001--.log", "002--.log"]
+
+
+def test_stdin_is_passed_and_logged_output_is_complete(logged):
+    executor, work, run_dir, db_path = logged
+    done = executor.run(["cat"], cwd=work, stdin="a\nb")
+    assert done.stdout == "a\nb"
+    assert (run_dir / rows_of(db_path)[0].log).read_text() == "a\nb"
+
+
+def test_without_a_command_log_nothing_is_written(tmp_path):
+    LocalExecutor().run(["echo", "x"], cwd=tmp_path)
+    assert list(tmp_path.iterdir()) == []

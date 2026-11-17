@@ -343,3 +343,29 @@ def test_open_db_adds_task_id_to_older_steps_and_calls_tables(tmp_path):
     db.call_started(conn, "r", "m", None, "role", "s", resumed=False, task_id="task-1")
     assert db.list_steps(conn, "r")[-1].task_id == "task-1"
     assert db.get_call(conn, "r", 2).task_id == "task-1"
+
+
+def test_commands_are_recorded_listed_closed_and_deleted_with_the_run(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    db.create_run(conn, make_run("other", 1.0))
+    first = db.command_started(conn, "r", "verify", "t1", ["sh", "-c", "x y"], "/w")
+    second = db.command_started(conn, "r", "left", None, ["ls"], "/w")
+    assert db.command_started(conn, "other", "n", None, ["ls"], "/w") == 1
+    assert (first, second) == (1, 2)
+    db.command_log_path(conn, "r", first, "commands/001-verify.log")
+    db.command_ended(conn, "r", first, "done", 2)
+    rows = db.list_commands(conn, "r")
+    assert [(c.seq, c.node, c.task_id, c.status, c.exit_code) for c in rows] == [
+        (1, "verify", "t1", "done", 2),
+        (2, "left", None, "running", None),
+    ]
+    assert rows[0].argv == ["sh", "-c", "x y"] and rows[0].log == "commands/001-verify.log"
+    assert [c.seq for c in db.list_commands(conn, "r", task_id="t1")] == [1]
+    db.close_open_commands(conn, "r")
+    closed = db.list_commands(conn, "r")[1]
+    assert closed.status == "interrupted" and closed.ended_at is not None
+    assert db.list_commands(conn, "r")[0].status == "done"
+    db.delete_run(conn, "r")
+    assert db.list_commands(conn, "r") == []
+    assert len(db.list_commands(conn, "other")) == 1

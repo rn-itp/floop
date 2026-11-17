@@ -1,6 +1,7 @@
 # ABOUTME: Toy flow for testing the factory without an LLM: two parallel branches that join, then
-# ABOUTME: a Send fan-out of one node into copies, to check per-task state writes.
+# ABOUTME: a Send fan-out of one node into copies, to check per-task state writes and commands.
 import operator
+from pathlib import Path
 from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -14,6 +15,8 @@ class Args(BaseModel):
     """For testing: parallel branches, a join, then a fan-out of copies (no LLM)."""
 
     items: int = Field(3, description="Number of parallel copies after the join")
+    command: str = Field("", description="A shell command that `left` runs (needs --workspace)")
+    workspace: str = Field("", description="The folder `left` runs --command in")
 
 
 class State(TypedDict, total=False):
@@ -30,6 +33,9 @@ def build(ctx: FlowContext) -> StateGraph:
         return {}
 
     def left(state: State) -> State:
+        if args.command and args.workspace:
+            workspace = Path(args.workspace)
+            ctx.executor("local", workspace).run(["sh", "-c", args.command], workspace)
         return {"left": "L"}
 
     def right(state: State) -> State:

@@ -6,12 +6,14 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
 from floop import db, deletion, sbx
+from floop.command_log import CommandLog
 from floop.config import Config, IsolationProfile, ProjectSettings
 from floop.executor import ExecutorError, ExecutorTimeout, executor_for, kill_leftover
 from floop.git import run_git
@@ -291,3 +293,56 @@ def test_deleting_a_run_removes_its_unused_sandbox_and_scratch_folder_only(confi
     assert f"sandbox {ex.sandbox} removed" in deleted.stdout.splitlines()
     assert not ex.scratch.exists()
     assert ex.sandbox not in sbx_names()
+
+
+def test_output_reaches_the_command_log_while_the_command_runs(config, project, root):
+    run_dir = root / "ff-home" / "runs" / "live"
+    run_dir.mkdir(parents=True)
+    ex = executor_for(config, "rw", project, CommandLog(config, "live", run_dir))
+    ex.ensure_ready()
+    before = len(db.list_commands(db.open_db(config.home / "factory.db"), "live"))
+    result = {}
+    runner = threading.Thread(
+        target=lambda: result.update(
+            done=ex.run(["sh", "-c", "echo one; sleep 3; echo two >&2"], cwd=project)
+        )
+    )
+    runner.start()
+    rows = []
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        rows = db.list_commands(db.open_db(config.home / "factory.db"), "live")[before:]
+        if (
+            rows
+            and (run_dir / rows[0].log).exists()
+            and "one" in (run_dir / rows[0].log).read_text()
+        ):
+            break
+        time.sleep(0.1)
+    assert rows and (run_dir / rows[0].log).read_text() == "one\n"
+    assert rows[0].status == "running"
+    runner.join()
+    (row,) = db.list_commands(db.open_db(config.home / "factory.db"), "live")[before:]
+    assert (row.status, row.exit_code) == ("done", 0)
+    # The caller's command, not the `sbx exec` wrapper around it.
+    assert row.argv == ["sh", "-c", "echo one; sleep 3; echo two >&2"]
+    assert (run_dir / row.log).read_text() == "one\ntwo\n"
+    assert (result["done"].stdout, result["done"].stderr) == ("one\n", "two\n")
+
+
+def test_a_fresh_sandbox_records_its_creation_and_setup_commands(config, root):
+    fresh = root / "fresh-project"
+    fresh.mkdir()
+    subprocess.run(["git", "-C", str(fresh), "init", "-q"], check=True)
+    run_dir = root / "ff-home" / "runs" / "fresh"
+    run_dir.mkdir(parents=True)
+    sbx._READY.clear()
+    ex = executor_for(config, "rw", fresh, CommandLog(config, "fresh", run_dir))
+    ex.ensure_ready()
+    rows = db.list_commands(db.open_db(config.home / "factory.db"), "fresh")
+    assert rows[0].argv[:2] == ["sbx", "create"] and rows[0].status == "done"
+    assert (run_dir / rows[0].log).exists()
+    assert ["sbx", "exec", ex.name, "git", "config", "--global", "user.name", "FF Test"] in [
+        r.argv for r in rows
+    ]
+    assert not any(r.argv[:2] in (["sbx", "ls"], ["sbx", "secret"]) for r in rows)
