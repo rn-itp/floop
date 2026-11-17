@@ -5,12 +5,13 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
 
-from flow_factory import sbx
+from flow_factory import db, deletion, sbx
 from flow_factory.config import Config, IsolationProfile, ProjectSettings
 from flow_factory.executor import ExecutorError, ExecutorTimeout, executor_for, kill_leftover
 from flow_factory.git import run_git
@@ -260,8 +261,6 @@ def test_a_failing_kill_reports_false_instead_of_raising():
 
 
 def test_deleting_a_run_removes_its_unused_sandbox_and_scratch_folder_only(config, root):
-    from flow_factory import db, deletion
-
     project = root / "removable"
     project.mkdir()
     (project / "a.txt").write_text("x\n")
@@ -271,17 +270,24 @@ def test_deleting_a_run_removes_its_unused_sandbox_and_scratch_folder_only(confi
     run = db.RunRow("r-del", "toy", project, "h", "{}", "done", None, None, 1.0, 1.0, None)
     db.create_run(conn, run)
     db.record_sandbox(conn, "r-del", ex.sandbox)
+    conn.close()
     # The same sandbox seen from another factory home: no scratch folder there, not owned.
     other = dataclasses.replace(config, home=root / "other-home")
     assert ex.sandbox in deletion.owned_sandboxes(config)
     assert deletion.owned_sandboxes(other) == []
-    assert deletion.remove_sandboxes(other, []) == ([], [])
 
-    rows = db.list_run_sandboxes(conn)
-    remaining = [r for r in rows if r[0] != "r-del"]
-    names = deletion.sandboxes_to_remove(deletion.owned_sandboxes(config), remaining, rows)
-    assert names == [ex.sandbox]
-    removed, failures = deletion.remove_sandboxes(config, names)
-    assert (removed, failures) == ([ex.sandbox], [])
+    (config.home / "config.toml").write_text(
+        'flow_paths = []\nopener = "true"\nmin_executor = "sbx"\n[isolation.rw]\nexecutor = "sbx"\n'
+    )
+    deleted = subprocess.run(
+        [sys.executable, "-m", "flow_factory.cli", "delete", "r-del", "--force", "--yes"],
+        env={**os.environ, "FLOW_FACTORY_HOME": str(config.home)},
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=120,
+    )
+    assert deleted.returncode == 0, deleted.stderr
+    assert f"sandbox {ex.sandbox} removed" in deleted.stdout.splitlines()
     assert not ex.scratch.exists()
     assert ex.sandbox not in sbx_names()
