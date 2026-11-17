@@ -106,7 +106,27 @@ Done when:
 From here on, flow-factory runs in a sandbox on its own repo, taking items from
 `improvements.md`.
 
-## 6. A multi-repo flow: plan, implement, review (to refine and confirm)
+## 6. A TUI to manage runs (to refine and confirm)
+
+**Status: added by Razvan on 2026-11-16; on 2026-11-17 he split it from the web UI (now
+milestone 8) and put it before the multi-repo flow. To be refined.**
+
+Goal: manage everything without remembering run ids and commands, from the terminal.
+
+- **A TUI** (`flow-factory ui`, a guess at the name) over the same SQLite state and run folders:
+  the runs (running, waiting on you, failed, done), answering gates, following an agent's
+  activity, opening artifacts and transcripts. No server and no background service: it is one
+  more foreground command, reusing what `status`, `show`, `respond` and `delete` already do.
+  Library: Textual is my suggestion (Python, and its headless test driver runs the real app).
+- **Run aliases**: a short, readable name for a run (given at `run`, or made from the flow and
+  `--key`), accepted wherever a run id is today and shown in `status`.
+- **Detached runs**: `run --detach` runs in the background and logs to a file; the TUI is where
+  you follow and answer them.
+
+Aliases and `--detach` were in the combined UI milestone; keeping them here (not in the web UI)
+is my call, as the TUI is where they are first needed.
+
+## 7. A multi-repo flow: plan, implement, review (to refine and confirm)
 
 **Status: redefined by Razvan on 2026-11-16. Still to be refined and confirmed with him before
 work starts.**
@@ -163,18 +183,16 @@ gate's answer. This takes over the "Answer gates from a file" item from `improve
 - Responses from files: which files, and what marks a response (a heading, a comment tag, a
   fenced block), so that parsing them needs no agent.
 
-## 7. A UI to manage runs (to refine and confirm)
+## 8. A web UI to manage runs (to refine and confirm)
 
-**Status: added by Razvan on 2026-11-16, to be refined.**
+**Status: split from the TUI by Razvan on 2026-11-17. To be refined.**
 
-Goal: manage everything without remembering run ids and commands.
+Goal: the same management as the TUI in a browser, where rich content reads better: rendered
+review markdown, side-by-side diffs, the run graph (mermaid is vendored), links to artifacts.
+It needs a local server, which the design so far avoids ("no background service in v1"), so
+that decision comes first: who may reach it (it can answer gates), and whether it is a
+daemon or started on demand.
 
-- **A UI or TUI** over the same SQLite state: the runs (running, waiting on you, failed, done),
-  answering gates, following an agent's activity, opening artifacts and transcripts. TUI or web
-  UI: to decide.
-- **Run aliases**: a short, readable name for a run (given at `run`, or made from the flow and
-  `--key`), accepted wherever a run id is today and shown in `status`.
-- **Detached runs**: `run --detach` runs in the background and logs to a file; the UI is where
-  you follow and answer them.
 - Candidates from `improvements.md`: the daemon + web UI inbox, `show <run> --open` with the
   current node highlighted.
+- Reuse the functions the CLI and the TUI call, so the web UI adds views, not logic.
