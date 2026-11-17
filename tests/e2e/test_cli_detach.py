@@ -77,10 +77,10 @@ def test_run_detach_returns_at_once_and_the_run_goes_on(ff, ff_home, background)
 
 
 def test_respond_detach_continues_the_run_to_done(ff, ff_home, background):
-    first = ff("run", "toy")
+    first = ff("run", "toy", "--alias", "detached")
     run_id, alias = run_id_of(first), alias_of(first)
     result = ff("respond", alias, "--set", "decision=approve", "--detach")
-    assert result.stdout.splitlines()[0].startswith(f"run {run_id}")
+    assert result.stdout.splitlines()[0] == f"run {run_id} (detached)"
     settle(ff_home, run_id, background, ff, "done")
     assert " respond (pid " in (ff_home / "runs" / run_id / "run.log").read_text()
 
@@ -93,7 +93,8 @@ def test_resume_detach_continues_a_dead_run(ff, ff_home, background):
     time.sleep(1)
     os.kill(pid, signal.SIGKILL)
     wait_for(lambda: status_of(ff, run_id) == "dead")
-    ff("resume", run_id, "--detach")
+    resumed = ff("resume", run_id, "--detach")
+    assert resumed.stdout.splitlines()[0] == f"run {run_id}"
     background.append(row_pid(ff_home, run_id))
     settle(ff_home, run_id, background, ff, "waiting")
 

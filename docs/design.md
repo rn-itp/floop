@@ -78,10 +78,10 @@ this file when a decision changes; do not leave stale decisions in place.
   factory only knows that a flow may clean up after itself; implement-review's hook removes the
   run's worktree (`git worktree remove --force`, then `prune`) and keeps the branch.
 - A flow may also define `alias(args) -> str` in `flow.py` (found like `delete`; `FlowSpec.alias`):
-  the name of a run of the flow unless `--name` is given (see §6, run names). implement-review
+  the alias of a run of the flow unless `--alias` is given (see §6, run aliases). implement-review
   returns its key, so `--key FF-11` runs are `ff-11`. A flow's `Args` cannot have a field named
-  `name`: it is reserved for floop's `--name` option on every flow, so a flow cannot shadow it
-  (`FlowError`: "field 'name' is reserved by floop"). `detach` is reserved the same way, for
+  `alias`: it is reserved for floop's `--alias` option on every flow, so a flow cannot shadow it
+  (`FlowError`: "field 'alias' is reserved by floop"). `detach` is reserved the same way, for
   floop's `--detach` option.
 - `flows/toy_agent/` makes one Haiku call with an output schema (role `echo`), for testing agent
   calls end to end.
@@ -157,7 +157,7 @@ No background service in v1. Each command runs in the foreground and exits.
 | Command | What |
 |---|---|
 | `floop list` | every flow in `flow_paths`, sorted: name, description (the `Args` docstring) and its arguments (option, type, `required` or default, description), read from the same click command as `run <flow> --help`. A flow that cannot load is listed with `cannot load: <error>` and the exit code is 1. `run` without a flow, or `run --help`, prints names and descriptions only |
-| `floop run <flow> [flow args…] [--name <alias>] [--detach]` | starts a run, streams one log line per step, exits at a gate or the end. The first line is `run <id> (<alias>)`; the gate hint is `answer with: floop respond <alias>`. `--name` is a factory option on every flow (it shows in `run <flow> --help`); an invalid one is exit 2 with one `error:` line and no run. `--detach` (also a factory option) does everything up to creating the run row and folder in the foreground, then starts the run in a background process and returns (see below) |
+| `floop run <flow> [flow args…] [--alias <alias>] [--detach]` | starts a run, streams one log line per step, exits at a gate or the end. The first line is `run <id> (<alias>)`, or `run <id>` without an alias; the gate hint is `answer with: floop respond <alias or id>`. `--alias` is a factory option on every flow (it shows in `run <flow> --help`); an invalid one is exit 2 with one `error:` line and no run. `--detach` (also a factory option) does everything up to creating the run row and folder in the foreground, then starts the run in a background process and returns (see below) |
 | `floop status` | all runs under one header (a `NAME` column before `RUN`, `-` for a run without an alias; `delete` prints the same table), grouped `waiting`, `running`, `failed / dead`, `done` (empty groups left out, newest first within a group, grouped by the displayed status), plus the last activity of an agent call that has not finished |
 | `floop show <run>` | `name <alias>` under `run`, the steps the run went through (node, times, status; one row per gate: a `waiting` step and the re-run that answered it merge into one row whose duration is the human's wait and whose status is `human: answered`, `human: waiting` or `human: <status>`, recognised by the `waiting` status alone; each line ends with `wrote: key, key` for the state keys that node execution wrote, a gate's row showing what the answering rerun wrote), the agent calls (node, role, status, round, duration, cost, session id), the commands the run made (`commands:`, or `commands: none`: seq, node, status, exit code, duration, the argv shortened to 60 characters, the log path relative to the run folder; see §8), current gate message, registered artifact paths. Opens nothing |
 | `floop show <run> --call N` | the trace of one agent call (from its stream-json file) |
@@ -186,12 +186,12 @@ service. Foreground runs write no `run.log`.
 - Run aliases: a run has an optional short name (`runs.alias`, a unique index; runs from before
   have none). Format: lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit,
   at most 40 characters; stored and looked up lowercase. It comes from, first that applies:
-  `--name`; the flow's `alias(args)` (lowercased; still invalid is a flow bug: the run refuses to
-  start with an `error:` naming the flow); else `<flow>-<YYYYMMDD>-<4 hex>`. A name any existing
-  run has (whatever its status) refuses the run: exit 1, `error: name <alias> is taken by run
-  <id>; choose another with --name`, no row or folder; there are no `-2` suffixes. Only the random
-  fallback is drawn again on a clash. The insert relies on the unique index, so two runs started
-  at once cannot both get a name. Deleting a run frees its name. `show`, `respond`, `resume` and
+  `--alias`; the flow's `alias(args)` (lowercased; still invalid is a flow bug: the run refuses to
+  start with an `error:` naming the flow); else none: the run is known by its id only and shows
+  `-` (Razvan: an id-like alias next to the id adds nothing). An alias any existing run has
+  (whatever its status) refuses the run: exit 1, `error: alias <alias> is taken by run <id>;
+  choose another with --alias`, no row or folder; there are no `-2` suffixes. The insert relies on the unique index, so two runs started
+  at once cannot both get an alias. Deleting a run frees its alias. `show`, `respond`, `resume` and
   `delete` accept a run id or an alias: an exact id first, then an alias; unknown stays
   `error: unknown run <ref>`. `src/floop/aliases.py` holds the pure rules.
 - Exit codes: 0 when the run stops at a gate or is done, 1 when it failed or a command refuses,

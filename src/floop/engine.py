@@ -48,16 +48,18 @@ def run_dir(config: Config, run_id: str):
     return config.home / "runs" / run_id
 
 
+def run_line(run_id: str, alias: str | None) -> str:
+    """`run <id> (<alias>)`, or `run <id>` for a run without an alias."""
+    return f"run {run_id} ({alias})" if alias else f"run {run_id}"
+
+
 def new_run_id(flow: str) -> str:
     return f"{flow}-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
 
 
-FALLBACK_TRIES = 20
-
-
 def requested_alias(spec: FlowSpec, args: BaseModel, name: str | None) -> str | None:
-    """The alias asked for: `--name`, else the flow's `alias(args)`; None when neither (the
-    random fallback then applies). A flow's alias that is not valid is a flow bug."""
+    """The alias asked for: `--alias`, else the flow's `alias(args)`; None when neither (the run
+    then has no alias). A flow's alias that is not valid is a flow bug."""
     if name is not None:
         return aliases.normalise(name)
     if spec.alias is None:
@@ -78,7 +80,7 @@ def requested_alias(spec: FlowSpec, args: BaseModel, name: str | None) -> str | 
 def start_run(
     config: Config, spec: FlowSpec, args: BaseModel, out: TextIO, name: str | None = None
 ) -> tuple[str, Outcome]:
-    """Create the run and drive it. `name` is the alias asked for with `--name`. A taken alias
+    """Create the run and drive it. `name` is the alias asked for with `--alias`. A taken alias
     raises db.AliasTakenError before any run row or folder exists."""
     run_id, _ = create_run(config, spec, args, out, name)
     return run_id, continue_run(config, run_id, out, fresh=True, expected=("running", None))
@@ -90,41 +92,30 @@ def create_run(
     """Check the agents, create the run row and folder and print `run <id> (<alias>)`, without
     driving the run. Returns the run id and its alias."""
     check_agents(config, spec.dir)
-    asked = requested_alias(spec, args, name)
+    alias = requested_alias(spec, args, name)
     conn = db.open_db(db_path(config))
     run_id = new_run_id(spec.name)
     now = time.time()
-    for _ in range(FALLBACK_TRIES):
-        alias = asked or aliases.fallback_name(
-            spec.name, datetime.now().date(), secrets.token_hex(2)
-        )
-        try:
-            db.create_run(
-                conn,
-                db.RunRow(
-                    id=run_id,
-                    flow=spec.name,
-                    flow_dir=spec.dir,
-                    flow_hash=flow_hash(spec.dir),
-                    args_json=args.model_dump_json(),
-                    status="running",
-                    pid=None,
-                    heartbeat_at=None,
-                    created_at=now,
-                    updated_at=now,
-                    error=None,
-                    alias=alias,
-                ),
-            )
-            break
-        except db.AliasTakenError:
-            if asked:
-                raise
-    else:
-        raise FlowError(f"flow {spec.name}: no free fallback name after {FALLBACK_TRIES} tries")
+    db.create_run(
+        conn,
+        db.RunRow(
+            id=run_id,
+            flow=spec.name,
+            flow_dir=spec.dir,
+            flow_hash=flow_hash(spec.dir),
+            args_json=args.model_dump_json(),
+            status="running",
+            pid=None,
+            heartbeat_at=None,
+            created_at=now,
+            updated_at=now,
+            error=None,
+            alias=alias,
+        ),
+    )
     run_dir(config, run_id).mkdir(parents=True)
     conn.close()
-    _line(out, f"run {run_id} ({alias})")
+    _line(out, run_line(run_id, alias))
     return run_id, alias
 
 

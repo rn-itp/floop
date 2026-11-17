@@ -136,9 +136,9 @@ def test_list_flows_survives_a_broken_flow(tmp_path):
     ]
 
 
-def test_a_flow_with_a_name_argument_is_refused(tmp_path):
-    make_flow(tmp_path, "shadow", VALID_FLOW.replace("label", "name"))
-    with pytest.raises(FlowError, match="field 'name' is reserved by floop"):
+def test_a_flow_with_an_alias_argument_is_refused(tmp_path):
+    make_flow(tmp_path, "shadow", VALID_FLOW.replace("label", "alias"))
+    with pytest.raises(FlowError, match="field 'alias' is reserved by floop"):
         find_flow(config_for(tmp_path), "shadow")
 
 

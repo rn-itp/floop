@@ -96,7 +96,7 @@ class AliasTakenError(Exception):
     def __init__(self, alias: str, run_id: str | None):
         self.alias = alias
         self.run_id = run_id
-        super().__init__(f"name {alias} is taken by run {run_id}; choose another with --name")
+        super().__init__(f"alias {alias} is taken by run {run_id}; choose another with --alias")
 
 
 @dataclass
