@@ -34,6 +34,12 @@ class FlowContext:
             raise ValueError("executors are only available during a run")
         executor = executor_for(self.config, isolation, workspace)
         executor.ensure_ready()
+        if executor.sandbox is not None and self.run_id is not None:
+            conn = db.open_db(self.config.home / "factory.db")
+            try:
+                db.record_sandbox(conn, self.run_id, executor.sandbox)
+            finally:
+                conn.close()
         return executor
 
     def write_artifact(self, name: str, content: str | bytes) -> str:

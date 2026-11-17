@@ -232,3 +232,16 @@ def test_call_pid_stores_the_executor_kill_ref(tmp_path):
     ref = {"executor": "sbx", "sandbox": "ff-x", "tag": "t1"}
     db.call_pid(conn, "r", seq, 4242, kill_ref=ref)
     assert db.get_call(conn, "r", seq).kill_ref == ref
+
+
+def test_run_sandboxes_are_recorded_once_per_run_and_name_and_removed_with_the_run(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    for run_id in ("a", "b"):
+        db.create_run(conn, make_run(run_id, 1.0))
+    db.record_sandbox(conn, "a", "ff-x")
+    db.record_sandbox(conn, "a", "ff-x")
+    db.record_sandbox(conn, "a", "ff-y")
+    db.record_sandbox(conn, "b", "ff-x")
+    assert db.list_run_sandboxes(conn) == [("a", "ff-x"), ("a", "ff-y"), ("b", "ff-x")]
+    db.delete_run(conn, "a")
+    assert db.list_run_sandboxes(conn) == [("b", "ff-x")]

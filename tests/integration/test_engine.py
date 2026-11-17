@@ -216,3 +216,44 @@ def test_any_shell_allowed_with_the_flag_or_in_a_sandbox(ff_home, tmp_path):
     )
     (ff_home / "config.toml").write_text(sandboxed)
     check_agents(load_config(ff_home), flows / "toy_agent")
+
+
+CALLS_EXECUTOR_FLOW = """
+from pathlib import Path
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel
+
+
+class Args(BaseModel):
+    workspace: Path
+
+
+class State(TypedDict, total=False):
+    out: str
+
+
+def build(ctx):
+    def node(state):
+        executor = ctx.executor("local", ctx.args.workspace)
+        return {"out": executor.run(["echo", "hi"], ctx.args.workspace).stdout}
+
+    graph = StateGraph(State)
+    graph.add_node("node", node)
+    graph.add_edge(START, "node")
+    graph.add_edge("node", END)
+    return graph
+"""
+
+
+def test_a_local_executor_records_no_sandbox(ff_home, tmp_path):
+    (tmp_path / "ex").mkdir()
+    (tmp_path / "ex" / "flow.py").write_text(CALLS_EXECUTOR_FLOW)
+    work = tmp_path / "work"
+    work.mkdir()
+    config = load_config(ff_home)
+    spec = load_flow("ex", tmp_path / "ex")
+    run_id, outcome = start_run(config, spec, spec.args_model(workspace=work), io.StringIO())
+    assert outcome.status == "done"
+    assert db.list_run_sandboxes(db.open_db(config.home / "factory.db")) == []

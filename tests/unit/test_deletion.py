@@ -11,6 +11,7 @@ from flow_factory.deletion import (
     needs_force,
     parse_age,
     pick_by_id,
+    sandboxes_to_remove,
     select_older_than,
 )
 from flow_factory.run_status import StatusRow
@@ -94,3 +95,40 @@ def test_a_running_run_refuses_everything_without_force():
     with pytest.raises(DeleteRefused, match="run c is running; stop it first, or use --force"):
         pick_by_id(RUNS, ["a", "c"], status_of, force=False)
     assert [r.id for r in pick_by_id(RUNS, ["a", "c"], status_of, force=True)] == ["a", "c"]
+
+
+OWNED = ["ff-a", "ff-b", "ff-c"]
+
+
+def test_unused_owned_sandboxes_are_all_selected_without_deleted_rows():
+    assert sandboxes_to_remove(OWNED, [("r1", "ff-a")]) == ["ff-b", "ff-c"]
+
+
+def test_no_rows_at_all_means_all_owned_are_unused():
+    assert sandboxes_to_remove(OWNED, []) == OWNED
+
+
+def test_a_sandbox_used_by_a_remaining_run_stays():
+    assert sandboxes_to_remove(OWNED, [("r1", "ff-a"), ("r2", "ff-b")], [("r3", "ff-a")]) == []
+
+
+def test_a_run_delete_selects_only_the_deleted_runs_sandboxes():
+    rows = sandboxes_to_remove(OWNED, [("r1", "ff-c")], [("r2", "ff-a"), ("r2", "ff-c")])
+    assert rows == ["ff-a"]
+
+
+def test_an_old_sandbox_without_rows_is_not_touched_by_a_run_delete():
+    assert sandboxes_to_remove(OWNED, [], [("r2", "ff-a")]) == ["ff-a"]
+
+
+def test_names_that_are_not_owned_are_never_selected():
+    assert sandboxes_to_remove(["ff-a"], [], [("r", "ff-a"), ("r", "af-agents")]) == ["ff-a"]
+    assert sandboxes_to_remove([], [], [("r", "ff-a")]) == []
+
+
+def test_two_deleted_runs_sharing_a_sandbox_select_it_once():
+    assert sandboxes_to_remove(["ff-a"], [], [("r1", "ff-a"), ("r2", "ff-a")]) == ["ff-a"]
+
+
+def test_an_empty_deleted_set_selects_nothing():
+    assert sandboxes_to_remove(OWNED, [], []) == []

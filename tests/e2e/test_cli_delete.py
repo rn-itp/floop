@@ -198,3 +198,25 @@ def test_nothing_older_prints_nothing_to_delete(ff):
 def test_usage_errors(ff, args, message):
     result = ff("delete", *args, check=False)
     assert result.returncode == 2 and message in result.stderr
+
+
+def test_sandboxes_alone_on_a_home_without_any_removes_nothing(ff):
+    result = ff("delete", "--sandboxes", "--yes")
+    assert result.stdout == "nothing to delete\n"
+
+
+def test_sandboxes_dry_run_prints_nothing_to_remove(ff):
+    result = ff("delete", "--sandboxes", "--dry-run")
+    assert result.stdout == "nothing to delete\n"
+
+
+def test_sandboxes_with_ids_deletes_the_runs(ff):
+    run_id = run_id_of(ff("run", "toy").stdout)
+    done = ff("delete", run_id, "--sandboxes", "--yes")
+    assert done.stdout.endswith("deleted 1 run(s)\n")
+    assert run_id not in listed(ff)
+
+
+def test_sandboxes_does_not_allow_ids_with_older_than(ff):
+    result = ff("delete", "x", "--older-than", "30d", "--sandboxes", check=False)
+    assert result.returncode == 2 and "not both or neither" in result.stderr

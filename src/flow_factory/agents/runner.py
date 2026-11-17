@@ -276,6 +276,8 @@ class AgentRunner:
         if self.config.model_override is not None:
             profile = profile.model_copy(update={"model": self.config.model_override})
         executor.ensure_ready()
+        if executor.sandbox is not None:
+            db.record_sandbox(self._db(), self.run_id, executor.sandbox)
         return profile, executor
 
     def _compact(

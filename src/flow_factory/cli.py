@@ -18,6 +18,7 @@ from flow_factory.agents.stream import format_trace, parse
 from flow_factory.config import Config, ConfigError, factory_home, load_config
 from flow_factory.context import FlowContext
 from flow_factory.discovery import FlowError, args_command, find_flow, load_flow
+from flow_factory.executor import ExecutorError
 from flow_factory.flow_hash import flow_hash
 from flow_factory.gate import AnswerError, parse_set_args, resolve_schema, validate_answer
 from flow_factory.listing import format_listing, list_flows
@@ -382,12 +383,18 @@ def delete(
         bool, typer.Option("--dry-run", help="List the runs, delete nothing")
     ] = False,
     yes: Annotated[bool, typer.Option("--yes", help="Do not ask for confirmation")] = False,
+    sandboxes: Annotated[
+        bool,
+        typer.Option("--sandboxes", help="Also remove every sandbox of this home that no run uses"),
+    ] = False,
 ) -> None:
     """Delete runs entirely (their folder, database rows, checkpoints and the flows' own cleanup),
-    named by id or picked by age."""
+    named by id or picked by age, and the sandboxes they used that no other run uses."""
     if include_failed and older_than is None:
         _fail("--include-failed needs --older-than", code=2)
-    if bool(run_ids) == (older_than is not None):
+    if bool(run_ids) and older_than is not None:
+        _fail("give run ids or --older-than, not both or neither", code=2)
+    if not run_ids and older_than is None and not sandboxes:
         _fail("give run ids or --older-than, not both or neither", code=2)
     age_s = 0.0
     if older_than is not None:
@@ -397,38 +404,82 @@ def delete(
             _fail(str(exc), code=2)
     config = _config()
     conn = db.open_db(engine.db_path(config))
+    chosen = deletion.Selection()
     try:
         by_id = {r.id: r for r in db.list_runs(conn)}
         if run_ids:
             runs = deletion.pick_by_id(by_id, run_ids, _status, force)
-        else:
+        elif older_than is not None:
             rows = _status_rows(conn, list(by_id.values()))
             picked = deletion.select_older_than(rows, time.time(), age_s, include_failed)
             runs = [by_id[r.run_id] for r in picked]
+        else:
+            runs = []
         chosen = deletion.load_flows(runs, force, refuse=bool(run_ids))
         for warning in chosen.warnings:
             typer.echo(warning, err=True)
-        if not chosen.runs:
+        ids = {r.id for r in chosen.runs}
+        sandbox_rows = db.list_run_sandboxes(conn)
+        deleted_rows = [r for r in sandbox_rows if r[0] in ids]
+        owned = deletion.owned_sandboxes(config)
+        to_remove = deletion.sandboxes_to_remove(
+            owned,
+            [r for r in sandbox_rows if r[0] not in ids],
+            None if sandboxes else deleted_rows,
+        )
+        if not chosen.runs and not to_remove:
             typer.echo("nothing to delete")
             raise typer.Exit(1 if chosen.skipped else 0)
-        typer.echo(format_status_table(_status_rows(conn, chosen.runs)))
-    except deletion.DeleteRefused as exc:
+        if chosen.runs:
+            typer.echo(format_status_table(_status_rows(conn, chosen.runs)))
+    except (deletion.DeleteRefused, ExecutorError) as exc:
         _fail(str(exc))
     finally:
         conn.close()
     count = len(chosen.runs)
-    typer.echo(f"\n{count} run(s) to delete")
+    if count:
+        typer.echo(f"\n{count} run(s) to delete")
+    for name in to_remove:
+        typer.echo(f"sandbox {name} to remove")
     if dry_run:
         return
     if not yes:
-        question = "delete this run? [y/N]" if count == 1 else f"delete these {count} runs? [y/N]"
-        if not deletion.is_yes(typer.prompt(question, default="", show_default=False)):
+        if count and to_remove:
+            what = f"{count} run(s) and {len(to_remove)} sandbox(es)"
+        elif count:
+            what = "this run" if count == 1 else f"these {count} runs"
+        else:
+            what = "this sandbox" if len(to_remove) == 1 else f"these {len(to_remove)} sandboxes"
+        verb = "remove" if not count else "delete"
+        if not deletion.is_yes(
+            typer.prompt(f"{verb} {what}? [y/N]", default="", show_default=False)
+        ):
             typer.echo("aborted", err=True)
             raise typer.Exit(1)
-    deleted, failures = deletion.delete_runs(config, chosen, _status)
-    for failure in failures:
-        typer.echo(failure, err=True)
-    typer.echo(f"deleted {deleted} run(s)" + (f", failed {len(failures)}" if failures else ""))
+    failures: list[str] = []
+    if count:
+        deleted, failures = deletion.delete_runs(config, chosen, _status)
+        for failure in failures:
+            typer.echo(failure, err=True)
+        typer.echo(f"deleted {deleted} run(s)" + (f", failed {len(failures)}" if failures else ""))
+    if not failures and to_remove:
+        conn = db.open_db(engine.db_path(config))
+        try:
+            remaining = db.list_run_sandboxes(conn)
+        finally:
+            conn.close()
+        try:
+            now = deletion.sandboxes_to_remove(
+                deletion.owned_sandboxes(config), remaining, None if sandboxes else deleted_rows
+            )
+            removed, sandbox_failures = deletion.remove_sandboxes(config, now)
+        except ExecutorError as exc:
+            removed, sandbox_failures = [], [f"error: {exc}"]
+        for name in removed:
+            typer.echo(f"sandbox {name} removed")
+        for failure in sandbox_failures:
+            typer.echo(failure, err=True)
+        failures += sandbox_failures
     if failures or chosen.skipped:
         raise typer.Exit(1)
 

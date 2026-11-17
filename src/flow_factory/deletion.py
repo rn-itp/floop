@@ -6,13 +6,13 @@ import signal
 import sqlite3
 import subprocess
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from flow_factory import db, engine
+from flow_factory import db, engine, sbx
 from flow_factory.config import Config
 from flow_factory.context import FlowContext
 from flow_factory.discovery import FlowSpec, load_flow
@@ -21,6 +21,44 @@ from flow_factory.run_status import StatusRow, pid_alive
 KILL_GRACE_S = 5.0
 # How long to wait for another process that holds factory.db.
 DB_TIMEOUT_S = 30.0
+
+
+def sandboxes_to_remove(
+    owned: Iterable[str],
+    remaining_rows: Iterable[tuple[str, str]],
+    deleted_rows: Iterable[tuple[str, str]] | None = None,
+) -> list[str]:
+    """The owned sandboxes no remaining run uses (rows are (run_id, name)). With `deleted_rows`
+    (a run delete) only those the deleted runs used; without, every unused one."""
+    used = {name for _, name in remaining_rows}
+    candidates = None if deleted_rows is None else {name for _, name in deleted_rows}
+    return [
+        name
+        for name in dict.fromkeys(owned)
+        if name not in used and (candidates is None or name in candidates)
+    ]
+
+
+def uses_sbx(config: Config) -> bool:
+    return any(p.executor == "sbx" for p in config.isolation.values())
+
+
+def owned_sandboxes(config: Config) -> list[str]:
+    """This home's sandboxes; empty (and sbx never called) when no isolation profile uses sbx."""
+    return sbx.owned_sandboxes(config.home) if uses_sbx(config) else []
+
+
+def remove_sandboxes(config: Config, names: Sequence[str]) -> tuple[list[str], list[str]]:
+    """Remove each sandbox; one failure does not stop the others. Returns the names removed and
+    a message per failure."""
+    removed, failures = [], []
+    for name in names:
+        try:
+            sbx.remove_sandbox(config.home, name)
+            removed.append(name)
+        except Exception as exc:
+            failures.append(f"error: {exc}")
+    return removed, failures
 
 
 class DeleteRefused(Exception):
