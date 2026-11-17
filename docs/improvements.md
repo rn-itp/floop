@@ -29,3 +29,5 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
   budget: continue or abort?") instead of failing. Low priority on a subscription, where cost is
   notional. Check first that the CLI still has a turn limit (`--max-turns` is not in
   `claude --help` on 2.1.322).
+- **Desktop notifications** when a run waits at a gate, fails or finishes (opt-in in
+  `config.toml`). Milestone 6 keeps notifications inside the TUI.
