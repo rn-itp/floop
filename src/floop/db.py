@@ -303,6 +303,15 @@ def list_steps(conn: sqlite3.Connection, run_id: str) -> list[StepRow]:
     return [StepRow(*r) for r in rows]
 
 
+def list_all_steps(conn: sqlite3.Connection) -> list[StepRow]:
+    """Every run's step rows, by run id then seq."""
+    rows = conn.execute(
+        "SELECT run_id, seq, node, started_at, ended_at, status, task_id FROM steps "
+        "ORDER BY run_id, seq"
+    ).fetchall()
+    return [StepRow(*r) for r in rows]
+
+
 def last_finished_step(
     conn: sqlite3.Connection, run_id: str, node: str
 ) -> tuple[str, float] | None:
@@ -454,6 +463,12 @@ def list_calls(conn: sqlite3.Connection, run_id: str) -> list[CallRow]:
     rows = conn.execute(
         f"SELECT {_CALL_COLUMNS} FROM calls WHERE run_id = ? ORDER BY seq", (run_id,)
     ).fetchall()
+    return [_call_from_row(r) for r in rows]
+
+
+def list_all_calls(conn: sqlite3.Connection) -> list[CallRow]:
+    """Every run's calls, by run id then seq."""
+    rows = conn.execute(f"SELECT {_CALL_COLUMNS} FROM calls ORDER BY run_id, seq").fetchall()
     return [_call_from_row(r) for r in rows]
 
 

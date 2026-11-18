@@ -1,0 +1,457 @@
+# ABOUTME: The `floop tui` overview: Needs attention / All runs tables refreshed from factory.db
+# ABOUTME: every second, title counts, the summary strip, and keys that start floop commands.
+import os
+import subprocess
+import time
+from dataclasses import dataclass
+
+from rich.text import Text
+from textual import work
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal
+from textual.widgets import DataTable, Input, Static
+
+from floop import db, deletion, engine
+from floop.config import Config
+from floop.discovery import FlowError
+from floop.gate_form import delete_argv, form_fields, respond_argv, resume_argv
+from floop.overview import (
+    SORT_KEYS,
+    OverviewRow,
+    Summary,
+    ago,
+    cost_text,
+    created_text,
+    filter_rows,
+    load_rows,
+    needs_attention,
+    short_duration,
+    sort_rows,
+    status_text,
+    summarise,
+    title_counts,
+)
+from floop.run_status import run_display_status
+from floop.tui.popups import ALL, AnswerScreen, ConfirmScreen, FilterScreen, HelpScreen
+
+REFRESH_S = 1.0
+COLUMNS = (
+    ("alias", "ALIAS"),
+    ("flow", "FLOW"),
+    ("status", "STATUS"),
+    ("node", "NODE"),
+    ("created", "CREATED"),
+    ("updated", "UPDATED"),
+    ("rnd", "RND"),
+    ("time", "TIME"),
+    ("cost", "COST"),
+)
+RIGHT_ALIGNED = ("updated", "rnd", "time", "cost")
+STATUSES = ("waiting", "running", "failed", "dead", "asleep", "done")
+# All runs' age filter: label → seconds (None: any age). The summary strip covers the same period.
+AGES = {"1d": 86400.0, "7d": 7 * 86400.0, "30d": 30 * 86400.0, ALL: None}
+PERIOD_TITLES = {"1d": "Last day", "7d": "Last 7 days", "30d": "Last 30 days", ALL: "All time"}
+ATTENTION, ALL_RUNS = 0, 1
+KEYS = (
+    "a answer  r resume  d delete  w next-waiting  / search  f filter  s sort  [ ] tab  "
+    "? help  q quit"
+)
+
+
+@dataclass
+class Filters:
+    flow: str = ALL
+    status: str = ALL
+    age: str = "7d"
+    search: str = ""
+    sort: str = "updated"
+    descending: bool = True
+
+
+STATUS_STYLES = {
+    "waiting": "bold yellow",
+    "running": "cyan",
+    "failed": "red",
+    "dead": "red",
+    "done": "green",
+    "asleep": "blue",
+}
+
+
+def name_cell(row: OverviewRow) -> Text:
+    """The alias; a run without one shows its id without the flow prefix (the FLOW column has
+    it), dimmed."""
+    if row.alias:
+        return Text(row.alias)
+    return Text(row.run_id.removeprefix(f"{row.flow}-"), style="dim")
+
+
+def cells(row: OverviewRow, now: float) -> tuple[Text, ...]:
+    def right(text: str) -> Text:
+        return Text(text, justify="right")
+
+    return (
+        name_cell(row),
+        Text(row.flow),
+        Text(status_text(row.status), style=STATUS_STYLES.get(row.status, "")),
+        Text(row.node),
+        Text(created_text(row.created_at)),
+        right(ago(now - row.updated_at)),
+        right("" if row.rounds is None else str(row.rounds)),
+        right(short_duration(row.time_s)),
+        right(cost_text(row.cost)),
+    )
+
+
+def summary_text(s: Summary) -> str:
+    cost = "-" if s.cost is None else f"${s.cost:.2f}"
+    first = (
+        f"runs {s.runs} (✓ {s.done} ✗ {s.failed} ● {s.waiting})   "
+        f"agent time {short_duration(s.agent_time_s)}   cost {cost}   "
+        f"gates answered {s.gates_answered}"
+    )
+    slowest = (
+        "-"
+        if s.slowest_node is None
+        else (f"{s.slowest_node[0]} {short_duration(s.slowest_node[1])}")
+    )
+    most = "-" if s.most_rounds is None else f"{s.most_rounds[0]} ({s.most_rounds[1]})"
+    return f"{first}\nslowest step on average: {slowest}   ·   most rounds: {most}"
+
+
+class SearchInput(Input):
+    BINDINGS = [Binding("escape", "app.clear_search", "Clear")]
+
+
+class FloopApp(App):
+    """The overview of every run. It reads factory.db through one connection and starts floop
+    commands for the actions; it never runs a flow."""
+
+    TITLE = "floop"
+    CSS = """
+    Screen { layout: vertical; }
+    #titlebar, #tabbar { height: 1; }
+    #titlebar { background: $panel; }
+    #logo { width: auto; text-style: bold; padding: 0 1; }
+    #counts { width: 1fr; text-align: right; padding: 0 1; }
+    #tabline { width: auto; padding: 0 1; }
+    #filters { width: 1fr; text-align: right; padding: 0 1; color: $text-muted; }
+    #search { display: none; }
+    #search.shown { display: block; }
+    #runs { height: 1fr; border: round $primary-darken-2; }
+    #summary { height: 4; border: round $primary-darken-2; padding: 0 1; }
+    #keys { height: 1; color: $text-muted; padding: 0 1; }
+    ModalScreen { align: center middle; }
+    #dialog {
+        width: 80; height: auto; max-height: 90%; border: round $accent; padding: 1 2;
+        background: $surface;
+    }
+    .field { height: auto; margin-bottom: 1; }
+    .field-name { width: 10; padding-top: 1; }
+    RadioSet { layout: horizontal; width: 1fr; }
+    RadioSet > RadioButton { width: auto; margin-right: 2; }
+    .field Input, .field Select { width: 1fr; }
+    #footnote { color: $text-muted; margin-bottom: 1; }
+    #message { margin-bottom: 1; }
+    .hint { color: $text-muted; }
+    """
+    BINDINGS = [
+        Binding("left_square_bracket", "tab(0)", "Needs attention", show=False),
+        Binding("right_square_bracket", "tab(1)", "All runs", show=False),
+        Binding("a", "answer", "Answer"),
+        Binding("r", "resume", "Resume"),
+        Binding("d", "delete", "Delete"),
+        Binding("w", "next_waiting", "Next waiting"),
+        Binding("slash", "search", "Search"),
+        Binding("f", "filter", "Filter"),
+        Binding("s", "sort", "Sort"),
+        Binding("S", "reverse", "Reverse sort", show=False),
+        Binding("question_mark", "help", "Help"),
+        Binding("q", "quit", "Quit"),
+    ]
+
+    def __init__(self, config: Config) -> None:
+        super().__init__()
+        self.config = config
+        self.conn = db.open_db(engine.db_path(config))
+        self.tab = ATTENTION
+        self.filters = Filters()
+        self.rows: list[OverviewRow] = []
+        self.steps: dict = {}
+        self.calls: dict = {}
+        self.shown: dict[str, tuple[Text, ...]] = {}
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(id="titlebar"):
+            yield Static("fl∞p", id="logo")
+            yield Static(id="counts")
+        with Horizontal(id="tabbar"):
+            yield Static(id="tabline")
+            yield Static(id="filters")
+        yield SearchInput(placeholder="search alias, run id, flow, node", id="search")
+        table = DataTable(id="runs", cursor_type="row", zebra_stripes=False)
+        for key, label in COLUMNS:
+            justify = "right" if key in RIGHT_ALIGNED else "left"
+            table.add_column(Text(label, justify=justify), key=key)
+        yield table
+        yield Static(id="summary")
+        yield Static(KEYS, id="keys")
+
+    def on_mount(self) -> None:
+        self.reload()
+        self.set_interval(REFRESH_S, self.reload)
+        self.query_one("#runs").focus()
+
+    def on_unmount(self) -> None:
+        self.conn.close()
+
+    # Data
+
+    def reload(self) -> None:
+        now = time.time()
+        self.rows, self.steps, self.calls = load_rows(
+            self.conn, now, lambda r: run_display_status(r, now)
+        )
+        self.render_all(now)
+
+    def visible(self, now: float) -> list[OverviewRow]:
+        f = self.filters
+        if self.tab == ATTENTION:
+            rows = needs_attention(self.rows)
+            return filter_rows(rows, None, None, None, f.search, now)
+        rows = filter_rows(
+            self.rows,
+            None if f.flow == ALL else f.flow,
+            None if f.status == ALL else f.status,
+            AGES[f.age],
+            f.search,
+            now,
+        )
+        return sort_rows(rows, f.sort, f.descending)
+
+    def render_all(self, now: float) -> None:
+        rows = self.visible(now)
+        self.fill_table(rows, now)
+        counts = title_counts(self.rows)
+        parts = [
+            f"● {counts['waiting']} waiting",
+            f"▶ {counts['running']} running",
+            f"✗ {counts['failed']} failed",
+        ]
+        if counts["asleep"]:
+            parts.append(f"z {counts['asleep']} asleep")
+        self.query_one("#counts", Static).update("  ".join(parts))
+        attention = len(needs_attention(self.rows))
+        all_runs = len(filter_rows(self.rows, None, None, AGES[self.filters.age], "", now))
+        names = (f"Needs attention ({attention})", f"All runs ({all_runs})")
+        tabline = "   ".join(
+            f"[ {name} ]" if i == self.tab else f"  {name}  " for i, name in enumerate(names)
+        )
+        self.query_one("#tabline", Static).update(tabline)
+        self.query_one("#filters", Static).update(self.filter_text())
+        self.render_summary(now)
+
+    def filter_text(self) -> str:
+        f = self.filters
+        search = f"  search: {f.search}" if f.search else ""
+        if self.tab == ATTENTION:
+            return f"[ ] switch tab{search}"
+        arrow = "↓" if f.descending else "↑"
+        return f"flow: {f.flow}  status: {f.status}  age: {f.age}  sort: {f.sort} {arrow}{search}"
+
+    def render_summary(self, now: float) -> None:
+        age = "7d" if self.tab == ATTENTION else self.filters.age
+        seconds = AGES[age]
+        since = 0.0 if seconds is None else now - seconds
+        summary = summarise(self.rows, self.steps, self.calls, since, now)
+        widget = self.query_one("#summary", Static)
+        widget.border_title = PERIOD_TITLES[age]
+        widget.update(summary_text(summary))
+
+    def fill_table(self, rows: list[OverviewRow], now: float) -> None:
+        """Update cells in place while the rows and their order stay the same; otherwise rebuild
+        and keep the cursor on the same run."""
+        table = self.query_one("#runs", DataTable)
+        wanted = {r.run_id: cells(r, now) for r in rows}
+        if list(wanted) == list(self.shown):
+            for run_id, values in wanted.items():
+                old = self.shown[run_id]
+                for (column, _), new, before in zip(COLUMNS, values, old, strict=True):
+                    if new != before:
+                        table.update_cell(run_id, column, new)
+            self.shown = wanted
+            return
+        current = self.cursor_run()
+        index = table.cursor_row
+        table.clear()
+        for run_id, values in wanted.items():
+            table.add_row(*values, key=run_id)
+        self.shown = wanted
+        if current in wanted:
+            table.move_cursor(row=list(wanted).index(current))
+        elif wanted:
+            table.move_cursor(row=min(index, len(wanted) - 1))
+
+    def cursor_run(self) -> str | None:
+        table = self.query_one("#runs", DataTable)
+        if table.row_count == 0:
+            return None
+        return table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
+
+    def selected(self) -> OverviewRow | None:
+        run_id = self.cursor_run()
+        return next((r for r in self.rows if r.run_id == run_id), None)
+
+    # Navigation
+
+    def action_tab(self, tab: int) -> None:
+        self.tab = tab
+        self.render_all(time.time())
+
+    def action_next_waiting(self) -> None:
+        table = self.query_one("#runs", DataTable)
+        keys = list(self.shown)
+        by_id = {r.run_id: r for r in self.rows}
+        start = table.cursor_row if keys else 0
+        for step in range(1, len(keys) + 1):
+            i = (start + step) % len(keys)
+            if by_id[keys[i]].status == "waiting":
+                table.move_cursor(row=i)
+                return
+        self.notify("no run is waiting")
+
+    def action_search(self) -> None:
+        search = self.query_one("#search", Input)
+        search.value = self.filters.search
+        search.add_class("shown")
+        search.focus()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id != "search":
+            return
+        self.filters.search = event.value.strip()
+        self.hide_search()
+
+    def action_clear_search(self) -> None:
+        self.filters.search = ""
+        self.hide_search()
+
+    def hide_search(self) -> None:
+        self.query_one("#search", Input).remove_class("shown")
+        self.query_one("#runs").focus()
+        self.render_all(time.time())
+
+    def action_filter(self) -> None:
+        flows = [ALL, *sorted({r.flow for r in self.rows})]
+        current = (self.filters.flow, self.filters.status, self.filters.age)
+
+        def apply(choice: tuple[str, str, str] | None) -> None:
+            if choice is not None:
+                self.filters.flow, self.filters.status, self.filters.age = choice
+                self.tab = ALL_RUNS
+                self.render_all(time.time())
+
+        self.push_screen(FilterScreen(flows, [ALL, *STATUSES], list(AGES), current), apply)
+
+    def action_sort(self) -> None:
+        keys = list(SORT_KEYS)
+        self.filters.sort = keys[(keys.index(self.filters.sort) + 1) % len(keys)]
+        self.tab = ALL_RUNS
+        self.render_all(time.time())
+
+    def action_reverse(self) -> None:
+        self.filters.descending = not self.filters.descending
+        self.tab = ALL_RUNS
+        self.render_all(time.time())
+
+    def action_help(self) -> None:
+        self.push_screen(HelpScreen())
+
+    # Actions: each starts a floop command
+
+    def action_answer(self) -> None:
+        row = self.selected()
+        if row is None:
+            return
+        if row.status != "waiting":
+            self.notify(f"{row.alias or row.run_id} is {row.status}, not waiting")
+            return
+        run = db.get_run(self.conn, row.run_id)
+        try:
+            payload, schema = engine.waiting_gate(self.config, run)
+        except FlowError as exc:
+            self.notify(str(exc), severity="error")
+            return
+        ref = row.alias or row.run_id
+        artifacts = "  ".join(f"{k}: {v}" for k, v in payload["artifacts"].items())
+        screen = AnswerScreen(
+            f"Answer gate · {ref} · {payload['message']}", form_fields(schema), artifacts
+        )
+
+        def answered(values: dict[str, str] | None) -> None:
+            if values is not None:
+                self.start_command(respond_argv(row.run_id, values), f"answer {ref}")
+
+        self.push_screen(screen, answered)
+
+    def action_resume(self) -> None:
+        row = self.selected()
+        if row is None:
+            return
+        ref = row.alias or row.run_id
+        if row.status not in ("failed", "dead"):
+            self.notify(f"{ref} is {row.status}; only a failed or dead run can be resumed")
+            return
+        message = f"Resume {ref} ({row.run_id}, {row.status}) from its last checkpoint?"
+        self.confirm("Resume run", message, resume_argv(row.run_id), f"resume {ref}")
+
+    def action_delete(self) -> None:
+        row = self.selected()
+        if row is None:
+            return
+        ref = row.alias or row.run_id
+        if row.status == "running":
+            self.notify(
+                f"{ref} is running; stop it with: floop delete {ref} --force", severity="warning"
+            )
+            return
+        sandboxes = deletion.sandboxes_for_delete(self.config, self.conn, [row.run_id])
+        removed = ", ".join(sandboxes) if sandboxes else "none"
+        message = (
+            f"Delete {ref} ({row.run_id}, {row.status})?\n"
+            f"Its folder, database rows and checkpoints go, as if it never existed.\n"
+            f"Sandboxes removed with it: {removed}"
+        )
+        self.confirm("Delete run", message, delete_argv(row.run_id), f"delete {ref}")
+
+    def confirm(self, title: str, message: str, argv: list[str], what: str) -> None:
+        def chosen(yes: bool | None) -> None:
+            if yes:
+                self.start_command(argv, what)
+
+        self.push_screen(ConfirmScreen(title, message), chosen)
+
+    def start_command(self, argv: list[str], what: str) -> None:
+        self.notify(f"{what}: started")
+        self.run_command(argv, what)
+
+    @work(thread=True)
+    def run_command(self, argv: list[str], what: str) -> None:
+        """Run a floop command against this app's home; report how it ended."""
+        env = {**os.environ, "FLOOP_HOME": str(self.config.home)}
+        result = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            env=env,
+            start_new_session=True,
+        )
+        if result.returncode == 0:
+            self.call_from_thread(self.notify, f"{what}: ok")
+        else:
+            lines = (result.stderr or result.stdout).strip().splitlines()
+            detail = lines[-1] if lines else f"exit {result.returncode}"
+            self.call_from_thread(self.notify, f"{what}: {detail}", severity="error")
+        self.call_from_thread(self.reload)

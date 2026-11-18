@@ -369,3 +369,25 @@ def test_commands_are_recorded_listed_closed_and_deleted_with_the_run(tmp_path):
     db.delete_run(conn, "r")
     assert db.list_commands(conn, "r") == []
     assert len(db.list_commands(conn, "other")) == 1
+
+
+def test_list_all_steps_and_calls_cover_every_run_in_run_and_seq_order(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("b", 1.0))
+    db.create_run(conn, make_run("a", 2.0))
+    db.step_started(conn, "b", "start")
+    db.step_started(conn, "a", "start")
+    db.step_started(conn, "b", "step", task_id="t1")
+    db.call_started(conn, "b", "step", None, "worker", "s1", False)
+    db.call_started(conn, "a", "start", 1, "worker", "s2", False)
+    db.call_started(conn, "b", "step", None, "worker", "s3", True)
+    assert [(s.run_id, s.seq, s.node, s.task_id) for s in db.list_all_steps(conn)] == [
+        ("a", 1, "start", None),
+        ("b", 1, "start", None),
+        ("b", 2, "step", "t1"),
+    ]
+    assert [(c.run_id, c.seq, c.session_id) for c in db.list_all_calls(conn)] == [
+        ("a", 1, "s2"),
+        ("b", 1, "s1"),
+        ("b", 2, "s3"),
+    ]

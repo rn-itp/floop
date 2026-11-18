@@ -106,6 +106,31 @@ Everything of a run is in `~/.floop/runs/<run id>/`:
 - `artifacts/`: `review-rN.md` (the review page: outcome, tests, assumptions, findings),
   `diff-rN.patch` (the diff against the base) and `test-rN.txt` (the test output) for each round.
 
+## The TUI
+
+```bash
+floop tui
+```
+
+One screen for every run, refreshed every second. **Needs attention** (`[`) lists the waiting,
+running, failed and dead runs, waiting first and the longest-waiting at the top; **All runs**
+(`]`) lists everything, filtered with `f` (flow, status, age), sorted with `s` (next column) and
+`S` (reverse), searched with `/` (alias, run id, flow, node; `esc` clears it). The title bar
+counts the waiting, running and failed runs; the strip at the bottom sums up the period (runs,
+agent time, cost, gates answered, the slowest step on average, the run with the most rounds).
+
+- `a` on a waiting run opens the answer form built from its gate: choices as radio buttons, text
+  as a box (`ctrl+e` edits it in `$EDITOR`). `enter` starts `floop respond <run> --detach --set
+  …`.
+- `r` resumes a failed or dead run (`floop resume <run> --detach`), `d` deletes a run (`floop
+  delete <run> --yes`; the popup names the sandboxes that go with it). Each asks once.
+- `w` jumps to the next waiting run, `?` lists the keys, `q` quits.
+
+The TUI only reads `factory.db` and starts floop commands: closing it never touches a run. A run
+without an alias shows its id without the flow name. TIME is the time the run's steps took
+(waits at a gate left out), RND the most times any one node ran, COST what its agent calls would
+have cost on the API.
+
 ## Answer a gate
 
 When the run waits, it prints the gate and the path of `review-rN.md`. Read that, then the change
@@ -134,7 +159,7 @@ floop respond <run-id> --set decision=abort
   `--max-rounds` more), then the gate comes again.
 - `abort`: stops the run and keeps the branch and the worktree, so you can look around.
 
-Without `--set`, `respond` asks for each field.
+Without `--set`, `respond` asks for each field. `floop tui` answers from a form (`a`).
 
 `run`, `respond` and `resume` take `--detach`: they check everything in the foreground, start the
 run in a background process, print the run id and the path of its `run.log`, and return. Follow

@@ -180,6 +180,12 @@ second. First version built by Claude and checked with screenshots (the flow's r
 see a TUI); follow-ups go through the flow. Tested with Textual's headless driver on the real
 app.
 
+Done (2026-11-18), as described in `design.md` §6 "The TUI". Choices made while building it:
+a run without an alias shows its id without the flow name (the overview has no RUN column); RND is
+the most times any node ran; TIME leaves gate waits out; the summary strip covers the All runs age
+filter (7 days on Needs attention); `f` opens a filter popup, `s`/`S` sort; delete refuses a running
+run. `enter` (open the run screen) comes with 6.3.
+
 ### 6.3. The run screen
 
 The graph (loops, branches, rounds, room for per-repo copies); the tabs (trace, commands,

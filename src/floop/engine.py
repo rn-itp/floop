@@ -23,6 +23,7 @@ from floop.context import FlowContext
 from floop.discovery import FlowError, FlowSpec, load_flow
 from floop.executor import kill_leftover
 from floop.flow_hash import flow_hash
+from floop.gate import resolve_schema
 
 HEARTBEAT_INTERVAL_S = 5.0
 # Flows bound their own loops; LangGraph's default of 25 supersteps is far too low for them.
@@ -152,6 +153,21 @@ def build_graph(config: Config, spec: FlowSpec, args: BaseModel | None, run_id: 
     )
     saver_conn = sqlite3.connect(db_path(config), check_same_thread=False, timeout=30)
     return spec.build(ctx).compile(checkpointer=SqliteSaver(saver_conn)), saver_conn
+
+
+def waiting_gate(config: Config, run: db.RunRow) -> tuple[dict[str, Any], type[BaseModel]]:
+    """The payload of the gate the run waits on (message, artifacts, schema name) and its answer
+    schema; FlowError if the run has no open gate."""
+    spec = load_flow(run.flow, run.flow_dir)
+    graph, saver_conn = build_graph(config, spec, None, run.id)
+    try:
+        snapshot = graph.get_state({"configurable": {"thread_id": run.id}})
+    finally:
+        saver_conn.close()
+    payloads = [i.value for task in snapshot.tasks for i in task.interrupts]
+    if not payloads:
+        raise FlowError(f"run {run.id} has no open gate")
+    return payloads[0], resolve_schema(spec.module, payloads[0]["schema"])
 
 
 def kill_open_calls(conn: sqlite3.Connection, run_id: str) -> None:
