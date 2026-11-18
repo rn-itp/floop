@@ -113,7 +113,7 @@ floop tui
 ```
 
 One screen for every run, refreshed every second. **Needs attention** (`←`) lists the waiting,
-running, failed and dead runs, waiting first and the longest-waiting at the top; **All runs**
+running, failed, dead and asleep runs, waiting first and the longest-waiting at the top; **All runs**
 (`→`) lists everything, filtered with `f` (flow, status, age), sorted with `s` (next column) and
 `S` (reverse), searched with `/` (alias, run id, flow, node; `esc` clears it). The title bar
 counts the waiting, running and failed runs; the strip at the bottom sums up the period (runs,
@@ -122,8 +122,12 @@ agent time, cost, gates answered, the slowest step on average, the run with the 
 - `a` on a waiting run opens the answer form built from its gate: choices as radio buttons, text
   as a box (`ctrl+e` edits it in `$VISUAL`, else `$EDITOR`, else `vi`; the form names it). `enter` starts `floop respond <run> --detach --set
   …`.
-- `r` resumes a failed or dead run (`floop resume <run> --detach`), `d` deletes a run (`floop
-  delete <run> --yes`; the popup names the sandboxes that go with it). Each asks once.
+- `r` resumes a failed or dead run and wakes an asleep one (`floop resume <run> --detach`), `d`
+  deletes a run (`floop delete <run> --yes`; the popup names the sandboxes that go with it).
+  Each asks once.
+- `Z` puts every running run to sleep and `W` wakes every asleep one (see "Stop for the day"
+  below): after one question, a screen follows the runs until "All runs asleep: safe to close
+  the lid". You can leave it with `esc`; the runs still go to sleep.
 - `w` jumps to the next waiting run, `?` lists the keys, `q` quits.
 - `enter` opens a run: its graph on the left (a mark per round: `✓` done, `●` running or
   waiting, `✗` failed; `↺` where the flow loops back), the selected node on the right in tabs
@@ -173,6 +177,26 @@ Without `--set`, `respond` asks for each field. `floop tui` answers from a form 
 `run`, `respond` and `resume` take `--detach`: they check everything in the foreground, start the
 run in a background process, print the run id and the path of its `run.log`, and return. Follow
 it with `floop status` and `floop show`.
+
+## Stop for the day
+
+Before you close the lid, put the running runs to sleep instead of letting the laptop kill them
+mid-step:
+
+```bash
+floop sleep                                   # every running run; or: floop sleep <run>
+floop wake                                    # the next morning: every asleep run
+```
+
+`floop sleep` waits until each run stopped and ends with `all runs asleep; safe to close the
+lid`. A run in an agent call stops at once: the call is cut off, its session compacted when it is
+large, and on wake the agent is told it was interrupted and finishes the task. A command (tests,
+a build) is killed and runs again on wake. A run you started in a terminal goes to sleep too, and
+that terminal says how to wake it. `Ctrl-C` on `floop sleep` stops the waiting, not the sleep.
+
+`floop wake` starts each asleep run in the background (`floop resume <run>` wakes one in your
+terminal). If you changed a flow's files meanwhile, its runs stay asleep with a warning;
+`floop resume <run> --force` continues one anyway.
 
 ## When something goes wrong
 

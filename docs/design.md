@@ -158,12 +158,14 @@ No background service in v1. Each command runs in the foreground and exits.
 |---|---|
 | `floop list` | every flow in `flow_paths`, sorted: name, description (the `Args` docstring) and its arguments (option, type, `required` or default, description), read from the same click command as `run <flow> --help`. A flow that cannot load is listed with `cannot load: <error>` and the exit code is 1. `run` without a flow, or `run --help`, prints names and descriptions only |
 | `floop run <flow> [flow args…] [--alias <alias>] [--detach]` | starts a run, streams one log line per step, exits at a gate or the end. The first line is `run <id> (<alias>)`, or `run <id>` without an alias; the gate hint is `answer with: floop respond <alias or id>`. `--alias` is a factory option on every flow (it shows in `run <flow> --help`); an invalid one is exit 2 with one `error:` line and no run. `--detach` (also a factory option) does everything up to creating the run row and folder in the foreground, then starts the run in a background process and returns (see below) |
-| `floop status` | all runs under one header (an `ALIAS` column before `RUN`, `-` for a run without an alias; `delete` prints the same table), grouped `waiting`, `running`, `failed / dead`, `done` (empty groups left out, newest first within a group, grouped by the displayed status), plus the last activity of an agent call that has not finished |
+| `floop status` | all runs under one header (an `ALIAS` column before `RUN`, `-` for a run without an alias; `delete` prints the same table), grouped `waiting`, `running`, `failed / dead`, `asleep`, `done` (empty groups left out, newest first within a group, grouped by the displayed status), plus the last activity of an agent call that has not finished |
 | `floop show <run>` | `alias <alias>` under `run`, the steps the run went through (node, times, status; one row per gate: a `waiting` step and the re-run that answered it merge into one row whose duration is the human's wait and whose status is `human: answered`, `human: waiting` or `human: <status>`, recognised by the `waiting` status alone; each line ends with `wrote: key, key` for the state keys that node execution wrote, a gate's row showing what the answering rerun wrote), the agent calls (node, role, status, round, duration, cost, session id), the commands the run made (`commands:`, or `commands: none`: seq, node, status, exit code, duration, the argv shortened to 60 characters, the log path relative to the run folder; see §8), current gate message, registered artifact paths. Opens nothing |
 | `floop show <run> --call N` | the trace of one agent call (from its stream-json file) |
 | `floop show <run> --node <name> [--round N]` | what one node execution wrote to the flow state (default: the last round): the node, its round out of how many, its steps' statuses and times, then that execution's commands (the same lines as `commands:`, joined on the task id), then every key it wrote with its full value as indented JSON. Round N is the node's Nth execution (its Nth distinct task id, in order of first step row). An unknown node: `error: run <id> has no step <name>`, exit 1; a round out of range names the rounds there are. `--node` with `--call` is exit 2. Runs from before task ids were recorded show nothing for it (spike 23) |
 | `floop respond <run> [--set k=v…] [--detach]` | answers the waiting gate, then continues the run in this terminal (`--detach`: the checks and the answer stay in the foreground, the continuing is a background process) |
-| `floop resume <run> [--force] [--detach]` | continues after a crash/kill/Ctrl-C from the last checkpoint |
+| `floop resume <run> [--force] [--detach]` | continues after a crash/kill/Ctrl-C, or an asleep run (one `wake`), from the last checkpoint |
+| `floop sleep [<run>]` | stops every running run (or one) safely, e.g. before closing the lid; see "Sleep and wake" below |
+| `floop wake [<run>]` | continues every asleep run (or one), each in a background process (`resume --detach`) |
 | `floop delete <run>... [--force] [--dry-run] [--yes]`, `floop delete --older-than <age> [--include-failed] ...` | removes runs as if they never existed. Exactly one selector: run ids (any status; an unknown id is an error and nothing is deleted) or `--older-than` (`30d`, `12h`, `45m`: runs whose `updated_at` is older and whose displayed status is `done`, plus `failed`/`dead` with `--include-failed`; never `waiting` or `running`; none: `nothing to delete`). Prints the selected runs as the `status` table and `N run(s) to delete`; `--dry-run` stops there. Else asks `delete these N runs? [y/N]` (`delete this run? [y/N]` for one; `--yes` skips it; anything but y/yes is `aborted`, exit 1). Each run: the flow's `delete(ctx, state)` hook, the run folder, the run's rows in `runs`, `steps`, `calls` and `commands`, and its LangGraph checkpoint thread (`delete_thread`). A running run is refused (the whole command, before deleting anything) unless `--force`, which SIGTERMs (then SIGKILLs) its process. Open agent calls are always killed first, like a resume claim (a dead run's agent may still run in its sandbox). If a flow cannot be loaded: by id the whole command is refused unless `--force`; by age that run is skipped with a warning (`skipped <id>: ...`); with `--force` it is deleted without the hook and warns that its cleanup was skipped. A raising hook deletes nothing for that run; a failing run warns (`failed <id>: ...`) and the others continue. Ends `deleted N run(s)` (`, failed M`); exit 1 if any failed or were skipped. Afterwards (only if every run was deleted) the sandboxes those runs used that no remaining run uses are removed, one `sandbox <name> removed` line each (`sbx rm --force`, then the scratch folder; a failing `sbx rm` prints `error: sbx rm <name> failed: …`, exit 1, after trying the others). `--sandboxes` removes every unused sandbox without deleting a run (alone, or after the runs when given with them; ids with `--older-than` stay refused); `--dry-run` lists the sandboxes (`sandbox <name> to remove`) and the prompt names them. Which sandboxes a run uses is the `run_sandboxes (run_id, name)` table, written when the run first makes one ready (`Executor.sandbox`, `None` for local). Only sandboxes listed by `sbx ls --json`, named `floop-…`, whose scratch folder `<home>/sandboxes/<name>` exists in this home are ever removed (not other tools' sandboxes, nor another `FLOOP_HOME`'s); sandboxes from before the table have no rows and count as unused. Without sbx or an sbx profile nothing happens, silently. Files staged in sandboxes go with them |
 | `floop tui` | the overview of every run in a terminal UI (Textual): see "The TUI" below. A missing or invalid `config.toml` is exit 2 before it starts |
 | `floop graph <flow> [--open]` | a plain edge list (`review -> implement \| human_check`, from `get_graph().edges`) + Mermaid text; `--open` writes a self-contained HTML page with **vendored** mermaid.js and opens it (`open` / `xdg-open` / `wslview`) |
@@ -177,6 +179,40 @@ The command waits (at most 10 s) until the run row carries that pid or the proce
 exited without claiming, it prints the last 20 log lines to stderr and exits 1. Output: the
 `run <id> (<alias>)` line, then `log <path>`. A detached run is still one process per run, not a
 service. Foreground runs write no `run.log`.
+
+**Sleep and wake** (`src/floop/sleep_wake.py`, `src/floop/stopping.py`, the engine). A safe stop
+for the end of the day, instead of a laptop sleep that kills runs mid-step.
+- `floop sleep` takes the runs shown `running` (one: anything else is `error: run <id> is
+  <status>, not running`, exit 1; none: `no running runs`). It only writes a request
+  (`runs.sleep_requested_at`, set on a `running` row, cleared by any status change and by a
+  claim) and waits: `stopping N run(s)`, a `<alias or id>  <status>` line as each stops (asleep,
+  or waiting/done/failed if it got there first, `dead` with how to resume it), then `all runs
+  asleep; safe to close the lid` (for all). Ctrl-C leaves the requests in place (`the runs still
+  go to sleep; check with: floop status`, exit 130).
+- The run's own process does the stopping. Its heartbeat thread also looks for a request every
+  second, and while the graph streams it kills every child process the run has alive, in any
+  thread (`stopping.stop_all()`: commands and agent calls register a kill while they run, and no
+  new one starts), then sends SIGINT to the main thread. Killing directly is needed because
+  LangGraph runs parallel tasks in worker threads and `graph.stream` only raises once they all
+  finished (measured: a SIGINT left a parallel branch's `sleep 20` running to its end). A killed
+  command or agent raises `RunStopping` (a `KeyboardInterrupt`, so a flow's `except Exception`
+  does not swallow it and a killed command never looks like its own exit code), and is recorded
+  `interrupted`; a call or command row already closed is never overwritten.
+- Then the open steps are marked `killed` (they rerun on wake and may rewrite their artifacts,
+  §4); each agent session the stop cut off after it did real work is compacted when its context
+  (the transcript's last turn, else the session's last finished call) is at least
+  `compact_before_gate_above_tokens` (§7, as before a gate; best effort; a call row keeps its
+  `cwd` and `workspace` for this). The status comes from the checkpoint: `waiting` or `done` if
+  the run got there meanwhile, else `asleep`. The command prints `run <id> asleep; wake it with:
+  floop wake <alias or id>` and exits 0 (also a run started in a terminal).
+- `floop wake` takes the asleep runs, the first to sleep first (one: anything else is refused;
+  none: `no asleep runs`), and starts each as `resume --detach` does (`<alias or id>  awake, log
+  <path>`), ending `all runs awake`. A run whose flow changed since it started is skipped
+  (`warning: skipped <ref>: flow <flow> changed since the run started; resume it with: floop
+  resume <ref> --force`), exit 1. `resume` continues an asleep run too.
+- A laptop that sleeps without `floop sleep` behaves as before: the run is dead; `resume` it.
+- Limit: pure Python work in a parallel branch (no child process) is not interrupted; the stop
+  waits for it.
 
 **The TUI** (`src/floop/tui/`, data and rules in the pure `src/floop/overview.py`). An interface
 only: it reads `factory.db` through one connection kept open while it runs, every second, and
@@ -227,7 +263,8 @@ runs a flow, so closing it or a bug in it never touches a run.
   execution that failed starts with the run's error. `[`/`]` pick the round (an execution: a task
   id; rows without one count by row).
 - Both screens' key lines list only the keys that apply: the overview's follow the selected
-  row's status (`a` waiting, `r` failed or dead, `d` not running, `w` when a run waits), the run
+  row's status (`a` waiting, `r resume` failed or dead, `r wake` asleep, `d` not running, `w` when
+  a run waits, `Z` when one runs, `W` when one is asleep), the run
   screen's also the node (`[ ] round` with more than one round, `enter expand` on a commands tab
   with a command log, `g` when the flow loads). Razvan: `←`/`→` for tabs (most nodes have one
   round), and no key shown that does nothing.
@@ -239,6 +276,14 @@ runs a flow, so closing it or a bug in it never touches a run.
   closes), `w` shows the next waiting run, `g` writes `<home>/graphs/<run>.html` with the flow's
   Mermaid graph and the selected node highlighted (`classDef current`) and opens it with the
   opener of `graph --open`.
+- `Z` (sleep every running run) and `W` (wake every asleep one) ask in the usual popup, then
+  open one screen (`src/floop/tui/sleep_screen.py`) that starts `floop sleep` / `floop wake` in
+  its own session (output discarded: leaving the screen or quitting the TUI does not stop it)
+  and follows the gathered runs in factory.db every half second: each run's status, a progress
+  bar of the runs that settled (sleep: no longer running; wake: no longer asleep, or skipped
+  because its flow changed, which the screen checks like `wake`), and at the end `All runs
+  asleep: safe to close the lid` / `All runs awake` (or which runs were skipped). `r` on an
+  asleep run wakes it alone (`resume --detach`).
 - Tested with Textual's headless pilot on a real `FLOOP_HOME` holding toy runs; the layout is
   checked by eye from `save_screenshot()`.
 
@@ -483,7 +528,8 @@ extra_args = []
   leaves the agent running until the sandbox stops. The agent is root in its sandbox, so the
   sandbox boundary, not the kill, is what contains it.
 - Ctrl-C during a call kills the agent's process group (it is not in the terminal's foreground
-  group, so it never sees the SIGINT itself) and marks the call `interrupted`.
+  group, so it never sees the SIGINT itself) and marks the call `interrupted`. `floop sleep`
+  does the same from the run's own process, then compacts the session (§6 "Sleep and wake").
 - When a node reruns, the agent helper looks at the role's calls in that node and round, newest
   first, skipping interrupted continuations that never did anything (no event besides `init`);
   if it reaches an interrupted call that did real work, it **continues that session** (`--resume`, spike: a session
@@ -501,7 +547,7 @@ extra_args = []
   files in `.config/`. The DB keeps one small row per call (`calls`: node, round, role, kind
   (`call` | `compact`), session id, resumed, pid, times, status (`running`, `done`, `failed`,
   `interrupted`), exit code, cost, turns, permission denials, error, context tokens, last
-  activity). This gives
+  activity, cwd and workspace). This gives
   the per-agent trace view (`show <run> --call N`).
 - A call fails (`AgentError`, row `failed`, the step fails) when the CLI exits non-zero (the
   error holds the stderr tail), there is no `result` event, `is_error` is true, or a new
@@ -548,8 +594,8 @@ class Executor(Protocol):
   `sbx exec` wrapper. The sbx executor also records its own `sbx create`, the git identity sync
   (`sbx exec … git config`), and `stage`'s `mkdir` and `sbx cp`; not the queries (`sbx ls`,
   `sbx secret ls`) nor the kill helper. `spawn` is not recorded: an agent call has its `calls`
-  row and stream. Status: `running`, `done` (any exit code), `timed out`, `interrupted` (Ctrl-C
-  or any other exception). The node and task id come from LangGraph's `get_config()` (`-` and no
+  row and stream. Status: `running`, `done` (any exit code), `timed out`, `interrupted` (Ctrl-C,
+  a sleep, or any other exception). The node and task id come from LangGraph's `get_config()` (`-` and no
   task id outside a node); each command opens its own DB connection, so parallel branches
   record at once. A resume or respond claim closes a dead process's open command rows as
   `interrupted`. Without a `CommandLog` (tests, `delete`'s sandbox removal) nothing is recorded.
