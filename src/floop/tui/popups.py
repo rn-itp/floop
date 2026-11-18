@@ -150,8 +150,7 @@ class FilterScreen(ModalScreen[tuple[str, str, str] | None]):
 
 
 HELP = """\
-[            Needs attention
-]            All runs
+[ / ]        Needs attention / All runs
 ↑/↓          move
 a            answer the gate of a waiting run
 r            resume a failed or dead run
@@ -160,8 +159,18 @@ w            next waiting run
 /            search (alias, run id, flow, node); esc clears
 f            filter all runs by flow, status, age
 s / S        sort all runs: next column / reverse
+enter        open the run's screen
 ?            this help
 q            quit
+
+On a run's screen
+↑/↓          node (◆ run: its log, artifacts and state)
+←/→          round of the node
+[ / ]        the node's tabs: gate, trace, commands, state, files
+enter        expand the commands' output
+g            the graph in the browser, the node highlighted
+w            the next waiting run's screen
+esc          back to the overview
 
 Answering, resuming and deleting start a floop command in the
 background; the TUI never runs a flow itself."""

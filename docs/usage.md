@@ -125,6 +125,13 @@ agent time, cost, gates answered, the slowest step on average, the run with the 
 - `r` resumes a failed or dead run (`floop resume <run> --detach`), `d` deletes a run (`floop
   delete <run> --yes`; the popup names the sandboxes that go with it). Each asks once.
 - `w` jumps to the next waiting run, `?` lists the keys, `q` quits.
+- `enter` opens a run: its graph on the left (a mark per round: `✓` done, `●` running or
+  waiting, `✗` failed; `↺` where the flow loops back), the selected node on the right in tabs
+  (`[`/`]`): the gate, the agent's trace, the commands it ran (`enter` shows their output), what
+  it wrote to the state, and the files it wrote. `←`/`→` pick the round, `g` opens the graph in
+  the browser with the node highlighted, `esc` goes back. `◆ run` at the top has the run's log
+  (for a run started with `--detach`), its artifacts and its latest state. A running node's tab
+  follows as it grows; scroll up to stop following.
 
 The TUI only reads `factory.db` and starts floop commands: closing it never touches a run. A run
 without an alias shows its id without the flow name. TIME is the time the run's steps took

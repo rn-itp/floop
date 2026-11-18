@@ -193,6 +193,12 @@ state, files, gate, log), following live; `g` opens the browser graph with the c
 highlighted. Built like 6.2: a first version by Claude, checked with screenshots, then
 follow-ups through the flow.
 
+Done (2026-11-18), as described in `design.md` §6 "The TUI". Choices made while building it: the
+graph orders nodes after their forward predecessors (plain breadth-first put `finish` inside
+implement-review's loop); a node that ran more than 8 times shows a count and its last 6 marks;
+the commands tab's `enter` expands every command's output at once; tabs with nothing in them say
+so rather than being greyed. Per-repo copies wait for milestone 7.
+
 ## 7. A multi-repo flow: plan, implement, review (to refine and confirm)
 
 **Status: redefined by Razvan on 2026-11-16. Still to be refined and confirmed with him before

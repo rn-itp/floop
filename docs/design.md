@@ -206,6 +206,34 @@ runs a flow, so closing it or a bug in it never touches a run.
   `r` only for failed or dead runs, `d` refuses a running run (use `floop delete --force`); the
   delete popup names the sandboxes it removes (`deletion.sandboxes_for_delete`). Each confirms
   once (`enter`), `esc` cancels.
+- **The run screen** (`enter` on a row; `esc` back; `src/floop/tui/run_screen.py`, pure parts in
+  `run_graph.py` and `run_detail.py`). Header: alias, flow, status, rounds, time, cost. Left, the
+  graph as a list built from the flow's `get_graph()` (loaded from the run's `flow_dir`; a flow
+  that cannot load shows the nodes the run went through): nodes in an order where each comes
+  after its forward predecessors (a depth-first walk finds the back edges), a back edge drawn as a
+  bracket from its target to its source with a `↺ source → target` line, the targets of a fan-out
+  of unconditional edges as siblings (`┌ ├ └`), one mark per execution (`✓` done, `●` running or
+  waiting, `✗` failed or killed; past 8, a count and the last 6), `gate` on a node that waited,
+  the elapsed time on a running one. A `◆ run` entry comes first. The cursor starts on the
+  running node, the open gate, the failed node, or the last one.
+- Right, the selected node's tabs (`[`/`]`): `gate` first for a gate (its message and artifact
+  paths while it waits, else what the answering execution wrote), `trace` first for a node with
+  agent calls (each call's stream-json transcript, formatted like `show --call`, under a
+  `── call NNN` line), then `commands` (the execution's commands as in `show`, joined on the task
+  id, and the agent's Bash commands from its trace as `agent $ …`; `enter` adds the last 200
+  lines of each command's log), `state` (what the execution wrote, `node_writes`) and `files`
+  (strings in what it wrote that name a file in the run folder, with sizes). `◆ run` has `log`
+  (`run.log`), `files` (everything under `artifacts/`) and `state` (the latest checkpoint). The
+  execution that failed starts with the run's error. `←`/`→` pick the round (an execution: a task
+  id; rows without one count by row).
+- The panel is a `Log` (capped at 5000 lines) updated every second with only the lines that are
+  new; it follows the end unless scrolled up. Logs and traces are read incrementally
+  (`run_detail.Tail`); `node_writes` is read again only when the run has more steps than at the
+  last read.
+- `a`, `r` and `d` work on the screen's run as in the overview (after a delete the screen
+  closes), `w` shows the next waiting run, `g` writes `<home>/graphs/<run>.html` with the flow's
+  Mermaid graph and the selected node highlighted (`classDef current`) and opens it with the
+  opener of `graph --open`.
 - Tested with Textual's headless pilot on a real `FLOOP_HOME` holding toy runs; the layout is
   checked by eye from `save_screenshot()`.
 
