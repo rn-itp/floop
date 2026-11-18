@@ -386,3 +386,77 @@ def test_waiting_gate_of_a_done_run_raises(config):
     run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
     with pytest.raises(FlowError, match=f"run {run_id} has no open gate"):
         waiting_gate(config, run)
+
+
+def sleep_when(config, run_id_box, ready):
+    """In a helper thread: once `ready(conn, run_id)` holds, ask the run to sleep (the engine
+    drives the run in this test's main thread, where Python delivers the SIGINT)."""
+    import threading
+    import time
+
+    # Opened here: two connections creating a new database at once can find it locked.
+    conn = db.open_db(config.home / "factory.db")
+
+    def go():
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            run_id = run_id_box.get("id") or next(
+                (r.id for r in db.list_runs(conn) if r.status == "running"), None
+            )
+            if run_id and ready(conn, run_id):
+                db.request_sleep(conn, run_id)
+                return
+            time.sleep(0.05)
+
+    thread = threading.Thread(target=go, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_a_sleep_request_stops_the_run_mid_step(config):
+    import time
+
+    started = time.monotonic()
+    second_step = lambda conn, run_id: [  # noqa: E731
+        s.node for s in db.list_steps(conn, run_id)
+    ] == ["start", "step", "step"]
+    sleep_when(config, {}, second_step)
+    run_id, outcome = start_toy(config, sleep=8)
+    assert outcome.status == "asleep"
+    assert time.monotonic() - started < 14, "the second step's sleep was cut short"
+    assert steps_of(config, run_id) == [("start", "done"), ("step", "done"), ("step", "killed")]
+    run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
+    assert run.status == "asleep"
+    assert not db.sleep_requested(db.open_db(config.home / "factory.db"), run_id)
+
+
+def test_an_asleep_run_resumes_to_its_gate(config):
+    first_step = lambda conn, run_id: [  # noqa: E731
+        s.node for s in db.list_steps(conn, run_id)
+    ] == ["start", "step"]
+    sleep_when(config, {}, first_step)
+    run_id, outcome = start_toy(config, sleep=5, rounds=1)
+    assert outcome.status == "asleep"
+    outcome = continue_run(config, run_id, io.StringIO())
+    assert outcome.status == "waiting"
+    assert steps_of(config, run_id)[-2:] == [("step", "done"), ("human_check", "waiting")]
+
+
+def test_a_sleep_kills_a_command_running_in_a_parallel_branch(config, tmp_path):
+    import time
+
+    work = tmp_path / "work"
+    work.mkdir()
+    spec = find_flow(config, "toy-branches")
+    args = spec.args_model(command="sleep 60", workspace=str(work))
+    running = lambda conn, run_id: any(  # noqa: E731
+        c.status == "running" for c in db.list_commands(conn, run_id)
+    )
+    sleep_when(config, {}, running)
+    started = time.monotonic()
+    run_id, outcome = start_run(config, spec, args, io.StringIO())
+    assert outcome.status == "asleep"
+    assert time.monotonic() - started < 15
+    conn = db.open_db(config.home / "factory.db")
+    assert [c.status for c in db.list_commands(conn, run_id)] == ["interrupted"]
+    assert ("left", "killed") in steps_of(config, run_id)

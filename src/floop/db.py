@@ -84,6 +84,9 @@ ADDED_COLUMNS = [
     ("runs", "alias", "TEXT"),
     ("steps", "task_id", "TEXT"),
     ("calls", "task_id", "TEXT"),
+    ("runs", "sleep_requested_at", "REAL"),
+    ("calls", "cwd", "TEXT"),
+    ("calls", "workspace", "TEXT"),
 ]
 # Created after ADDED_COLUMNS, as an older runs table has no alias column until then. SQLite
 # allows many NULLs in a unique index: runs from before aliases simply have none.
@@ -155,6 +158,9 @@ class CallRow:
     """What the executor needs, besides the pid, to kill a leftover of this call (sbx)."""
     task_id: str | None = None
     """The task id of the node execution that made the call (same as its step's)."""
+    cwd: str | None = None
+    workspace: str | None = None
+    """The host folder the executor mounted; with cwd, what a later compaction needs."""
 
 
 def open_db(path: Path) -> sqlite3.Connection:
@@ -246,7 +252,8 @@ def set_status(
     conn: sqlite3.Connection, run_id: str, status: str, error: str | None = None
 ) -> None:
     conn.execute(
-        "UPDATE runs SET status = ?, error = ?, updated_at = ? WHERE id = ?",
+        "UPDATE runs SET status = ?, error = ?, updated_at = ?, sleep_requested_at = NULL "
+        "WHERE id = ?",
         (status, error, time.time(), run_id),
     )
 
@@ -262,10 +269,25 @@ def claim_run(
     now = time.time()
     cursor = conn.execute(
         "UPDATE runs SET status = 'running', pid = ?, heartbeat_at = ?, updated_at = ?, "
-        "error = NULL WHERE id = ? AND status = ? AND pid IS ?",
+        "error = NULL, sleep_requested_at = NULL WHERE id = ? AND status = ? AND pid IS ?",
         (pid, now, now, run_id, expected_status, expected_pid),
     )
     return cursor.rowcount == 1
+
+
+def request_sleep(conn: sqlite3.Connection, run_id: str) -> bool:
+    """Ask a running run to go to sleep (its own process does the stopping); False if the run
+    is not running."""
+    cursor = conn.execute(
+        "UPDATE runs SET sleep_requested_at = ? WHERE id = ? AND status = 'running'",
+        (time.time(), run_id),
+    )
+    return cursor.rowcount == 1
+
+
+def sleep_requested(conn: sqlite3.Connection, run_id: str) -> bool:
+    row = conn.execute("SELECT sleep_requested_at FROM runs WHERE id = ?", (run_id,)).fetchone()
+    return row is not None and row[0] is not None
 
 
 def heartbeat(conn: sqlite3.Connection, run_id: str) -> None:
@@ -334,7 +356,7 @@ def close_open_steps(conn: sqlite3.Connection, run_id: str, status: str) -> None
 _CALL_COLUMNS = (
     "run_id, seq, node, round, role, session_id, resumed, pid, started_at, ended_at, status, "
     "exit_code, cost_usd, num_turns, permission_denials, error, last_event_at, last_event, kind, "
-    "context_tokens, kill_ref, task_id"
+    "context_tokens, kill_ref, task_id, cwd, workspace"
 )
 
 
@@ -356,14 +378,29 @@ def call_started(
     resumed: bool,
     kind: str = "call",
     task_id: str | None = None,
+    cwd: str | None = None,
+    workspace: str | None = None,
 ) -> int:
     """Record an agent call before its process starts; returns its seq within the run."""
     # One statement, so parallel nodes sharing a connection never get the same seq.
     (seq,) = conn.execute(
         "INSERT INTO calls (run_id, seq, node, round, role, session_id, resumed, started_at, "
-        "status, kind, task_id) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, 'running', "
-        "?, ? FROM calls WHERE run_id = ? RETURNING seq",
-        (run_id, node, round, role, session_id, int(resumed), time.time(), kind, task_id, run_id),
+        "status, kind, task_id, cwd, workspace) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, "
+        "?, ?, 'running', ?, ?, ?, ? FROM calls WHERE run_id = ? RETURNING seq",
+        (
+            run_id,
+            node,
+            round,
+            role,
+            session_id,
+            int(resumed),
+            time.time(),
+            kind,
+            task_id,
+            cwd,
+            workspace,
+            run_id,
+        ),
     ).fetchone()
     return seq
 
@@ -390,11 +427,13 @@ def call_ended(
     error: str | None,
     context_tokens: int | None = None,
 ) -> None:
-    """Close a call. A None session_id keeps the one recorded at the start."""
+    """Close a call. A None session_id keeps the one recorded at the start. A call already
+    closed (marked interrupted when its run stopped) stays as it is."""
     conn.execute(
         "UPDATE calls SET ended_at = ?, status = ?, exit_code = ?, "
         "session_id = COALESCE(?, session_id), cost_usd = ?, num_turns = ?, "
-        "permission_denials = ?, error = ?, context_tokens = ? WHERE run_id = ? AND seq = ?",
+        "permission_denials = ?, error = ?, context_tokens = ? WHERE run_id = ? AND seq = ? "
+        "AND status = 'running'",
         (
             time.time(),
             status,
@@ -518,8 +557,10 @@ def command_log_path(conn: sqlite3.Connection, run_id: str, seq: int, log: str) 
 def command_ended(
     conn: sqlite3.Connection, run_id: str, seq: int, status: str, exit_code: int | None
 ) -> None:
+    # A command already closed (marked interrupted when its run stopped) stays as it is.
     conn.execute(
-        "UPDATE commands SET ended_at = ?, status = ?, exit_code = ? WHERE run_id = ? AND seq = ?",
+        "UPDATE commands SET ended_at = ?, status = ?, exit_code = ? WHERE run_id = ? AND seq = ? "
+        "AND status = 'running'",
         (time.time(), status, exit_code, run_id, seq),
     )
 

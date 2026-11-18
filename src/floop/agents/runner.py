@@ -15,7 +15,7 @@ from typing import Any
 from langgraph.config import get_config
 from pydantic import BaseModel, ValidationError
 
-from floop import db
+from floop import db, stopping
 from floop.agents.claude import check_profile, claude_argv, write_call_config
 from floop.agents.profile import (
     Profile,
@@ -271,6 +271,27 @@ class AgentRunner:
         profile, executor = self._prepare(role, workspace or cwd)
         return self._compact_or_keep(executor, profile, node, round, role, cwd, session_id)
 
+    def compact_after_stop(self, call: db.CallRow) -> None:
+        """After the run went to sleep: compact the session of a call it stopped, as before a
+        gate, when its context (the transcript's last turn, else the session's last finished
+        call) is at least config compact_before_gate_above_tokens. Best effort; a call recorded
+        without its cwd is left alone."""
+        if call.cwd is None or call.workspace is None:
+            return
+        stem = call_stem(call.seq, call.node, call.round)
+        transcript = self.run_dir / CALLS_DIR / f"{stem}.jsonl"
+        tokens = None
+        if transcript.exists():
+            tokens = context_tokens(summarize(parse(transcript.read_text().splitlines())))
+        if tokens is None:
+            tokens = db.session_context_tokens(self._db(), self.run_id, call.session_id)
+        if tokens is None or tokens < self.config.compact_before_gate_above_tokens:
+            return
+        profile, executor = self._prepare(call.role, Path(call.workspace))
+        self._compact_or_keep(
+            executor, profile, call.node, call.round, call.role, Path(call.cwd), call.session_id
+        )
+
     def _prepare(self, role: str, workspace: Path) -> tuple[Profile, Executor]:
         # Checked again here: a profile may have changed since the run started.
         profile = _checked(self.config, self.flow_dir, role)
@@ -336,7 +357,17 @@ class AgentRunner:
         session_id = session.id if resumed else str(uuid.uuid4())
         # The row exists before the process starts, so no call ever runs unrecorded.
         seq = db.call_started(
-            conn, self.run_id, node, round, role, session_id, resumed, kind, _current_task_id()
+            conn,
+            self.run_id,
+            node,
+            round,
+            role,
+            session_id,
+            resumed,
+            kind,
+            _current_task_id(),
+            cwd=str(cwd),
+            workspace=None if executor.workspace is None else str(executor.workspace),
         )
         stem = call_stem(seq, node, round)
         calls = self.run_dir / CALLS_DIR
@@ -357,17 +388,21 @@ class AgentRunner:
                 lines = []
                 try:
                     db.call_pid(conn, self.run_id, seq, proc.pid, executor.kill_ref(proc))
-                    with transcript.open("w") as out:
-                        for line in proc.stdout:
-                            out.write(line)
-                            out.flush()
-                            lines.append(line)
-                            # Events come per message block, not per token, so each label
-                            # is written as it arrives (status shows it while a tool runs).
-                            for event in parse([line]):
-                                label = activity_label(event)
-                                if label is not None:
-                                    _record_activity(conn, self.run_id, seq, label)
+                    # A sleep kills the agent from another thread; this one then raises
+                    # RunStopping (a KeyboardInterrupt: the call is `interrupted`).
+                    with stopping.tracked(lambda: executor.kill(proc)):
+                        with transcript.open("w") as out:
+                            for line in proc.stdout:
+                                out.write(line)
+                                out.flush()
+                                lines.append(line)
+                                # Events come per message block, not per token, so each label
+                                # is written as it arrives (status shows it while a tool runs).
+                                for event in parse([line]):
+                                    label = activity_label(event)
+                                    if label is not None:
+                                        _record_activity(conn, self.run_id, seq, label)
+                        stopping.check()
                 except BaseException:
                     # Don't leave the agent running (Popen's exit would wait for it), also on
                     # Ctrl-C: the agent's own process group never sees the terminal's SIGINT.
