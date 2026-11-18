@@ -92,14 +92,14 @@ def _size(n: int) -> str:
 
 
 class RunScreen(Screen):
-    """One run: `↑/↓` node, `←/→` round, `[`/`]` tab, `enter` expands commands, `esc` back."""
+    """One run: `↑/↓` node, `←/→` tab, `[`/`]` round, `enter` expands commands, `esc` back."""
 
     BINDINGS = [
         Binding("escape", "back", "Back"),
-        Binding("left", "round(-1)", "Previous round"),
-        Binding("right", "round(1)", "Next round"),
-        Binding("left_square_bracket", "tab(-1)", "Previous tab"),
-        Binding("right_square_bracket", "tab(1)", "Next tab"),
+        Binding("left", "tab(-1)", "Previous tab"),
+        Binding("right", "tab(1)", "Next tab"),
+        Binding("left_square_bracket", "round(-1)", "Previous round"),
+        Binding("right_square_bracket", "round(1)", "Next round"),
         Binding("a", "answer", "Answer"),
         Binding("r", "resume", "Resume"),
         Binding("d", "delete", "Delete"),
@@ -135,7 +135,7 @@ class RunScreen(Screen):
     def compose(self) -> ComposeResult:
         with Horizontal(id="run-top"):
             yield Static(id="header")
-            yield Static("esc back  w next waiting", id="header-keys")
+            yield Static("esc back", id="header-keys")
         with Horizontal(id="run-body"):
             graph = OptionList(id="graph")
             graph.border_title = "Graph"
@@ -144,11 +144,7 @@ class RunScreen(Screen):
                 yield Static(id="tabs")
                 yield Static(id="title")
                 yield Log(max_lines=MAX_LINES, id="content")
-        yield Static(
-            "↑/↓ node  ←/→ round  [ ] tab  enter expand  a answer  r resume  d delete  "
-            "g graph-in-browser  ? help",
-            id="run-keys",
-        )
+        yield Static(id="run-keys")
 
     @property
     def conn(self):
@@ -266,6 +262,8 @@ class RunScreen(Screen):
             self.render_panel()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        if not self.expandable():
+            return
         self.expanded = not self.expanded
         self.source_key = None
         self.render_panel()
@@ -307,7 +305,7 @@ class RunScreen(Screen):
                 "bold reverse" if name == current else "",
             )
             tabs.append("  ")
-        tabs.append("    [ ] tabs", "dim")
+        tabs.append("    ←/→ tabs", "dim")
         self.query_one("#tabs", Static).update(tabs)
         task_id, number, total = self.execution()
         panel = self.query_one("#panel")
@@ -320,6 +318,34 @@ class RunScreen(Screen):
             self.shown = []
             self.query_one("#content", Log).clear()
         self.show_lines(self.source.lines() if self.source else [])
+        self.query_one("#run-keys", Static).update(self.keys_text(total))
+
+    def expandable(self) -> bool:
+        """The commands tab of an execution with a command log to show."""
+        task_id, _, _ = self.execution()
+        if self.node == RUN_ENTRY or task_id is None or self.tab() != "commands":
+            return False
+        return any(c.log for c in commands_for(self.commands, task_id, self.node))
+
+    def keys_text(self, rounds: int) -> str:
+        """The keys that do something for this run and node, and only those."""
+        status = self.row.status
+        keys = ["↑/↓ node", "←/→ tab"]
+        if rounds > 1:
+            keys.append("[ ] round")
+        if self.expandable():
+            keys.append("enter collapse" if self.expanded else "enter expand")
+        if status == "waiting":
+            keys.append("a answer")
+        if status in ("failed", "dead"):
+            keys.append("r resume")
+        if status != "running":
+            keys.append("d delete")
+        if self.app.next_waiting_after(self.run_id) is not None:
+            keys.append("w next waiting")
+        if self.mermaid:
+            keys.append("g graph-in-browser")
+        return "  ".join([*keys, "? help"])
 
     def title_text(self, task_id: str | None, number: int, total: int) -> str:
         if self.node == RUN_ENTRY:

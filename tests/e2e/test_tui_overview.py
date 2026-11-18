@@ -249,3 +249,16 @@ def test_a_run_without_an_alias_shows_its_id_without_the_flow(ff_home, runs):
 
 def test_tui_is_a_floop_command(ff):
     assert "Browse runs" in ff("tui", "--help").stdout
+
+
+def test_the_overview_keys_follow_the_selected_run(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        keys = str(app.screen.query_one("#keys").content)
+        assert "a answer" in keys and "r resume" not in keys  # the waiting run
+        await pilot.press("down")  # the failed run
+        keys = str(app.screen.query_one("#keys").content)
+        assert "a answer" not in keys and "r resume" in keys and "d delete" in keys
+
+    drive(app, steps)
