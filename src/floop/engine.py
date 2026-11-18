@@ -30,6 +30,9 @@ from floop.gate import resolve_schema
 HEARTBEAT_INTERVAL_S = 5.0
 # How often the run's process looks for a sleep request (`floop sleep`).
 SLEEP_POLL_S = 1.0
+# After a sleep killed the run's processes: how long the main thread has to notice (a killed
+# command or agent raises there) before it is interrupted (pure Python work, e.g. time.sleep).
+SLEEP_INTERRUPT_AFTER_S = 2.0
 # Flows bound their own loops; LangGraph's default of 25 supersteps is far too low for them.
 RECURSION_LIMIT = 10_000
 
@@ -220,12 +223,17 @@ def _drive(
             seq, started = open_steps.pop(event["id"])
             if event["interrupts"]:
                 db.step_ended(conn, run_id, seq, "waiting")
+            elif isinstance(event["error"], KeyboardInterrupt):
+                # A sleep killed its process (RunStopping): it reruns on wake like a killed step.
+                db.step_ended(conn, run_id, seq, "killed")
             elif event["error"] is not None:
                 db.step_ended(conn, run_id, seq, "failed")
             else:
                 db.step_ended(conn, run_id, seq, "done")
                 _line(out, f"{event['name']:<20} {time.time() - started:6.1f}s")
-        sleep.armed(False)
+        if sleep.catch():
+            # Stopped as the graph ended on its own: nothing is left to stop.
+            stopping.reset()
         snapshot = graph.get_state(graph_config)
         interrupts = [i.value for task in snapshot.tasks for i in task.interrupts]
         if interrupts:
@@ -234,8 +242,7 @@ def _drive(
         db.set_status(conn, run_id, "done")
         return Outcome("done")
     except KeyboardInterrupt:
-        sleep.armed(False)
-        if sleep.fired:
+        if sleep.catch():
             return _fall_asleep(
                 config, conn, spec, graph, graph_config, run_id, open_steps, claimed_at
             )
@@ -246,8 +253,7 @@ def _drive(
         db.set_status(conn, run_id, "failed", error=error)
         return Outcome("failed", error=error)
     except Exception as exc:
-        sleep.armed(False)
-        if sleep.fired and graph is not None:
+        if sleep.catch() and graph is not None:
             # Whatever a killed process made a node raise, the run is going to sleep.
             return _fall_asleep(
                 config, conn, spec, graph, graph_config, run_id, open_steps, claimed_at
@@ -266,18 +272,29 @@ def _drive(
 
 class _SleepSwitch:
     """Stops the run for a sleep request: only while its graph streams (outside of that the run
-    ends on its own), and at most once. Kills every process the run has alive (in any thread),
-    then interrupts the main thread, where Python raises KeyboardInterrupt."""
+    ends on its own), and at most once. Kills every process the run has alive (in any thread);
+    the main thread then raises where it waited on one. Only if it has not noticed after
+    SLEEP_INTERRUPT_AFTER_S is it interrupted (SIGINT, a KeyboardInterrupt in Python): a second
+    interruption on top of a noticed stop would land in the middle of going to sleep."""
 
     def __init__(self, main_thread: int) -> None:
         self.main_thread = main_thread
         self.fired = False
         self._armed = False
+        self._caught = False
         self._lock = threading.Lock()
 
     def armed(self, value: bool) -> None:
         with self._lock:
             self._armed = value
+
+    def catch(self) -> bool:
+        """Called by the main thread once it stopped driving the graph (an exception or the
+        end): no interrupt is sent after this. True if a sleep had fired."""
+        with self._lock:
+            self._armed = False
+            self._caught = True
+            return self.fired
 
     def fire(self) -> bool:
         """True once the run was stopped; False while it cannot be (try again later)."""
@@ -286,9 +303,17 @@ class _SleepSwitch:
                 return False
             self.fired = True
             self._armed = False
-            stopping.stop_all()
-            signal.pthread_kill(self.main_thread, signal.SIGINT)
-            return True
+        stopping.stop_all()
+        deadline = time.monotonic() + SLEEP_INTERRUPT_AFTER_S
+        while time.monotonic() < deadline:
+            with self._lock:
+                if self._caught:
+                    return True
+            time.sleep(0.05)
+        with self._lock:
+            if not self._caught:
+                signal.pthread_kill(self.main_thread, signal.SIGINT)
+        return True
 
 
 def _fall_asleep(

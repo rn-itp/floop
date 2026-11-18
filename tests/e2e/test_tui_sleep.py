@@ -18,7 +18,7 @@ def text_of(app, selector) -> str:
 def running(ff, ff_home, background):
     """A detached toy run, busy in its steps for a while."""
     run_id = run_id_of(
-        ff("run", "toy", "--alias", "busy", "--sleep", "3", "--rounds", "3", "--detach")
+        ff("run", "toy", "--alias", "busy", "--sleep", "8", "--rounds", "3", "--detach")
     )
     background.append(row_pid(ff_home, run_id))
     return run_id

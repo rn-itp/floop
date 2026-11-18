@@ -37,8 +37,8 @@ def detached_toy(ff, ff_home, background, alias, *args):
 
 
 def test_sleep_stops_the_running_runs_and_wake_continues_them(ff, ff_home, background):
-    first = detached_toy(ff, ff_home, background, "first", "--sleep", "3", "--rounds", "3")
-    second = detached_toy(ff, ff_home, background, "second", "--sleep", "3", "--rounds", "3")
+    first = detached_toy(ff, ff_home, background, "first", "--sleep", "6", "--rounds", "3")
+    second = detached_toy(ff, ff_home, background, "second", "--sleep", "6", "--rounds", "3")
     wait_for(started_steps(ff_home, first, 2))
     wait_for(started_steps(ff_home, second, 2))
     started = time.time()
@@ -54,7 +54,7 @@ def test_sleep_stops_the_running_runs_and_wake_continues_them(ff, ff_home, backg
     assert "── asleep (2)" in ff("status").stdout
 
     woken = ff("wake").stdout.splitlines()
-    assert [line.split(",")[0] for line in woken[:2]] == ["first  awake", "second  awake"]
+    assert sorted(line.split(",")[0] for line in woken[:2]) == ["first  awake", "second  awake"]
     assert woken[2:] == ["all runs awake"]
     for run_id in (first, second):
         background.append(row_pid(ff_home, run_id))
@@ -68,7 +68,7 @@ def test_sleep_stops_the_running_runs_and_wake_continues_them(ff, ff_home, backg
 def test_a_run_in_a_terminal_goes_to_sleep_and_says_so(ff, ff_home):
     env = {**os.environ, "FLOOP_HOME": str(ff_home)}
     proc = subprocess.Popen(
-        [sys.executable, "-m", "floop.cli", "run", "toy", "--sleep", "3", "--alias", "fg"],
+        [sys.executable, "-m", "floop.cli", "run", "toy", "--sleep", "8", "--alias", "fg"],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -84,7 +84,9 @@ def test_a_run_in_a_terminal_goes_to_sleep_and_says_so(ff, ff_home):
 
 
 def test_resume_wakes_one_asleep_run_in_the_terminal(ff, ff_home, background):
-    run_id = detached_toy(ff, ff_home, background, "one", "--sleep", "2", "--rounds", "1")
+    # A step longer than the stop takes: a toy step is pure Python (no process to kill), so
+    # it is interrupted only after engine.SLEEP_INTERRUPT_AFTER_S.
+    run_id = detached_toy(ff, ff_home, background, "one", "--sleep", "8", "--rounds", "1")
     wait_for(started_steps(ff_home, run_id, 2))
     ff("sleep", "one")
     result = ff("resume", "one")
@@ -140,7 +142,7 @@ def own_toy(ff_home, tmp_path):
 
 
 def test_wake_skips_a_run_whose_flow_changed(ff, ff_home, own_toy, background):
-    run_id = detached_toy(ff, ff_home, background, "changed", "--sleep", "2", "--rounds", "2")
+    run_id = detached_toy(ff, ff_home, background, "changed", "--sleep", "8", "--rounds", "2")
     wait_for(started_steps(ff_home, run_id, 2))
     ff("sleep")
     flow_file = own_toy / "flow.py"
@@ -156,7 +158,7 @@ def test_wake_skips_a_run_whose_flow_changed(ff, ff_home, own_toy, background):
 
 
 def test_ctrl_c_of_sleep_leaves_the_request_in_place(ff, ff_home, background):
-    run_id = detached_toy(ff, ff_home, background, "slow", "--sleep", "3", "--rounds", "2")
+    run_id = detached_toy(ff, ff_home, background, "slow", "--sleep", "8", "--rounds", "2")
     wait_for(started_steps(ff_home, run_id, 2))
     env = {**os.environ, "FLOOP_HOME": str(ff_home)}
     proc = subprocess.Popen(

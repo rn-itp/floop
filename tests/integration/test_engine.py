@@ -431,7 +431,7 @@ def test_a_sleep_request_stops_the_run_mid_step(config):
 
 def test_an_asleep_run_resumes_to_its_gate(config):
     sleep_when(config, steps_are("start", "step"))
-    run_id, outcome = start_toy(config, sleep=5, rounds=1)
+    run_id, outcome = start_toy(config, sleep=8, rounds=1)
     assert outcome.status == "asleep"
     outcome = continue_run(config, run_id, io.StringIO())
     assert outcome.status == "waiting"

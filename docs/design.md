@@ -192,12 +192,16 @@ for the end of the day, instead of a laptop sleep that kills runs mid-step.
 - The run's own process does the stopping. Its heartbeat thread also looks for a request every
   second, and while the graph streams it kills every child process the run has alive, in any
   thread (`stopping.stop_all()`: commands and agent calls register a kill while they run, and no
-  new one starts), then sends SIGINT to the main thread. Killing directly is needed because
+  new one starts). The main thread then raises where it waited on one of them; only if it has
+  not noticed within 2 s (pure Python work, such as the toy flow's sleep) does it get a SIGINT,
+  as a second interruption on top of a noticed stop would land in the middle of going to sleep
+  (it skipped the compaction or crashed the process). Killing directly is needed because
   LangGraph runs parallel tasks in worker threads and `graph.stream` only raises once they all
   finished (measured: a SIGINT left a parallel branch's `sleep 20` running to its end). A killed
   command or agent raises `RunStopping` (a `KeyboardInterrupt`, so a flow's `except Exception`
   does not swallow it and a killed command never looks like its own exit code), and is recorded
-  `interrupted`; a call or command row already closed is never overwritten.
+  `interrupted`, and a task that ended that way is a `killed` step; a call or command row
+  already closed is never overwritten.
 - Then the open steps are marked `killed` (they rerun on wake and may rewrite their artifacts,
   §4); each agent session the stop cut off after it did real work is compacted when its context
   (the transcript's last turn, else the session's last finished call) is at least
