@@ -34,6 +34,7 @@ from floop.overview import (
 )
 from floop.run_status import run_display_status
 from floop.tui.popups import ALL, AnswerScreen, ConfirmScreen, FilterScreen, HelpScreen
+from floop.tui.run_screen import RunScreen
 
 REFRESH_S = 1.0
 COLUMNS = (
@@ -54,8 +55,8 @@ AGES = {"1d": 86400.0, "7d": 7 * 86400.0, "30d": 30 * 86400.0, ALL: None}
 PERIOD_TITLES = {"1d": "Last day", "7d": "Last 7 days", "30d": "Last 30 days", ALL: "All time"}
 ATTENTION, ALL_RUNS = 0, 1
 KEYS = (
-    "a answer  r resume  d delete  w next-waiting  / search  f filter  s sort  [ ] tab  "
-    "? help  q quit"
+    "enter open  a answer  r resume  d delete  w next-waiting  / search  f filter  s sort  "
+    "[ ] tab  ? help  q quit"
 )
 
 
@@ -143,6 +144,21 @@ class FloopApp(App):
     #summary { height: 4; border: round $primary-darken-2; padding: 0 1; }
     #keys { height: 1; color: $text-muted; padding: 0 1; }
     ModalScreen { align: center middle; }
+    #run-top { height: 1; background: $panel; }
+    #header { width: 1fr; text-style: bold; padding: 0 1; }
+    #header-keys { width: auto; color: $text-muted; padding: 0 1; }
+    #run-body { height: 1fr; }
+    #graph { width: 42; height: 1fr; border: round $primary-darken-2; }
+    #graph:focus { border: round $primary; }
+    #panel { width: 1fr; height: 1fr; border: round $primary-darken-2; padding: 0 1; }
+    #tabs { height: 1; }
+    #title { height: 1; margin-bottom: 1; color: $text-muted; }
+    #content {
+        height: 1fr; border: none; background: $surface;
+        scrollbar-background: $surface; scrollbar-corner-color: $surface;
+    }
+    #panel { background: $surface; }
+    #run-keys { height: 1; color: $text-muted; padding: 0 1; }
     #dialog {
         width: 80; height: auto; max-height: 90%; border: round $accent; padding: 1 2;
         background: $surface;
@@ -309,6 +325,17 @@ class FloopApp(App):
         self.tab = tab
         self.render_all(time.time())
 
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        self.push_screen(RunScreen(event.row_key.value))
+
+    def next_waiting_after(self, run_id: str) -> str | None:
+        """The waiting run after `run_id` in Needs attention's order (wrapping), not itself."""
+        waiting = [r.run_id for r in needs_attention(self.rows) if r.status == "waiting"]
+        if run_id in waiting:
+            i = waiting.index(run_id)
+            waiting = waiting[i + 1 :] + waiting[:i]
+        return waiting[0] if waiting else None
+
     def action_next_waiting(self) -> None:
         table = self.query_one("#runs", DataTable)
         keys = list(self.shown)
@@ -371,9 +398,18 @@ class FloopApp(App):
     # Actions: each starts a floop command
 
     def action_answer(self) -> None:
-        row = self.selected()
-        if row is None:
-            return
+        if (row := self.selected()) is not None:
+            self.answer_run(row)
+
+    def action_resume(self) -> None:
+        if (row := self.selected()) is not None:
+            self.resume_run(row)
+
+    def action_delete(self) -> None:
+        if (row := self.selected()) is not None:
+            self.delete_run(row)
+
+    def answer_run(self, row: OverviewRow) -> None:
         if row.status != "waiting":
             self.notify(f"{row.alias or row.run_id} is {row.status}, not waiting")
             return
@@ -395,10 +431,7 @@ class FloopApp(App):
 
         self.push_screen(screen, answered)
 
-    def action_resume(self) -> None:
-        row = self.selected()
-        if row is None:
-            return
+    def resume_run(self, row: OverviewRow) -> None:
         ref = row.alias or row.run_id
         if row.status not in ("failed", "dead"):
             self.notify(f"{ref} is {row.status}; only a failed or dead run can be resumed")
@@ -406,10 +439,8 @@ class FloopApp(App):
         message = f"Resume {ref} ({row.run_id}, {row.status}) from its last checkpoint?"
         self.confirm("Resume run", message, resume_argv(row.run_id), f"resume {ref}")
 
-    def action_delete(self) -> None:
-        row = self.selected()
-        if row is None:
-            return
+    def delete_run(self, row: OverviewRow, confirmed=None) -> None:
+        """Ask, then delete the run; `confirmed()` is called once the user said yes."""
         ref = row.alias or row.run_id
         if row.status == "running":
             self.notify(
@@ -423,12 +454,14 @@ class FloopApp(App):
             f"Its folder, database rows and checkpoints go, as if it never existed.\n"
             f"Sandboxes removed with it: {removed}"
         )
-        self.confirm("Delete run", message, delete_argv(row.run_id), f"delete {ref}")
+        self.confirm("Delete run", message, delete_argv(row.run_id), f"delete {ref}", confirmed)
 
-    def confirm(self, title: str, message: str, argv: list[str], what: str) -> None:
+    def confirm(self, title: str, message: str, argv: list[str], what: str, confirmed=None) -> None:
         def chosen(yes: bool | None) -> None:
             if yes:
                 self.start_command(argv, what)
+                if confirmed is not None:
+                    confirmed()
 
         self.push_screen(ConfirmScreen(title, message), chosen)
 
