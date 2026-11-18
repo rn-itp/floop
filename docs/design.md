@@ -184,10 +184,10 @@ each action starts a floop command (`gate_form.respond_argv`/`resume_argv`/`dele
 `respond <run> --detach --set …`, `resume <run> --detach`, `delete <run> --yes`) with
 `FLOOP_HOME` set to its home, in a thread, reporting how it ended as a notification. It never
 runs a flow, so closing it or a bug in it never touches a run.
-- Overview tabs: **Needs attention** (waiting, running, failed, dead, asleep; that order, then
-  oldest update first; no age filter) and **All runs** (filters flow, status, age `1d`/`7d`/`30d`/
-  `all` on the update time, default `7d`; sort by updated, created, alias, flow, status, cost or
-  time; search over alias, run id, flow and node). Search applies to both tabs, the filters to
+- Overview tabs (`←`/`→`): **Needs attention** (waiting, running, failed, dead, asleep; that
+  order, then oldest update first; no age filter) and **All runs** (filters flow, status, age
+  `1d`/`7d`/`30d`/`all` on the update time, default `7d`; sort by updated, created, alias,
+  flow, status, cost or time; search over alias, run id, flow and node). Search applies to both tabs, the filters to
   All runs only.
 - Columns ALIAS (a run without one: its id without the `<flow>-` prefix, dimmed) FLOW STATUS NODE
   (the last step's node; for a running run with that step open, `node 1m12s`) CREATED UPDATED RND

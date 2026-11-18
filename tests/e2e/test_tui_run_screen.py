@@ -12,7 +12,7 @@ def open_run(app, run_id):
     """Put the overview cursor on `run_id` (All runs tab) and press enter."""
 
     async def go(pilot):
-        await pilot.press("]")
+        await pilot.press("right")
         table = app.screen.query_one("#runs")
         table.move_cursor(row=table.get_row_index(run_id))
         await pilot.press("enter")

@@ -112,9 +112,9 @@ Everything of a run is in `~/.floop/runs/<run id>/`:
 floop tui
 ```
 
-One screen for every run, refreshed every second. **Needs attention** (`[`) lists the waiting,
+One screen for every run, refreshed every second. **Needs attention** (`←`) lists the waiting,
 running, failed and dead runs, waiting first and the longest-waiting at the top; **All runs**
-(`]`) lists everything, filtered with `f` (flow, status, age), sorted with `s` (next column) and
+(`→`) lists everything, filtered with `f` (flow, status, age), sorted with `s` (next column) and
 `S` (reverse), searched with `/` (alias, run id, flow, node; `esc` clears it). The title bar
 counts the waiting, running and failed runs; the strip at the bottom sums up the period (runs,
 agent time, cost, gates answered, the slowest step on average, the run with the most rounds).
