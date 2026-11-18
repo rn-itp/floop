@@ -1,8 +1,10 @@
-# ABOUTME: Shared pytest fixtures: an isolated factory home (FLOOP_HOME) per test and a
-# ABOUTME: helper that runs the real floop CLI in a subprocess against it.
+# ABOUTME: Shared pytest fixtures: an isolated factory home (FLOOP_HOME) per test, a helper that
+# ABOUTME: runs the real floop CLI in a subprocess against it, and cleanup of detached processes.
 import os
+import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -58,3 +60,31 @@ def ff(ff_home: Path) -> Callable[..., subprocess.CompletedProcess]:
         return result
 
     return run
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def wait_for(condition, timeout: float = 30) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if condition():
+            return
+        time.sleep(0.1)
+    raise AssertionError("timed out")
+
+
+@pytest.fixture
+def background(ff_home):
+    """Every test ends only when the detached processes it started have exited."""
+    seen: list[int] = []
+    yield seen
+    for pid in seen:
+        if pid_alive(pid):
+            os.kill(pid, signal.SIGKILL)
+        wait_for(lambda pid=pid: not pid_alive(pid), 10)

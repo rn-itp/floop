@@ -1,4 +1,4 @@
-# ABOUTME: The floop command line: list, run, status, show, respond, resume, delete, graph.
+# ABOUTME: The floop command line: list, run, status, show, respond, resume, sleep, wake, delete…
 # ABOUTME: Each command runs in the foreground and exits; all state lives in the factory home.
 import json
 import os
@@ -9,12 +9,13 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
 import typer
 from pydantic import BaseModel
 
-from floop import aliases, db, deletion, detach, engine, graph_view
+from floop import aliases, db, deletion, detach, engine, graph_view, sleep_wake
 from floop.agents.profile import ProfileError
 from floop.agents.runner import CALLS_DIR, call_stem
 from floop.agents.stream import format_trace, parse
@@ -48,6 +49,7 @@ DetachOption = Annotated[
 CLAIM_WAIT_S = 10.0
 CLAIM_POLL_S = 0.1
 LOG_TAIL_LINES = 20
+SLEEP_POLL_S = 0.5
 
 
 def _fail(message: str, code: int = 1) -> NoReturn:
@@ -112,6 +114,8 @@ def _report(config: Config, run_id: str, outcome: engine.Outcome, alias: str | N
         typer.echo(f"answer with: floop respond {alias or run_id}")
     elif outcome.status == "done":
         typer.echo(f"run {run_id} done")
+    elif outcome.status == "asleep":
+        typer.echo(f"run {run_id} asleep; wake it with: floop wake {alias or run_id}")
     else:
         typer.echo(f"run {run_id} failed: {outcome.error}", err=True)
         raise typer.Exit(1)
@@ -184,11 +188,18 @@ def run(ctx: typer.Context, flow: Annotated[str | None, typer.Argument()] = None
     command.main(ctx.args, prog_name=f"floop run {flow}", standalone_mode=True)
 
 
-def _detach(config: Config, run_id: str, alias: str | None, **drive: Any) -> None:
-    """Start the background `_drive` process, wait until it has claimed the run (or exited), print
-    the log path and exit. An early failure shows the end of run.log and exits 1."""
-    if not drive.get("start"):
-        typer.echo(engine.run_line(run_id, alias))
+class BackgroundStartError(Exception):
+    """The background `_drive` process exited without claiming the run."""
+
+    def __init__(self, message: str, log_tail: str) -> None:
+        super().__init__(message)
+        self.log_tail = log_tail
+
+
+def _start_background(config: Config, run_id: str, **drive: Any) -> Path:
+    """Start the background `_drive` process and wait until it has claimed the run (at most
+    CLAIM_WAIT_S, then warn and go on); returns its log. BackgroundStartError if it exited
+    without claiming the run."""
     log = engine.run_dir(config, run_id) / detach.LOG_NAME
     with log.open("ab") as log_file:
         proc = subprocess.Popen(
@@ -211,14 +222,29 @@ def _detach(config: Config, run_id: str, alias: str | None, **drive: Any) -> Non
                 break
             if exited:
                 lines = log.read_text(errors="replace").splitlines()[-LOG_TAIL_LINES:]
-                typer.echo("\n".join(lines), err=True)
-                _fail(f"the background process for run {run_id} exited without starting it")
+                raise BackgroundStartError(
+                    f"the background process for run {run_id} exited without starting it",
+                    "\n".join(lines),
+                )
             if time.monotonic() >= deadline:
                 typer.echo(f"warning: run {run_id} has not started yet; see {log}", err=True)
                 break
             time.sleep(CLAIM_POLL_S)
     finally:
         conn.close()
+    return log
+
+
+def _detach(config: Config, run_id: str, alias: str | None, **drive: Any) -> None:
+    """Start the background `_drive` process, wait until it has claimed the run (or exited), print
+    the log path and exit. An early failure shows the end of run.log and exits 1."""
+    if not drive.get("start"):
+        typer.echo(engine.run_line(run_id, alias))
+    try:
+        log = _start_background(config, run_id, **drive)
+    except BackgroundStartError as exc:
+        typer.echo(exc.log_tail, err=True)
+        _fail(str(exc))
     typer.echo(f"log {log}")
     sys.exit(0)
 
@@ -444,7 +470,7 @@ def resume(
     force: ForceOption = False,
     detached: DetachOption = False,
 ) -> None:
-    """Continue a dead or failed run from its last checkpoint."""
+    """Continue a dead, failed or asleep run from its last checkpoint."""
     config = _config()
     run = _run_row(config, run_id)
     current = _status(run)
@@ -463,6 +489,89 @@ def resume(
     with _clean_errors():
         outcome = engine.continue_run(config, run.id, sys.stdout, expected=(run.status, run.pid))
     _report(config, run.id, outcome, run.alias)
+
+
+@app.command(name="sleep")
+def sleep_command(
+    run_id: Annotated[
+        str | None, typer.Argument(help="One run (default: every running run)")
+    ] = None,
+) -> None:
+    """Stop running runs safely, e.g. before closing the lid; `floop wake` continues them."""
+    config = _config()
+    conn = db.open_db(engine.db_path(config))
+    if run_id is None:
+        runs = db.list_runs(conn)
+        targets = sleep_wake.to_sleep(runs, {r.id: _status(r) for r in runs})
+        if not targets:
+            typer.echo("no running runs")
+            return
+    else:
+        run = _run_row(config, run_id)
+        current = _status(run)
+        if current != "running":
+            _fail(f"run {run.id} is {current}, not running")
+        targets = [run]
+    # The runs' own processes stop them; this command only asks and waits.
+    for run in targets:
+        db.request_sleep(conn, run.id)
+    typer.echo(f"stopping {len(targets)} run(s)")
+    pending = list(targets)
+    try:
+        while pending:
+            for run in list(pending):
+                row = db.get_run(conn, run.id)
+                current = "deleted" if row is None else _status(row)
+                if current != "running":
+                    typer.echo(sleep_wake.stopped_line(run, current))
+                    pending.remove(run)
+            if pending:
+                time.sleep(SLEEP_POLL_S)
+    except KeyboardInterrupt:
+        typer.echo("the runs still go to sleep; check with: floop status", err=True)
+        raise typer.Exit(130) from None
+    if run_id is None:
+        typer.echo(sleep_wake.ALL_ASLEEP)
+
+
+@app.command()
+def wake(
+    run_id: Annotated[
+        str | None, typer.Argument(help="One run (default: every asleep run)")
+    ] = None,
+) -> None:
+    """Continue the runs `floop sleep` stopped, each in a background process."""
+    config = _config()
+    conn = db.open_db(engine.db_path(config))
+    if run_id is None:
+        targets = sleep_wake.to_wake(db.list_runs(conn))
+        if not targets:
+            typer.echo("no asleep runs")
+            return
+    else:
+        run = _run_row(config, run_id)
+        current = _status(run)
+        if current != "asleep":
+            _fail(f"run {run.id} is {current}, not asleep")
+        targets = [run]
+    failed = 0
+    for run in targets:
+        if flow_hash(run.flow_dir) != run.flow_hash:
+            typer.echo(sleep_wake.skipped_line(run), err=True)
+            failed += 1
+            continue
+        try:
+            log = _start_background(config, run.id)
+        except BackgroundStartError as exc:
+            typer.echo(exc.log_tail, err=True)
+            typer.echo(f"error: {exc}", err=True)
+            failed += 1
+            continue
+        typer.echo(f"{sleep_wake.ref(run)}  awake, log {log}")
+    if failed:
+        raise typer.Exit(1)
+    if run_id is None:
+        typer.echo(sleep_wake.ALL_AWAKE)
 
 
 @app.command(name="_drive", hidden=True)
