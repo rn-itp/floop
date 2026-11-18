@@ -391,3 +391,42 @@ def test_list_all_steps_and_calls_cover_every_run_in_run_and_seq_order(tmp_path)
         ("b", 1, "s1"),
         ("b", 2, "s3"),
     ]
+
+
+def test_a_sleep_request_is_set_on_a_running_run_and_cleared_by_a_status_or_a_claim(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    assert not db.sleep_requested(conn, "r")
+    assert db.request_sleep(conn, "r")
+    assert db.sleep_requested(conn, "r")
+    db.set_status(conn, "r", "asleep")
+    assert not db.sleep_requested(conn, "r")
+    assert not db.request_sleep(conn, "r"), "only a running run takes a request"
+    assert db.claim_run(conn, "r", pid=7, expected_status="asleep", expected_pid=None)
+    assert db.request_sleep(conn, "r")
+    db.set_status(conn, "r", "running")
+    assert db.claim_run(conn, "r", pid=8, expected_status="running", expected_pid=7)
+    assert not db.sleep_requested(conn, "r")
+
+
+def test_a_call_records_its_cwd_and_workspace(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    seq = db.call_started(
+        conn, "r", "n", 1, "role", "s", resumed=False, cwd="/w/sub", workspace="/w"
+    )
+    call = db.get_call(conn, "r", seq)
+    assert (call.cwd, call.workspace) == ("/w/sub", "/w")
+
+
+def test_ending_a_call_or_command_leaves_one_already_closed_as_it_is(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    call = db.call_started(conn, "r", "n", 1, "role", "s", resumed=False)
+    command = db.command_started(conn, "r", "n", None, ["true"], "/w")
+    db.close_open_calls(conn, "r")
+    db.close_open_commands(conn, "r")
+    db.call_ended(conn, "r", call, "failed", -9, None, None, None, None, "killed")
+    db.command_ended(conn, "r", command, "done", -9)
+    assert db.get_call(conn, "r", call).status == "interrupted"
+    assert db.list_commands(conn, "r")[0].status == "interrupted"

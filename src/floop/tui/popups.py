@@ -159,9 +159,10 @@ HELP = """\
 ←/→          Needs attention / All runs
 ↑/↓          move
 a            answer the gate of a waiting run
-r            resume a failed or dead run
+r            resume a failed or dead run, wake an asleep one
 d            delete a run
 w            next waiting run
+Z / W        sleep every running run / wake every asleep one
 /            search (alias, run id, flow, node); esc clears
 f            filter all runs by flow, status, age
 s / S        sort all runs: next column / reverse
@@ -178,8 +179,8 @@ g            the graph in the browser, the node highlighted
 w            the next waiting run's screen
 esc          back to the overview
 
-Answering, resuming and deleting start a floop command in the
-background; the TUI never runs a flow itself."""
+Answering, resuming, deleting, sleep and wake start a floop
+command in the background; the TUI never runs a flow itself."""
 
 
 class HelpScreen(ModalScreen[None]):

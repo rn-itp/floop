@@ -200,6 +200,20 @@ implement-review's loop); a node that ran more than 8 times shows a count and it
 the commands tab's `enter` expands every command's output at once; tabs with nothing in them say
 so rather than being greyed. Per-repo copies wait for milestone 7.
 
+### 6.4. Sleep and wake
+
+A safe stop for the end of the day (designed in `improvements.md` on 2026-11-17, built right
+after the TUI): `floop sleep` stops every running run where it is, `floop wake` continues them;
+`Z` and `W` in the TUI with a screen that follows the runs until "All runs asleep: safe to close
+the lid".
+
+Done (2026-11-18), as described in `design.md` §6 "Sleep and wake" and "The TUI". Choices made
+while building it: the run's own process stops it, on a request in factory.db, so Ctrl-C of
+`floop sleep` or quitting the TUI changes nothing; the process kills its child processes
+directly (commands and agents in parallel branches too: LangGraph waits for worker threads before
+an interrupt surfaces); a run that reached a gate or its end meanwhile keeps that status. Asleep
+runs stay in Needs attention, and `r` / `floop resume` wake one (Razvan, 2026-11-18).
+
 ## 7. A multi-repo flow: plan, implement, review (to refine and confirm)
 
 **Status: redefined by Razvan on 2026-11-16. Still to be refined and confirmed with him before

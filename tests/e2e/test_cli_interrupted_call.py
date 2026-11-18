@@ -1,5 +1,5 @@
-# ABOUTME: E2E tests (Haiku) for an agent call interrupted mid-way: by kill -9 of the run or by
-# ABOUTME: Ctrl-C. `resume` kills any leftover agent and continues the same session to the end.
+# ABOUTME: E2E tests (Haiku) for an agent call interrupted mid-way: by kill -9, Ctrl-C or `floop
+# ABOUTME: sleep`. `resume`/`wake` kill any leftover agent and continue the same session to the end.
 import os
 import shutil
 import signal
@@ -94,3 +94,27 @@ def test_ctrl_c_kills_the_agent_and_resume_continues(ff, sleepy_flow, workdir):
     assert db.list_calls(conn, run_id)[-1].status == "interrupted"
     ff("resume", run_id, timeout=180)
     check_continued(ff, sleepy_flow, conn, run_id)
+
+
+def test_sleep_compacts_the_stopped_session_and_wake_continues_it(ff, sleepy_flow, workdir):
+    config = sleepy_flow / "config.toml"
+    config.write_text("compact_before_gate_above_tokens = 1\n" + config.read_text())
+    proc, run_id, conn, agent_pid = start_and_wait_for_sleep(sleepy_flow, workdir)
+    assert ff("sleep", timeout=180).stdout.splitlines()[1] == f"{run_id}  asleep"
+    stdout, _ = proc.communicate(timeout=30)
+    assert proc.returncode == 0 and f"wake it with: floop wake {run_id}" in stdout
+    assert not alive(agent_pid)
+    stopped, compaction = db.list_calls(conn, run_id)
+    assert stopped.status == "interrupted"
+    assert (compaction.kind, compaction.status) == ("compact", "done")
+    assert compaction.session_id == stopped.session_id
+    assert ff("wake").stdout.splitlines()[-1] == "all runs awake"
+    deadline = time.monotonic() + 180
+    while db.get_run(conn, run_id).status != "done":
+        assert time.monotonic() < deadline, "the woken run never finished"
+        time.sleep(0.5)
+    *_, continued = db.list_calls(conn, run_id)
+    assert (continued.status, continued.resumed) == ("done", True)
+    assert continued.session_id == stopped.session_id
+    prompt = sleepy_flow / "runs" / run_id / "calls" / "003-ask-r1.prompt.md"
+    assert "You were interrupted" in prompt.read_text()

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from floop import stopping
 from floop.command_log import CommandLog, CommandRecord, command_status
 from floop.config import (
     AVAILABLE_EXECUTORS,
@@ -41,6 +42,8 @@ class Executor(Protocol):
     """$HOME as a process started by this executor sees it."""
     sandbox: str | None
     """The sbx sandbox name this executor runs in; None when it uses no sandbox."""
+    workspace: Path | None
+    """The host folder commands may run in (mounted in a sandbox); None: anywhere (local)."""
 
     def ensure_ready(self) -> None: ...
 
@@ -172,31 +175,42 @@ def run_captured(
     proc: subprocess.Popen[bytes] | None = None
     readers: list[_Reader] = []
     timed_out = False
+
+    def stop() -> None:
+        # Called from another thread when the run goes to sleep; this thread then raises.
+        if proc is not None:
+            kill_process_group(proc.pid)
+            if kill_more is not None:
+                kill_more()
+
     try:
-        # Own process group, so a timeout also kills what the command forked (Maven's JVM).
-        proc = subprocess.Popen(
-            argv,
-            cwd=cwd,
-            env=env,
-            stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            bufsize=0,
-            start_new_session=True,
-        )
-        assert proc.stdout is not None and proc.stderr is not None
-        deadline = time.monotonic() + limit
-        readers = [_Reader(proc.stdout, record), _Reader(proc.stderr, record)]
-        if stdin is not None:
-            assert proc.stdin is not None
-            threading.Thread(
-                target=_write_stdin, args=(proc.stdin, stdin.encode()), daemon=True
-            ).start()
-        proc.wait(timeout=max(0.0, deadline - time.monotonic()))
-        for reader in readers:
-            reader.thread.join(max(0.0, deadline - time.monotonic()))
-            if reader.thread.is_alive():
-                raise subprocess.TimeoutExpired(argv, limit)
+        with stopping.tracked(stop):
+            # Own process group, so a timeout also kills what the command forked (Maven's JVM).
+            proc = subprocess.Popen(
+                argv,
+                cwd=cwd,
+                env=env,
+                stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=0,
+                start_new_session=True,
+            )
+            assert proc.stdout is not None and proc.stderr is not None
+            deadline = time.monotonic() + limit
+            readers = [_Reader(proc.stdout, record), _Reader(proc.stderr, record)]
+            if stdin is not None:
+                assert proc.stdin is not None
+                threading.Thread(
+                    target=_write_stdin, args=(proc.stdin, stdin.encode()), daemon=True
+                ).start()
+            proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+            for reader in readers:
+                reader.thread.join(max(0.0, deadline - time.monotonic()))
+                if reader.thread.is_alive():
+                    raise subprocess.TimeoutExpired(argv, limit)
+            # Killed for a sleep: not an exit code the flow should see as the command's own.
+            stopping.check()
     except BaseException as exc:
         timed_out = isinstance(exc, subprocess.TimeoutExpired)
         if proc is not None:
@@ -208,7 +222,7 @@ def run_captured(
         if timed_out:
             raise ExecutorTimeout(f"{label} timed out after {limit / 60:g} min") from exc
         # Ctrl-C: the group is not in the terminal's foreground group, so it never got the
-        # SIGINT itself (hence the kill above).
+        # SIGINT itself (hence the kill above). A sleep (RunStopping) killed it already.
         raise
     _close_pipes(proc)
     if record is not None:

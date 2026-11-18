@@ -8,26 +8,10 @@ import pytest
 
 from floop import db
 
+from ..conftest import pid_alive, wait_for
 from .test_cli_runs import alias_of, run_id_of, status_of
 
 pytestmark = pytest.mark.e2e
-
-
-def pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
-def wait_for(condition, timeout: float = 30) -> None:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if condition():
-            return
-        time.sleep(0.1)
-    raise AssertionError("timed out")
 
 
 def row_pid(ff_home, run_id):
@@ -37,17 +21,6 @@ def row_pid(ff_home, run_id):
         return run.pid if run else None
     finally:
         conn.close()
-
-
-@pytest.fixture
-def background(ff_home):
-    """Every test ends only when the detached processes it started have exited."""
-    seen: list[int] = []
-    yield seen
-    for pid in seen:
-        if pid_alive(pid):
-            os.kill(pid, signal.SIGKILL)
-        wait_for(lambda pid=pid: not pid_alive(pid), 10)
 
 
 def settle(ff_home, run_id, background, ff, status):

@@ -272,6 +272,15 @@ _STATUS_MARKS = {
 }
 
 
+def resume_key(status: str) -> str | None:
+    """`r` continues a failed or dead run (resume) and an asleep one (wake); nothing else."""
+    if status in ("failed", "dead"):
+        return "r resume"
+    if status == "asleep":
+        return "r wake"
+    return None
+
+
 def status_text(status: str) -> str:
     mark = _STATUS_MARKS.get(status)
     return status if mark is None else f"{mark} {status}"

@@ -8,7 +8,8 @@ import pytest
 
 from floop.gate_form import respond_argv
 
-from .test_cli_detach import pid_alive, row_pid, wait_for
+from ..conftest import pid_alive, wait_for
+from .test_cli_detach import row_pid
 from .test_cli_runs import run_id_of, status_of
 
 pytestmark = pytest.mark.e2e

@@ -5,7 +5,15 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from floop.gate_form import FormField, delete_argv, form_fields, respond_argv, resume_argv
+from floop.gate_form import (
+    FormField,
+    delete_argv,
+    form_fields,
+    respond_argv,
+    resume_argv,
+    sleep_argv,
+    wake_argv,
+)
 
 
 class Check(BaseModel):
@@ -53,3 +61,8 @@ def test_resume_argv_detaches():
 
 def test_delete_argv_does_not_ask():
     assert delete_argv("toy-1") == [sys.executable, "-m", "floop.cli", "delete", "toy-1", "--yes"]
+
+
+def test_sleep_and_wake_argv_take_every_run():
+    assert sleep_argv() == [sys.executable, "-m", "floop.cli", "sleep"]
+    assert wake_argv() == [sys.executable, "-m", "floop.cli", "wake"]

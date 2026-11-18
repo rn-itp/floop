@@ -114,6 +114,7 @@ def test_schema_call_returns_validated_object(setup):
     assert call.task_id == task_id_from_namespace(namespaces[0]) and call.task_id
     assert call.exit_code == 0 and call.pid is not None
     assert call.last_event == "finished" and call.last_event_at >= call.started_at
+    assert (call.cwd, call.workspace) == (str(work), str(work))
     assert result.transcript_path == "calls/001-ask-r1.jsonl"
     events = events_of(run_dir / result.transcript_path)
     init = next(e for e in events if e.get("subtype") == "init")
@@ -272,3 +273,24 @@ def test_compact_before_gate_only_above_the_threshold(setup, ff_home):
     after = in_node(lambda: low.compact_before_gate("remember", first.session_id, work))
     assert after == first.session_id
     assert [c.kind for c in db.list_calls(conn, run_id)] == ["call", "compact"]
+
+
+def test_compact_after_stop_compacts_a_session_whose_context_is_large_enough(setup, ff_home):
+    """After a sleep: compaction of a stopped call's session, outside any node, on the call's
+    node and round, when its context (from the transcript) is at least the gate threshold."""
+    runner, flow, work, conn, run_id, _ = setup
+    write_flow(flow, "remember")
+    in_node(lambda: runner.run("remember", {"word": "zebra"}, work, Session.new(), round=2))
+    [call] = db.list_calls(conn, run_id)
+    high = runner_with(setup, ff_home, "compact_before_gate_above_tokens = 1000000000\n")
+    high.compact_after_stop(call)
+    assert [c.kind for c in db.list_calls(conn, run_id)] == ["call"]
+    low = runner_with(setup, ff_home, "compact_before_gate_above_tokens = 1\n")
+    low.compact_after_stop(call)
+    _, compaction = db.list_calls(conn, run_id)
+    assert (compaction.kind, compaction.status) == ("compact", "done")
+    assert (compaction.node, compaction.round, compaction.session_id) == (
+        "ask",
+        2,
+        call.session_id,
+    )

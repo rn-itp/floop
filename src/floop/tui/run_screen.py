@@ -24,6 +24,7 @@ from floop.overview import (
     build_row,
     cost_text,
     created_text,
+    resume_key,
     short_duration,
     status_text,
 )
@@ -337,8 +338,8 @@ class RunScreen(Screen):
             keys.append("enter collapse" if self.expanded else "enter expand")
         if status == "waiting":
             keys.append("a answer")
-        if status in ("failed", "dead"):
-            keys.append("r resume")
+        if (resume := resume_key(status)) is not None:
+            keys.append(resume)
         if status != "running":
             keys.append("d delete")
         if self.app.next_waiting_after(self.run_id) is not None:

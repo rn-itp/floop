@@ -81,6 +81,7 @@ _GROUPS = (
     ("waiting", ("waiting",)),
     ("running", ("running",)),
     ("failed / dead", ("failed", "dead")),
+    ("asleep", ("asleep",)),
     ("done", ("done",)),
 )
 _MIN_RUN_WIDTH = 44
@@ -88,7 +89,7 @@ _MIN_RUN_WIDTH = 44
 
 def format_status_table(rows: list[StatusRow]) -> str:
     """The `status` text: one header, then a section per group (waiting, running, failed / dead,
-    done, then other for any status none of those name), newest first within a group. Empty
+    asleep, done, then other for any status none of those name), newest first within a group. Empty
     groups are left out."""
     width = max([_MIN_RUN_WIDTH, *(len(r.run_id) for r in rows)])
     alias_width = max([len("ALIAS"), *(len(r.alias or "-") for r in rows)])

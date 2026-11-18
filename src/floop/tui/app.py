@@ -26,6 +26,7 @@ from floop.overview import (
     filter_rows,
     load_rows,
     needs_attention,
+    resume_key,
     short_duration,
     sort_rows,
     status_text,
@@ -35,6 +36,8 @@ from floop.overview import (
 from floop.run_status import run_display_status
 from floop.tui.popups import ALL, AnswerScreen, ConfirmScreen, FilterScreen, HelpScreen
 from floop.tui.run_screen import RunScreen
+from floop.tui.sleep_screen import SleepScreen
+from floop.tui.styles import STATUS_STYLES
 
 REFRESH_S = 1.0
 COLUMNS = (
@@ -64,16 +67,6 @@ class Filters:
     search: str = ""
     sort: str = "updated"
     descending: bool = True
-
-
-STATUS_STYLES = {
-    "waiting": "bold yellow",
-    "running": "cyan",
-    "failed": "red",
-    "dead": "red",
-    "done": "green",
-    "asleep": "blue",
-}
 
 
 def name_cell(row: OverviewRow) -> Text:
@@ -164,6 +157,10 @@ class FloopApp(App):
     }
     #panel { background: $surface; }
     #run-keys { height: 1; color: $text-muted; padding: 0 1; }
+    #sleep-body { height: 1fr; border: round $primary-darken-2; padding: 1 2; }
+    #sleep-runs { height: auto; margin-bottom: 1; }
+    #sleep-progress { margin-bottom: 1; }
+    #sleep-end { text-style: bold; }
     #dialog {
         width: 80; height: auto; max-height: 90%; border: round $accent; padding: 1 2;
         background: $surface;
@@ -182,6 +179,8 @@ class FloopApp(App):
         Binding("r", "resume", "Resume"),
         Binding("d", "delete", "Delete"),
         Binding("w", "next_waiting", "Next waiting"),
+        Binding("Z", "sleep_all", "Sleep all"),
+        Binding("W", "wake_all", "Wake all"),
         Binding("slash", "search", "Search"),
         Binding("f", "filter", "Filter"),
         Binding("s", "sort", "Sort"),
@@ -337,12 +336,16 @@ class FloopApp(App):
             keys.append("enter open")
             if row.status == "waiting":
                 keys.append("a answer")
-            if row.status in ("failed", "dead"):
-                keys.append("r resume")
+            if (resume := resume_key(row.status)) is not None:
+                keys.append(resume)
             if row.status != "running":
                 keys.append("d delete")
         if any(r.status == "waiting" for r in self.rows):
             keys.append("w next-waiting")
+        if any(r.status == "running" for r in self.rows):
+            keys.append("Z sleep all")
+        if any(r.status == "asleep" for r in self.rows):
+            keys.append("W wake all")
         keys += ["/ search", "f filter", "s sort", "←/→ tab", "? help", "q quit"]
         return "  ".join(keys)
 
@@ -457,11 +460,44 @@ class FloopApp(App):
 
     def resume_run(self, row: OverviewRow) -> None:
         ref = row.alias or row.run_id
-        if row.status not in ("failed", "dead"):
-            self.notify(f"{ref} is {row.status}; only a failed or dead run can be resumed")
+        if resume_key(row.status) is None:
+            self.notify(f"{ref} is {row.status}; only a failed, dead or asleep run can be resumed")
+            return
+        if row.status == "asleep":
+            message = f"Wake {ref} ({row.run_id}): continue it where it went to sleep?"
+            self.confirm("Wake run", message, resume_argv(row.run_id), f"wake {ref}")
             return
         message = f"Resume {ref} ({row.run_id}, {row.status}) from its last checkpoint?"
         self.confirm("Resume run", message, resume_argv(row.run_id), f"resume {ref}")
+
+    def action_sleep_all(self) -> None:
+        running = [r.run_id for r in self.rows if r.status == "running"]
+        if not running:
+            self.notify("no running runs")
+            return
+        n = len(running)
+        message = (
+            f"Put {n} running run{'' if n == 1 else 's'} to sleep?\n"
+            "Each stops where it is: an agent call is cut off, its session compacted.\n"
+            "W wakes them where they stopped."
+        )
+        self.ask_then_show("Sleep", message, SleepScreen("sleep", running))
+
+    def action_wake_all(self) -> None:
+        asleep = [r.run_id for r in self.rows if r.status == "asleep"]
+        if not asleep:
+            self.notify("no asleep runs")
+            return
+        n = len(asleep)
+        message = f"Wake {n} asleep run{'' if n == 1 else 's'}? Each continues where it stopped."
+        self.ask_then_show("Wake", message, SleepScreen("wake", asleep))
+
+    def ask_then_show(self, title: str, message: str, screen: SleepScreen) -> None:
+        def chosen(yes: bool | None) -> None:
+            if yes:
+                self.push_screen(screen)
+
+        self.push_screen(ConfirmScreen(title, message), chosen)
 
     def delete_run(self, row: OverviewRow, confirmed=None) -> None:
         """Ask, then delete the run; `confirmed()` is called once the user said yes."""

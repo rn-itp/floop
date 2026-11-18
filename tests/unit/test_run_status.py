@@ -163,3 +163,9 @@ def test_run_display_status_checks_the_pid_and_the_heartbeat():
     assert run_display_status(_run("running", os.getpid(), now - 60), now) == "dead"
     assert run_display_status(_run("running", None, now - 1), now) == "dead"
     assert run_display_status(_run("waiting", None, None), now) == "waiting"
+
+
+def test_status_table_has_an_asleep_group_before_done():
+    out = format_status_table([_row("d", "done", 1), _row("z", "asleep", 2)])
+    assert out.index("── asleep (1)") < out.index("── done (1)")
+    assert "── other" not in out
