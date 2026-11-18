@@ -19,6 +19,11 @@ from floop.gate_form import FormField
 NEWLINE_MARK = "⏎"
 
 
+def editor_command() -> list[str]:
+    """$VISUAL, else $EDITOR, else vi."""
+    return shlex.split(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi")
+
+
 class AnswerScreen(ModalScreen[dict[str, str] | None]):
     """The answer form: a radio set per choice field, an input per text field. Enter answers,
     esc closes; ctrl+e edits the focused (or first) text field in $EDITOR."""
@@ -26,7 +31,8 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
     BINDINGS = [
         Binding("enter", "answer", "Answer", priority=True),
         Binding("escape", "dismiss(None)", "Close"),
-        Binding("ctrl+e", "editor", "Editor"),
+        # Priority: an Input binds ctrl+e itself (cursor to the end of the line).
+        Binding("ctrl+e", "editor", "Editor", priority=True),
     ]
 
     def __init__(self, title: str, fields: list[FormField], footnote: str) -> None:
@@ -49,9 +55,10 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
                     else:
                         yield Input(f.default or "", id=f"field-{f.name}")
             yield Static(self.footnote, id="footnote")
-            yield Static(
-                "Answer: enter | Next field: tab | Editor: ctrl+e | Close: esc", classes="hint"
-            )
+            hints = ["Answer: enter", "Next field: tab"]
+            if any(f.kind == "text" for f in self.fields):
+                hints.append(f"Editor ({Path(editor_command()[0]).name}): ctrl+e")
+            yield Static(" | ".join([*hints, "Close: esc"]), classes="hint")
 
     def on_mount(self) -> None:
         texts = list(self.query(Input))
@@ -79,9 +86,8 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "answer.md"
             path.write_text(field.value.replace(NEWLINE_MARK, "\n"))
-            editor = shlex.split(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi")
             with self.app.suspend():
-                subprocess.run([*editor, str(path)])
+                subprocess.run([*editor_command(), str(path)])
             field.value = path.read_text().rstrip("\n").replace("\n", NEWLINE_MARK)
 
 

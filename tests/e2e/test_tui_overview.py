@@ -273,3 +273,16 @@ def test_brackets_no_longer_switch_the_overview_tabs(ff_home, runs):
         assert "←/→ tab" in str(app.screen.query_one("#keys").content)
 
     drive(app, steps)
+
+
+def test_the_answer_hint_names_the_editor(ff_home, runs, monkeypatch):
+    monkeypatch.setenv("VISUAL", "nano -w")
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("a")
+        await wait_until(pilot, lambda: app.screen.id == "answer")
+        hint = str(app.screen.query_one(".hint").content)
+        assert "Editor (nano): ctrl+e" in hint
+
+    drive(app, steps)
