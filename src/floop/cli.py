@@ -556,7 +556,7 @@ def wake(
         targets = [run]
     failed = 0
     for run in targets:
-        if flow_hash(run.flow_dir) != run.flow_hash:
+        if sleep_wake.flow_changed(run):
             typer.echo(sleep_wake.skipped_line(run), err=True)
             failed += 1
             continue

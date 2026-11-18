@@ -15,6 +15,7 @@ from floop.overview import (
     created_text,
     filter_rows,
     needs_attention,
+    resume_key,
     short_duration,
     sort_rows,
     status_text,
@@ -342,3 +343,9 @@ def test_cost_text():
 )
 def test_status_text(status, text):
     assert status_text(status) == text
+
+
+def test_r_resumes_a_failed_or_dead_run_and_wakes_an_asleep_one():
+    assert resume_key("failed") == resume_key("dead") == "r resume"
+    assert resume_key("asleep") == "r wake"
+    assert [resume_key(s) for s in ("waiting", "running", "done")] == [None, None, None]

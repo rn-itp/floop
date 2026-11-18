@@ -47,3 +47,12 @@ def resume_argv(ref: str) -> list[str]:
 
 def delete_argv(ref: str) -> list[str]:
     return _floop("delete", ref, "--yes")
+
+
+def sleep_argv() -> list[str]:
+    """Stop every running run; the command waits until they stopped."""
+    return _floop("sleep")
+
+
+def wake_argv() -> list[str]:
+    return _floop("wake")

@@ -1,6 +1,11 @@
-# ABOUTME: The pure parts of `floop sleep` and `floop wake`: which runs each takes and the lines
-# ABOUTME: they print. The stopping itself is the run's own process (engine), on a request.
+# ABOUTME: The rules of `floop sleep` / `floop wake` and the TUI's sleep screen: which runs each
+# ABOUTME: takes, when a run has settled, the lines they print. The run's own process stops it.
+from typing import Literal
+
 from floop.db import RunRow
+from floop.flow_hash import flow_hash
+
+Kind = Literal["sleep", "wake"]
 
 ALL_ASLEEP = "all runs asleep; safe to close the lid"
 ALL_AWAKE = "all runs awake"
@@ -34,4 +39,29 @@ def skipped_line(run: RunRow) -> str:
     return (
         f"warning: skipped {ref(run)}: flow {run.flow} changed since the run started; "
         f"resume it with: floop resume {ref(run)} --force"
+    )
+
+
+def flow_changed(run: RunRow) -> bool:
+    """The run's flow folder no longer has the hash it started with (reads the folder)."""
+    return flow_hash(run.flow_dir) != run.flow_hash
+
+
+def settled(kind: Kind, status: str, skipped: bool = False) -> bool:
+    """A run is done with a sleep once it no longer runs, with a wake once it is no longer asleep
+    (or was skipped)."""
+    if kind == "sleep":
+        return status != "running"
+    return skipped or status != "asleep"
+
+
+def screen_end(kind: Kind, skipped: list[str]) -> str:
+    """The TUI sleep screen's last line; `skipped` names the runs a wake left asleep."""
+    if kind == "sleep":
+        return "All runs asleep: safe to close the lid"
+    if not skipped:
+        return "All runs awake"
+    return (
+        f"Awake, except {', '.join(skipped)}: their flow changed "
+        "(resume each with: floop resume <run> --force)"
     )

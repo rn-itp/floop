@@ -44,3 +44,29 @@ def test_a_run_whose_flow_changed_is_skipped_with_how_to_resume_it():
         "warning: skipped a: flow toy changed since the run started; "
         "resume it with: floop resume a --force"
     )
+
+
+def test_a_run_has_settled_once_it_stopped_or_woke():
+    assert not sleep_wake.settled("sleep", "running")
+    assert all(sleep_wake.settled("sleep", s) for s in ("asleep", "waiting", "done", "dead"))
+    assert not sleep_wake.settled("wake", "asleep")
+    assert sleep_wake.settled("wake", "asleep", skipped=True)
+    assert all(sleep_wake.settled("wake", s) for s in ("running", "waiting", "failed"))
+
+
+def test_the_screen_ends_with_what_happened():
+    assert sleep_wake.screen_end("sleep", []) == "All runs asleep: safe to close the lid"
+    assert sleep_wake.screen_end("wake", []) == "All runs awake"
+    assert sleep_wake.screen_end("wake", ["a", "b"]) == (
+        "Awake, except a, b: their flow changed (resume each with: floop resume <run> --force)"
+    )
+
+
+def test_a_flow_changed_when_its_folder_no_longer_has_the_runs_hash(tmp_path):
+    from floop.flow_hash import flow_hash
+
+    (tmp_path / "flow.py").write_text("x = 1\n")
+    same = RunRow("r", "toy", tmp_path, flow_hash(tmp_path), "{}", "asleep", None, None, 1, 1, None)
+    assert not sleep_wake.flow_changed(same)
+    (tmp_path / "flow.py").write_text("x = 2\n")
+    assert sleep_wake.flow_changed(same)
