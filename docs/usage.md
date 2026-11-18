@@ -120,7 +120,7 @@ counts the waiting, running and failed runs; the strip at the bottom sums up the
 agent time, cost, gates answered, the slowest step on average, the run with the most rounds).
 
 - `a` on a waiting run opens the answer form built from its gate: choices as radio buttons, text
-  as a box (`ctrl+e` edits it in `$EDITOR`). `enter` starts `floop respond <run> --detach --set
+  as a box (`ctrl+e` edits it in `$VISUAL`, else `$EDITOR`, else `vi`; the form names it). `enter` starts `floop respond <run> --detach --set
   …`.
 - `r` resumes a failed or dead run (`floop resume <run> --detach`), `d` deletes a run (`floop
   delete <run> --yes`; the popup names the sandboxes that go with it). Each asks once.

@@ -202,7 +202,7 @@ runs a flow, so closing it or a bug in it never touches a run.
   as in `show`), the slowest node on average and the run with the most rounds.
 - `a` answers a waiting run: `engine.waiting_gate` gives the payload and the schema;
   `gate_form.form_fields` makes `Literal` fields radio buttons (the default, else the first,
-  selected) and the others text inputs (`ctrl+e`: `$VISUAL`/`$EDITOR`, newlines shown as `⏎`).
+  selected) and the others text inputs (`ctrl+e`: `$VISUAL`, else `$EDITOR`, else `vi`, named in the form's hint; a priority key, as a text input binds `ctrl+e` itself; newlines shown as `⏎`).
   `r` only for failed or dead runs, `d` refuses a running run (use `floop delete --force`); the
   delete popup names the sandboxes it removes (`deletion.sandboxes_for_delete`). Each confirms
   once (`enter`), `esc` cancels.
