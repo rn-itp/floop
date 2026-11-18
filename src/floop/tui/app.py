@@ -54,10 +54,6 @@ STATUSES = ("waiting", "running", "failed", "dead", "asleep", "done")
 AGES = {"1d": 86400.0, "7d": 7 * 86400.0, "30d": 30 * 86400.0, ALL: None}
 PERIOD_TITLES = {"1d": "Last day", "7d": "Last 7 days", "30d": "Last 30 days", ALL: "All time"}
 ATTENTION, ALL_RUNS = 0, 1
-KEYS = (
-    "enter open  a answer  r resume  d delete  w next-waiting  / search  f filter  s sort  "
-    "[ ] tab  ? help  q quit"
-)
 
 
 @dataclass
@@ -212,7 +208,7 @@ class FloopApp(App):
             table.add_column(Text(label, justify=justify), key=key)
         yield table
         yield Static(id="summary")
-        yield Static(KEYS, id="keys")
+        yield Static(id="keys")
 
     def on_mount(self) -> None:
         self.reload()
@@ -258,6 +254,7 @@ class FloopApp(App):
         if counts["asleep"]:
             parts.append(f"z {counts['asleep']} asleep")
         self.query_one("#counts", Static).update("  ".join(parts))
+        self.query_one("#keys", Static).update(self.keys_text())
         attention = len(needs_attention(self.rows))
         all_runs = len(filter_rows(self.rows, None, None, AGES[self.filters.age], "", now))
         names = (f"Needs attention ({attention})", f"All runs ({all_runs})")
@@ -324,6 +321,26 @@ class FloopApp(App):
     def action_tab(self, tab: int) -> None:
         self.tab = tab
         self.render_all(time.time())
+
+    def keys_text(self) -> str:
+        """The keys that do something for the selected run, and only those."""
+        row = self.selected()
+        keys = []
+        if row is not None:
+            keys.append("enter open")
+            if row.status == "waiting":
+                keys.append("a answer")
+            if row.status in ("failed", "dead"):
+                keys.append("r resume")
+            if row.status != "running":
+                keys.append("d delete")
+        if any(r.status == "waiting" for r in self.rows):
+            keys.append("w next-waiting")
+        keys += ["/ search", "f filter", "s sort", "[ ] tab", "? help", "q quit"]
+        return "  ".join(keys)
+
+    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        self.query_one("#keys", Static).update(self.keys_text())
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         self.push_screen(RunScreen(event.row_key.value))

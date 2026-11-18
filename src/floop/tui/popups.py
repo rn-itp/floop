@@ -165,8 +165,8 @@ q            quit
 
 On a run's screen
 ↑/↓          node (◆ run: its log, artifacts and state)
-←/→          round of the node
-[ / ]        the node's tabs: gate, trace, commands, state, files
+←/→          the node's tabs: gate, trace, commands, state, files
+[ / ]        round of the node
 enter        expand the commands' output
 g            the graph in the browser, the node highlighted
 w            the next waiting run's screen

@@ -80,12 +80,12 @@ def test_state_and_files_tabs_show_what_a_round_wrote(ff_home, waiting):
         await pilot.press("up")
         assert selected_node(app) == "step"
         assert "round 2 of 2" in text_of(app, "#title")
-        await pilot.press("]")  # commands → state
+        await pilot.press("right")  # commands → state
         await wait_until(pilot, lambda: "round" in panel_text(app))
         assert "2" in panel_text(app)
-        await pilot.press("]")  # files
+        await pilot.press("right")  # files
         await wait_until(pilot, lambda: "artifacts/count-r2.txt" in panel_text(app))
-        await pilot.press("left")
+        await pilot.press("[")
         assert "round 1 of 2" in text_of(app, "#title")
         await wait_until(pilot, lambda: "artifacts/count-r1.txt" in panel_text(app))
 
@@ -201,5 +201,49 @@ def test_w_opens_the_next_waiting_runs_screen(ff, ff_home, waiting):
         await pilot.press("escape")
         assert app.screen.query_one("#runs")
         assert other
+
+    drive(app, steps)
+
+
+def keys_text(app, selector) -> str:
+    return str(app.screen.query_one(selector).content)
+
+
+def test_the_run_keys_show_only_what_applies(ff, ff_home, waiting):
+    done = run_id_of(ff("run", "toy", "--rounds", "1", "--alias", "finished"))
+    ff("respond", done, "--set", "decision=approve")
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        keys = keys_text(app, "#run-keys")
+        assert "a answer" in keys and "r resume" not in keys and "d delete" in keys
+        assert "←/→ tab" in keys
+        assert "[ ] round" not in keys  # human_check ran once
+        assert "enter" not in keys  # the gate tab has no commands to expand
+        await pilot.press("up")  # step ran twice
+        assert "[ ] round" in keys_text(app, "#run-keys")
+        await pilot.press("escape")
+        await open_run(app, done)(pilot)
+        keys = keys_text(app, "#run-keys")
+        assert "a answer" not in keys and "r resume" not in keys
+
+    drive(app, steps)
+
+
+def test_enter_is_offered_where_there_are_commands(ff, ff_home, workdir):
+    run_id = run_id_of(
+        ff("run", "toy-branches", "--command", "echo hi", "--workspace", str(workdir))
+    )
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, run_id)(pilot)
+        graph = app.screen.query_one("#graph")
+        graph.highlighted = next(i for i, o in enumerate(graph.options) if o.id == "left")
+        await pilot.pause()
+        assert "enter expand" in keys_text(app, "#run-keys")
+        await pilot.press("right")  # state: nothing to expand
+        assert "enter" not in keys_text(app, "#run-keys")
 
     drive(app, steps)

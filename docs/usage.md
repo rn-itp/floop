@@ -127,11 +127,13 @@ agent time, cost, gates answered, the slowest step on average, the run with the 
 - `w` jumps to the next waiting run, `?` lists the keys, `q` quits.
 - `enter` opens a run: its graph on the left (a mark per round: `✓` done, `●` running or
   waiting, `✗` failed; `↺` where the flow loops back), the selected node on the right in tabs
-  (`[`/`]`): the gate, the agent's trace, the commands it ran (`enter` shows their output), what
-  it wrote to the state, and the files it wrote. `←`/`→` pick the round, `g` opens the graph in
+  (`←`/`→`): the gate, the agent's trace, the commands it ran (`enter` shows their output), what
+  it wrote to the state, and the files it wrote. `[`/`]` pick the round, `g` opens the graph in
   the browser with the node highlighted, `esc` goes back. `◆ run` at the top has the run's log
   (for a run started with `--detach`), its artifacts and its latest state. A running node's tab
   follows as it grows; scroll up to stop following.
+- The key line at the bottom lists only the keys that do something for the selected run and
+  node (no `a answer` on a done run, no `[ ] round` on a node that ran once).
 
 The TUI only reads `factory.db` and starts floop commands: closing it never touches a run. A run
 without an alias shows its id without the flow name. TIME is the time the run's steps took

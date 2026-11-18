@@ -216,7 +216,7 @@ runs a flow, so closing it or a bug in it never touches a run.
   waiting, `✗` failed or killed; past 8, a count and the last 6), `gate` on a node that waited,
   the elapsed time on a running one. A `◆ run` entry comes first. The cursor starts on the
   running node, the open gate, the failed node, or the last one.
-- Right, the selected node's tabs (`[`/`]`): `gate` first for a gate (its message and artifact
+- Right, the selected node's tabs (`←`/`→`): `gate` first for a gate (its message and artifact
   paths while it waits, else what the answering execution wrote), `trace` first for a node with
   agent calls (each call's stream-json transcript, formatted like `show --call`, under a
   `── call NNN` line), then `commands` (the execution's commands as in `show`, joined on the task
@@ -224,8 +224,13 @@ runs a flow, so closing it or a bug in it never touches a run.
   lines of each command's log), `state` (what the execution wrote, `node_writes`) and `files`
   (strings in what it wrote that name a file in the run folder, with sizes). `◆ run` has `log`
   (`run.log`), `files` (everything under `artifacts/`) and `state` (the latest checkpoint). The
-  execution that failed starts with the run's error. `←`/`→` pick the round (an execution: a task
+  execution that failed starts with the run's error. `[`/`]` pick the round (an execution: a task
   id; rows without one count by row).
+- Both screens' key lines list only the keys that apply: the overview's follow the selected
+  row's status (`a` waiting, `r` failed or dead, `d` not running, `w` when a run waits), the run
+  screen's also the node (`[ ] round` with more than one round, `enter expand` on a commands tab
+  with a command log, `g` when the flow loads). Razvan: `←`/`→` for tabs (most nodes have one
+  round), and no key shown that does nothing.
 - The panel is a `Log` (capped at 5000 lines) updated every second with only the lines that are
   new; it follows the end unless scrolled up. Logs and traces are read incrementally
   (`run_detail.Tail`); `node_writes` is read again only when the run has more steps than at the
