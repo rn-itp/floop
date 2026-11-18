@@ -48,6 +48,20 @@ def owned_sandboxes(config: Config) -> list[str]:
     return sbx.owned_sandboxes(config.home) if uses_sbx(config) else []
 
 
+def sandboxes_for_delete(
+    config: Config, conn: sqlite3.Connection, run_ids: Iterable[str]
+) -> list[str]:
+    """The owned sandboxes `floop delete <run_ids>` (without --sandboxes) removes: those the runs
+    used that no other run uses. Empty, and sbx never called, when no profile uses sbx."""
+    ids = set(run_ids)
+    rows = db.list_run_sandboxes(conn)
+    return sandboxes_to_remove(
+        owned_sandboxes(config),
+        [r for r in rows if r[0] not in ids],
+        [r for r in rows if r[0] in ids],
+    )
+
+
 def remove_sandboxes(config: Config, names: Sequence[str]) -> tuple[list[str], list[str]]:
     """Remove each sandbox; one failure does not stop the others. Returns the names removed and
     a message per failure."""

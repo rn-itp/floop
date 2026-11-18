@@ -44,3 +44,10 @@ def test_project_env_with_a_factory_name_exits_2(tmp_path):
     assert result.stderr.startswith("error:")
     assert "FF_X" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+def test_tui_with_a_missing_config_exits_2_before_starting(tmp_path):
+    result = run_cli(tmp_path, "tui")
+    assert result.returncode == 2
+    assert result.stderr.startswith("error:") and "config.toml" in result.stderr
+    assert "Traceback" not in result.stderr

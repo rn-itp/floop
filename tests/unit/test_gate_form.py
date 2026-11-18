@@ -1,0 +1,55 @@
+# ABOUTME: Unit tests for gate_form: the form fields of a gate schema and the floop argv that
+# ABOUTME: answers a gate, resumes or deletes a run in the background.
+import sys
+from typing import Literal
+
+from pydantic import BaseModel
+
+from floop.gate_form import FormField, delete_argv, form_fields, respond_argv, resume_argv
+
+
+class Check(BaseModel):
+    decision: Literal["approve", "reject"]
+    note: str = ""
+    level: Literal[1, 2, 3] = 2
+    count: int
+
+
+def test_literal_fields_are_choices_and_others_are_text():
+    assert form_fields(Check) == [
+        FormField("decision", "choice", ("approve", "reject"), None, True),
+        FormField("note", "text", (), "", False),
+        FormField("level", "choice", ("1", "2", "3"), "2", False),
+        FormField("count", "text", (), None, True),
+    ]
+
+
+def test_respond_argv_sets_each_value_and_detaches():
+    argv = respond_argv("toy-1", {"decision": "reject", "note": "a b=c"})
+    assert argv == [
+        sys.executable,
+        "-m",
+        "floop.cli",
+        "respond",
+        "toy-1",
+        "--detach",
+        "--set",
+        "decision=reject",
+        "--set",
+        "note=a b=c",
+    ]
+
+
+def test_resume_argv_detaches():
+    assert resume_argv("brave-otter") == [
+        sys.executable,
+        "-m",
+        "floop.cli",
+        "resume",
+        "brave-otter",
+        "--detach",
+    ]
+
+
+def test_delete_argv_does_not_ask():
+    assert delete_argv("toy-1") == [sys.executable, "-m", "floop.cli", "delete", "toy-1", "--yes"]

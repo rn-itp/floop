@@ -165,6 +165,7 @@ No background service in v1. Each command runs in the foreground and exits.
 | `floop respond <run> [--set k=v…] [--detach]` | answers the waiting gate, then continues the run in this terminal (`--detach`: the checks and the answer stay in the foreground, the continuing is a background process) |
 | `floop resume <run> [--force] [--detach]` | continues after a crash/kill/Ctrl-C from the last checkpoint |
 | `floop delete <run>... [--force] [--dry-run] [--yes]`, `floop delete --older-than <age> [--include-failed] ...` | removes runs as if they never existed. Exactly one selector: run ids (any status; an unknown id is an error and nothing is deleted) or `--older-than` (`30d`, `12h`, `45m`: runs whose `updated_at` is older and whose displayed status is `done`, plus `failed`/`dead` with `--include-failed`; never `waiting` or `running`; none: `nothing to delete`). Prints the selected runs as the `status` table and `N run(s) to delete`; `--dry-run` stops there. Else asks `delete these N runs? [y/N]` (`delete this run? [y/N]` for one; `--yes` skips it; anything but y/yes is `aborted`, exit 1). Each run: the flow's `delete(ctx, state)` hook, the run folder, the run's rows in `runs`, `steps`, `calls` and `commands`, and its LangGraph checkpoint thread (`delete_thread`). A running run is refused (the whole command, before deleting anything) unless `--force`, which SIGTERMs (then SIGKILLs) its process. Open agent calls are always killed first, like a resume claim (a dead run's agent may still run in its sandbox). If a flow cannot be loaded: by id the whole command is refused unless `--force`; by age that run is skipped with a warning (`skipped <id>: ...`); with `--force` it is deleted without the hook and warns that its cleanup was skipped. A raising hook deletes nothing for that run; a failing run warns (`failed <id>: ...`) and the others continue. Ends `deleted N run(s)` (`, failed M`); exit 1 if any failed or were skipped. Afterwards (only if every run was deleted) the sandboxes those runs used that no remaining run uses are removed, one `sandbox <name> removed` line each (`sbx rm --force`, then the scratch folder; a failing `sbx rm` prints `error: sbx rm <name> failed: …`, exit 1, after trying the others). `--sandboxes` removes every unused sandbox without deleting a run (alone, or after the runs when given with them; ids with `--older-than` stay refused); `--dry-run` lists the sandboxes (`sandbox <name> to remove`) and the prompt names them. Which sandboxes a run uses is the `run_sandboxes (run_id, name)` table, written when the run first makes one ready (`Executor.sandbox`, `None` for local). Only sandboxes listed by `sbx ls --json`, named `floop-…`, whose scratch folder `<home>/sandboxes/<name>` exists in this home are ever removed (not other tools' sandboxes, nor another `FLOOP_HOME`'s); sandboxes from before the table have no rows and count as unused. Without sbx or an sbx profile nothing happens, silently. Files staged in sandboxes go with them |
+| `floop tui` | the overview of every run in a terminal UI (Textual): see "The TUI" below. A missing or invalid `config.toml` is exit 2 before it starts |
 | `floop graph <flow> [--open]` | a plain edge list (`review -> implement \| human_check`, from `get_graph().edges`) + Mermaid text; `--open` writes a self-contained HTML page with **vendored** mermaid.js and opens it (`open` / `xdg-open` / `wslview`) |
 
 **`--detach`.** The background process is `sys.executable -m floop.cli _drive <run-id>` (hidden
@@ -176,6 +177,37 @@ The command waits (at most 10 s) until the run row carries that pid or the proce
 exited without claiming, it prints the last 20 log lines to stderr and exits 1. Output: the
 `run <id> (<alias>)` line, then `log <path>`. A detached run is still one process per run, not a
 service. Foreground runs write no `run.log`.
+
+**The TUI** (`src/floop/tui/`, data and rules in the pure `src/floop/overview.py`). An interface
+only: it reads `factory.db` through one connection kept open while it runs, every second, and
+each action starts a floop command (`gate_form.respond_argv`/`resume_argv`/`delete_argv`:
+`respond <run> --detach --set …`, `resume <run> --detach`, `delete <run> --yes`) with
+`FLOOP_HOME` set to its home, in a thread, reporting how it ended as a notification. It never
+runs a flow, so closing it or a bug in it never touches a run.
+- Overview tabs: **Needs attention** (waiting, running, failed, dead, asleep; that order, then
+  oldest update first; no age filter) and **All runs** (filters flow, status, age `1d`/`7d`/`30d`/
+  `all` on the update time, default `7d`; sort by updated, created, alias, flow, status, cost or
+  time; search over alias, run id, flow and node). Search applies to both tabs, the filters to
+  All runs only.
+- Columns ALIAS (a run without one: its id without the `<flow>-` prefix, dimmed) FLOW STATUS NODE
+  (the last step's node; for a running run with that step open, `node 1m12s`) CREATED UPDATED RND
+  (the most executions, i.e. distinct task ids, of any one node) TIME (the steps' durations,
+  `waiting` rows left out; an open step counts only while the run is running) COST (the calls'
+  `cost_usd`, `-` without any).
+- Cells are updated in place, keyed by run id; the table is rebuilt only when its rows or their
+  order change, keeping the cursor on the same run.
+- Title bar: waiting, running, failed (failed + dead) counts, plus asleep when there is one.
+  Summary strip over the runs created in the period (Needs attention: 7 days; All runs: its age
+  filter): runs by outcome, agent time (calls' durations), cost, gates answered (merged gate rows
+  as in `show`), the slowest node on average and the run with the most rounds.
+- `a` answers a waiting run: `engine.waiting_gate` gives the payload and the schema;
+  `gate_form.form_fields` makes `Literal` fields radio buttons (the default, else the first,
+  selected) and the others text inputs (`ctrl+e`: `$VISUAL`/`$EDITOR`, newlines shown as `⏎`).
+  `r` only for failed or dead runs, `d` refuses a running run (use `floop delete --force`); the
+  delete popup names the sandboxes it removes (`deletion.sandboxes_for_delete`). Each confirms
+  once (`enter`), `esc` cancels.
+- Tested with Textual's headless pilot on a real `FLOOP_HOME` holding toy runs; the layout is
+  checked by eye from `save_screenshot()`.
 
 - **Never** use LangGraph's `draw_mermaid_png()` default: it sends the graph to the mermaid.ink web
   service. Everything stays local.
@@ -759,5 +791,5 @@ Your global rules apply: TDD, unit + integration + e2e, **no mocks or test doubl
 ## 12. Tech stack
 
 Python 3.12+ (`uv python pin`), `uv` with a committed lockfile, LangGraph +
-`langgraph-checkpoint-sqlite` pinned exactly, `typer`, `pydantic` v2, `tomllib`, `pytest` with
+`langgraph-checkpoint-sqlite` pinned exactly, Textual pinned exactly (`floop tui`), `typer`, `pydantic` v2, `tomllib`, `pytest` with
 markers, `ruff`, `just`.

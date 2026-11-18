@@ -10,8 +10,8 @@ from floop import db
 from floop.agents.profile import ProfileError
 from floop.agents.runner import check_agents
 from floop.config import load_config
-from floop.discovery import find_flow, load_flow
-from floop.engine import continue_run, start_run
+from floop.discovery import FlowError, find_flow, load_flow
+from floop.engine import continue_run, start_run, waiting_gate
 from floop.node_state import node_rounds, node_writes
 
 from ..conftest import REPO
@@ -367,3 +367,22 @@ def test_a_command_run_in_a_node_is_recorded_with_its_task_id(config, tmp_path):
     assert row.argv == ["sh", "-c", "echo from-left"]
     assert (config.home / "runs" / run_id / row.log).read_text() == "from-left\n"
     assert row.log == "commands/001-left.log"
+
+
+def test_waiting_gate_returns_the_payload_and_the_schema(config):
+    run_id, _ = start_toy(config)
+    run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
+    payload, schema = waiting_gate(config, run)
+    assert payload["message"] == "Toy flow at round 2."
+    assert payload["artifacts"] == {"last": "artifacts/count-r2.txt"}
+    assert payload["schema"] == "HumanCheck"
+    assert schema.__name__ == "HumanCheck"
+    assert set(schema.model_fields) == {"decision", "note"}
+
+
+def test_waiting_gate_of_a_done_run_raises(config):
+    run_id, _ = start_toy(config)
+    continue_run(config, run_id, io.StringIO(), {"decision": "approve"})
+    run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
+    with pytest.raises(FlowError, match=f"run {run_id} has no open gate"):
+        waiting_gate(config, run)

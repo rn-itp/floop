@@ -3,6 +3,8 @@
 import os
 from dataclasses import dataclass
 
+from floop.db import RunRow
+
 STALE_AFTER_S = 30.0
 
 
@@ -17,6 +19,14 @@ def display_status(
     if not pid_alive or heartbeat_age_s is None or heartbeat_age_s > stale_after_s:
         return "dead"
     return status
+
+
+def run_display_status(run: RunRow, now: float) -> str:
+    """The status a run is shown with: its stored status, or dead for a running run whose
+    process is gone or whose heartbeat is stale."""
+    age = None if run.heartbeat_at is None else now - run.heartbeat_at
+    alive = run.pid is not None and pid_alive(run.pid)
+    return display_status(run.status, alive, age)
 
 
 def pid_alive(pid: int) -> bool:

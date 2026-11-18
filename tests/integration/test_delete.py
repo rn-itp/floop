@@ -11,7 +11,7 @@ import pytest
 from floop import db
 from floop.config import load_config
 from floop.context import FlowContext
-from floop.deletion import delete_run, latest_state
+from floop.deletion import delete_run, latest_state, sandboxes_for_delete
 from floop.discovery import find_flow
 from floop.engine import start_run
 from floop.executor import LocalExecutor
@@ -228,3 +228,15 @@ def test_delete_by_age_skips_a_run_whose_flow_cannot_load(config, ff, tmp_path):
     assert set(counts(config, fine).values()) == {0}
     assert counts(config, broken)["runs"] == 1
     assert (config.home / "runs" / broken).is_dir()
+
+
+def test_sandboxes_for_delete_without_sbx_is_empty_and_never_calls_sbx(config, monkeypatch):
+    _, run_id = start_toy(config)
+    conn = db.open_db(config.home / "factory.db")
+    db.record_sandbox(conn, run_id, "floop-toy-sandbox")
+    # Any call to the sbx CLI would fail: nothing is on the PATH.
+    monkeypatch.setenv("PATH", "")
+    try:
+        assert sandboxes_for_delete(config, conn, [run_id]) == []
+    finally:
+        conn.close()

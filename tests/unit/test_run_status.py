@@ -5,6 +5,7 @@ import subprocess
 
 import pytest
 
+from floop.db import RunRow
 from floop.run_status import (
     StatusRow,
     activity_text,
@@ -12,6 +13,7 @@ from floop.run_status import (
     format_status_table,
     parse_etime,
     pid_alive,
+    run_display_status,
 )
 
 pytestmark = pytest.mark.unit
@@ -149,3 +151,15 @@ def test_status_table_widens_alias_column_for_long_aliases():
     lines = out.splitlines()
     assert lines[0].index("RUN") == 41
     assert lines[-1].index("r ") == 41
+
+
+def _run(status: str, pid: int | None, heartbeat_at: float | None) -> RunRow:
+    return RunRow("r", "toy", "/f", "h", "{}", status, pid, heartbeat_at, 0.0, 0.0, None)
+
+
+def test_run_display_status_checks_the_pid_and_the_heartbeat():
+    now = 1000.0
+    assert run_display_status(_run("running", os.getpid(), now - 1), now) == "running"
+    assert run_display_status(_run("running", os.getpid(), now - 60), now) == "dead"
+    assert run_display_status(_run("running", None, now - 1), now) == "dead"
+    assert run_display_status(_run("waiting", None, None), now) == "waiting"

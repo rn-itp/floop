@@ -21,18 +21,17 @@ from floop.agents.stream import format_trace, parse
 from floop.command_log import short_argv
 from floop.config import Config, ConfigError, factory_home, load_config
 from floop.context import FlowContext
-from floop.discovery import FlowError, args_command, find_flow, load_flow
+from floop.discovery import FlowError, args_command, find_flow
 from floop.executor import ExecutorError
 from floop.flow_hash import flow_hash
-from floop.gate import AnswerError, parse_set_args, resolve_schema, validate_answer
+from floop.gate import AnswerError, parse_set_args, validate_answer
 from floop.listing import format_listing, list_flows
 from floop.node_state import node_rounds, node_writes
 from floop.run_status import (
     StatusRow,
     activity_text,
-    display_status,
     format_status_table,
-    pid_alive,
+    run_display_status,
 )
 from floop.step_rows import format_duration, format_step_rows, merge_gates
 
@@ -82,9 +81,7 @@ def _run_row(config: Config, run_id: str) -> db.RunRow:
 
 
 def _status(run: db.RunRow) -> str:
-    age = None if run.heartbeat_at is None else time.time() - run.heartbeat_at
-    alive = run.pid is not None and pid_alive(run.pid)
-    return display_status(run.status, alive, age)
+    return run_display_status(run, time.time())
 
 
 def _activity(conn, run_id: str, status: str) -> str:
@@ -128,19 +125,6 @@ def _check_hash(run: db.RunRow, force: bool) -> None:
         typer.echo(f"{message}; rerun with --force to continue anyway", err=True)
         raise typer.Exit(1)
     typer.echo(f"{message}; continuing because of --force", err=True)
-
-
-def _waiting_gate(config: Config, run: db.RunRow) -> tuple[dict[str, Any], type[BaseModel]]:
-    spec = load_flow(run.flow, run.flow_dir)
-    graph, saver_conn = engine.build_graph(config, spec, None, run.id)
-    try:
-        snapshot = graph.get_state({"configurable": {"thread_id": run.id}})
-    finally:
-        saver_conn.close()
-    payloads = [i.value for task in snapshot.tasks for i in task.interrupts]
-    if not payloads:
-        _fail(f"run {run.id} has no open gate")
-    return payloads[0], resolve_schema(spec.module, payloads[0]["schema"])
 
 
 def _prompt_answer(schema: type[BaseModel]) -> dict[str, Any]:
@@ -345,7 +329,7 @@ def show(
     _print_commands(db.list_commands(db.open_db(engine.db_path(config)), run.id))
     if current == "waiting":
         with _clean_errors():
-            payload, _ = _waiting_gate(config, run)
+            payload, _ = engine.waiting_gate(config, run)
         _print_gate(config, run.id, payload)
 
 
@@ -440,7 +424,7 @@ def respond(
         _fail(f"run {run.id} is {current}, not waiting")
     _check_hash(run, force)
     with _clean_errors():
-        payload, schema = _waiting_gate(config, run)
+        payload, schema = engine.waiting_gate(config, run)
         try:
             values = parse_set_args(set_, schema) if set_ else _prompt_answer(schema)
             answer = validate_answer(schema, values)
@@ -507,6 +491,15 @@ def drive(
                 config, run.id, sys.stdout, expected=(run.status, run.pid)
             )
     _report(config, run.id, outcome, run.alias)
+
+
+@app.command()
+def tui() -> None:
+    """Browse runs in a terminal UI: answer, resume and delete them (it never runs a flow)."""
+    config = _config()
+    from floop.tui.app import FloopApp  # Textual loads only for this command
+
+    FloopApp(config).run()
 
 
 @app.command()

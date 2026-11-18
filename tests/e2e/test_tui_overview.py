@@ -1,0 +1,251 @@
+# ABOUTME: E2E tests for `floop tui`'s overview, driven by Textual's headless pilot on a real
+# ABOUTME: FLOOP_HOME with toy runs: tabs, counts, search, next waiting, answer, resume, delete.
+import asyncio
+import time
+
+import pytest
+
+from floop import db
+from floop.config import load_config
+from floop.tui.app import FloopApp
+
+from .test_cli_runs import run_id_of
+
+pytestmark = pytest.mark.e2e
+
+SIZE = (130, 32)
+
+
+def make_app(ff_home) -> FloopApp:
+    return FloopApp(load_config(ff_home))
+
+
+def drive(app: FloopApp, steps) -> None:
+    """Run the app headless and hand the pilot to `steps` (an async function)."""
+
+    async def main():
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.pause()
+            await steps(pilot)
+
+    asyncio.run(main())
+
+
+async def wait_until(pilot, condition, timeout: float = 20, explain=None) -> None:
+    """Wait for `condition`; on timeout `explain()` (if given) says what was seen instead."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return
+        await pilot.pause(0.2)
+    raise AssertionError(f"timed out: {explain() if explain else ''}")
+
+
+def notifications(app: FloopApp) -> list[str]:
+    return [n.message for n in app._notifications]
+
+
+def keys_in_table(app: FloopApp) -> list[str]:
+    table = app.screen.query_one("#runs")
+    return [row.key.value for row in table.ordered_rows]
+
+
+def stored_status(ff_home, run_id) -> str | None:
+    conn = db.open_db(ff_home / "factory.db")
+    try:
+        run = db.get_run(conn, run_id)
+        return run.status if run else None
+    finally:
+        conn.close()
+
+
+@pytest.fixture
+def runs(ff):
+    """A waiting run (alias gate-me), a done run (alias finished) and a failed run."""
+    waiting = run_id_of(ff("run", "toy", "--rounds", "1", "--alias", "gate-me"))
+    done = run_id_of(ff("run", "toy", "--rounds", "1", "--alias", "finished"))
+    ff("respond", done, "--set", "decision=approve")
+    failed = run_id_of(ff("run", "toy", "--fail-at", "1", check=False))
+    return {"waiting": waiting, "done": done, "failed": failed}
+
+
+def test_needs_attention_lists_waiting_and_failed_but_not_done(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        assert keys_in_table(app) == [runs["waiting"], runs["failed"]]
+        title = str(app.screen.query_one("#counts").content)
+        assert "1 waiting" in title and "1 failed" in title and "0 running" in title
+        tabs = str(app.screen.query_one("#tabline").content)
+        assert "Needs attention (2)" in tabs and "All runs (3)" in tabs
+
+    drive(app, steps)
+
+
+def test_brackets_switch_to_all_runs_and_back(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("]")
+        assert set(keys_in_table(app)) == set(runs.values())
+        await pilot.press("[")
+        assert runs["done"] not in keys_in_table(app)
+
+    drive(app, steps)
+
+
+def test_search_narrows_all_runs(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("]", "/")
+        await pilot.press(*"finish", "enter")
+        assert keys_in_table(app) == [runs["done"]]
+        await pilot.press("/", "escape")
+        assert len(keys_in_table(app)) == 3
+
+    drive(app, steps)
+
+
+def test_rows_show_alias_status_and_node(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        table = app.screen.query_one("#runs")
+        cells = [str(c) for c in table.get_row(runs["waiting"])]
+        assert cells[:4] == ["gate-me", "toy", "● waiting", "human_check"]
+
+    drive(app, steps)
+
+
+def test_w_moves_the_cursor_to_the_next_waiting_run(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("]")
+        table = app.screen.query_one("#runs")
+        await pilot.press("w")
+        key = table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
+        assert key == runs["waiting"]
+
+    drive(app, steps)
+
+
+def test_a_new_run_appears_without_a_keypress(ff, ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        later = run_id_of(ff("run", "toy", "--rounds", "1"))
+        await wait_until(pilot, lambda: later in keys_in_table(app))
+
+    drive(app, steps)
+
+
+def test_answer_popup_approves_the_gate(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("a")
+        await wait_until(pilot, lambda: app.screen.id == "answer")
+        assert {str(b.label) for b in app.screen.query("RadioButton")} == {"approve", "reject"}
+        await pilot.press(*"looks good")
+        await pilot.press("enter")
+        await wait_until(
+            pilot,
+            lambda: stored_status(ff_home, runs["waiting"]) == "done",
+            explain=lambda: (stored_status(ff_home, runs["waiting"]), notifications(app)),
+        )
+
+    drive(app, steps)
+
+
+def test_answer_on_a_run_that_is_not_waiting_says_so(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("down", "a")
+        assert app.screen.id != "answer"
+
+    drive(app, steps)
+
+
+def test_delete_popup_deletes_the_run(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("]")
+        table = app.screen.query_one("#runs")
+        table.move_cursor(row=table.get_row_index(runs["done"]))
+        await pilot.press("d")
+        await wait_until(pilot, lambda: app.screen.id == "confirm")
+        assert "finished" in str(app.screen.query_one("#message").content)
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: stored_status(ff_home, runs["done"]) is None)
+        await wait_until(pilot, lambda: runs["done"] not in keys_in_table(app))
+
+    drive(app, steps)
+
+
+def test_escape_closes_the_delete_popup_and_keeps_the_run(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("d")
+        await wait_until(pilot, lambda: app.screen.id == "confirm")
+        await pilot.press("escape")
+        await pilot.pause(0.5)
+        assert app.screen.id != "confirm"
+        assert stored_status(ff_home, runs["waiting"]) == "waiting"
+
+    drive(app, steps)
+
+
+def test_resume_popup_resumes_the_failed_run(ff_home, runs):
+    conn = db.open_db(ff_home / "factory.db")
+    before = db.get_run(conn, runs["failed"]).updated_at
+    conn.close()
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        table = app.screen.query_one("#runs")
+        table.move_cursor(row=table.get_row_index(runs["failed"]))
+        await pilot.press("r")
+        await wait_until(pilot, lambda: app.screen.id == "confirm")
+        await pilot.press("enter")
+
+        def resumed():
+            c = db.open_db(ff_home / "factory.db")
+            try:
+                return db.get_run(c, runs["failed"]).updated_at > before
+            finally:
+                c.close()
+
+        await wait_until(pilot, resumed)
+
+    drive(app, steps)
+
+
+def test_q_quits(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("q")
+        await pilot.pause()
+        assert app.return_code == 0
+
+    drive(app, steps)
+
+
+def test_a_run_without_an_alias_shows_its_id_without_the_flow(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        table = app.screen.query_one("#runs")
+        name = str(table.get_row(runs["failed"])[0])
+        assert name == runs["failed"].removeprefix("toy-")
+
+    drive(app, steps)
+
+
+def test_tui_is_a_floop_command(ff):
+    assert "Browse runs" in ff("tui", "--help").stdout
