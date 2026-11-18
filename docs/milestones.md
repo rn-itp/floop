@@ -125,7 +125,8 @@ Goal: manage everything without remembering run ids and commands, from the termi
   and "cost". Counts of waiting, running and failed runs are always in the title bar.
 - **The run screen**: a navigable graph on the left, the selected node's tabs on the right
   (**trace, commands, state, files**; **gate** and **log** where they apply), switched with
-  `[` and `]`. The graph is a compact list drawn by floop from LangGraph's nodes and edges (not
+  `←` and `→` (Razvan, 2026-11-18, also for the overview's tabs; `[`/`]` pick a node's round,
+  first planned on the arrows). The graph is a compact list drawn by floop from LangGraph's nodes and edges (not
   its ASCII art): loops as a ↺ note, branches that run together as siblings, a marker per round,
   room for per-repo copies once milestone 7 records them. The cursor starts on the node that
   matters (running, the open gate, the failed one, or the last); `←`/`→` pick a node's round;

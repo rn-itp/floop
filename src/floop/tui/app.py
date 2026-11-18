@@ -117,6 +117,15 @@ def summary_text(s: Summary) -> str:
     return f"{first}\nslowest step on average: {slowest}   ·   most rounds: {most}"
 
 
+class RunsTable(DataTable):
+    """The runs table: left/right switch the overview's tabs (a row has no cells to move to)."""
+
+    BINDINGS = [
+        Binding("left", "app.tab(0)", "Needs attention", show=False),
+        Binding("right", "app.tab(1)", "All runs", show=False),
+    ]
+
+
 class SearchInput(Input):
     BINDINGS = [Binding("escape", "app.clear_search", "Clear")]
 
@@ -169,8 +178,6 @@ class FloopApp(App):
     .hint { color: $text-muted; }
     """
     BINDINGS = [
-        Binding("left_square_bracket", "tab(0)", "Needs attention", show=False),
-        Binding("right_square_bracket", "tab(1)", "All runs", show=False),
         Binding("a", "answer", "Answer"),
         Binding("r", "resume", "Resume"),
         Binding("d", "delete", "Delete"),
@@ -202,7 +209,7 @@ class FloopApp(App):
             yield Static(id="tabline")
             yield Static(id="filters")
         yield SearchInput(placeholder="search alias, run id, flow, node", id="search")
-        table = DataTable(id="runs", cursor_type="row", zebra_stripes=False)
+        table = RunsTable(id="runs", cursor_type="row", zebra_stripes=False)
         for key, label in COLUMNS:
             justify = "right" if key in RIGHT_ALIGNED else "left"
             table.add_column(Text(label, justify=justify), key=key)
@@ -269,7 +276,7 @@ class FloopApp(App):
         f = self.filters
         search = f"  search: {f.search}" if f.search else ""
         if self.tab == ATTENTION:
-            return f"[ ] switch tab{search}"
+            return f"←/→ switch tab{search}"
         arrow = "↓" if f.descending else "↑"
         return f"flow: {f.flow}  status: {f.status}  age: {f.age}  sort: {f.sort} {arrow}{search}"
 
@@ -336,7 +343,7 @@ class FloopApp(App):
                 keys.append("d delete")
         if any(r.status == "waiting" for r in self.rows):
             keys.append("w next-waiting")
-        keys += ["/ search", "f filter", "s sort", "[ ] tab", "? help", "q quit"]
+        keys += ["/ search", "f filter", "s sort", "←/→ tab", "? help", "q quit"]
         return "  ".join(keys)
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:

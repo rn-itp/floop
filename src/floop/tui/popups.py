@@ -150,7 +150,7 @@ class FilterScreen(ModalScreen[tuple[str, str, str] | None]):
 
 
 HELP = """\
-[ / ]        Needs attention / All runs
+←/→          Needs attention / All runs
 ↑/↓          move
 a            answer the gate of a waiting run
 r            resume a failed or dead run

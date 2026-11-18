@@ -82,13 +82,13 @@ def test_needs_attention_lists_waiting_and_failed_but_not_done(ff_home, runs):
     drive(app, steps)
 
 
-def test_brackets_switch_to_all_runs_and_back(ff_home, runs):
+def test_arrows_switch_to_all_runs_and_back(ff_home, runs):
     app = make_app(ff_home)
 
     async def steps(pilot):
-        await pilot.press("]")
+        await pilot.press("right")
         assert set(keys_in_table(app)) == set(runs.values())
-        await pilot.press("[")
+        await pilot.press("left")
         assert runs["done"] not in keys_in_table(app)
 
     drive(app, steps)
@@ -98,7 +98,7 @@ def test_search_narrows_all_runs(ff_home, runs):
     app = make_app(ff_home)
 
     async def steps(pilot):
-        await pilot.press("]", "/")
+        await pilot.press("right", "/")
         await pilot.press(*"finish", "enter")
         assert keys_in_table(app) == [runs["done"]]
         await pilot.press("/", "escape")
@@ -122,7 +122,7 @@ def test_w_moves_the_cursor_to_the_next_waiting_run(ff_home, runs):
     app = make_app(ff_home)
 
     async def steps(pilot):
-        await pilot.press("]")
+        await pilot.press("right")
         table = app.screen.query_one("#runs")
         await pilot.press("w")
         key = table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
@@ -173,7 +173,7 @@ def test_delete_popup_deletes_the_run(ff_home, runs):
     app = make_app(ff_home)
 
     async def steps(pilot):
-        await pilot.press("]")
+        await pilot.press("right")
         table = app.screen.query_one("#runs")
         table.move_cursor(row=table.get_row_index(runs["done"]))
         await pilot.press("d")
@@ -260,5 +260,16 @@ def test_the_overview_keys_follow_the_selected_run(ff_home, runs):
         await pilot.press("down")  # the failed run
         keys = str(app.screen.query_one("#keys").content)
         assert "a answer" not in keys and "r resume" in keys and "d delete" in keys
+
+    drive(app, steps)
+
+
+def test_brackets_no_longer_switch_the_overview_tabs(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("]")
+        assert runs["done"] not in keys_in_table(app)
+        assert "←/→ tab" in str(app.screen.query_one("#keys").content)
 
     drive(app, steps)
