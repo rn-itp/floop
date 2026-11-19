@@ -214,18 +214,46 @@ directly (commands and agents in parallel branches too: LangGraph waits for work
 an interrupt surfaces); a run that reached a gate or its end meanwhile keeps that status. Asleep
 runs stay in Needs attention, and `r` / `floop resume` wake one (Razvan, 2026-11-18).
 
-## 7. A multi-repo flow: plan, implement, review (to refine and confirm)
+## 6.5. Publish and install
 
-**Status: redefined by Razvan on 2026-11-16. Still to be refined and confirmed with him before
-work starts.**
+**Status: next, decided by Razvan on 2026-11-19. Details to settle before starting.**
 
-Goal: figure out, then build, a flow for work that spans several repos under one parent folder,
-like `Trellis/` (11 git repos, mixed stacks, a shared `CLAUDE.md`, `.claude`, `.agents`, not
-itself a repo), in three stages: **plan, implement, review**. One run may change several repos.
-The multi-repo work is a flow, not part of the factory; the factory gets only the generic
-pieces the flow needs.
+1. **Push to a remote repo.** Until now floop lived only on this machine (branches merged into
+   `main` locally, no MRs). Push `main` to a remote and work through it from then on.
+2. **An easier install.** Today it is `git clone`, then `uv tool install --editable .` (see
+   `setup.md`). Offer a one-line install for someone who only wants to use floop, for example
+   `uv tool install git+<remote>` or a published package, plus a first-run step that writes a
+   starting `~/.floop/config.toml`.
 
-### The flow (first sketch)
+Open: which remote (GitLab or GitHub, which group, private or not); which install path (from
+git, a package index, or both); what a first run sets up (config, sbx templates).
+
+## 7. Personal workflows: Acme and Trellis (to refine and confirm)
+
+**Status: redefined by Razvan on 2026-11-19 (it was "a multi-repo flow"). To be refined and
+confirmed with him before work starts.**
+
+Goal: two flows Razvan uses in his daily work, one for Acme and one for Trellis. Both
+projects are a parent folder holding several git repos with a shared `CLAUDE.md` and `.claude`
+(the parent is not itself a repo), so one ticket may change several repos. The flows are
+personal: what is specific to a project lives in its flow (in a flow folder of Razvan's own, on
+`flow_paths`), not in the factory; the factory gets only the generic pieces both need.
+
+### The Acme workflow
+
+`Acme/` holds `acme-bff` (admin backend with an Angular frontend),
+`acme-lib` (the shared library) and `acme-local-maven`, plus `claude-skills`: Java 25
+and Spring Boot 3 on Maven, so the Java sbx template applies. Its `CLAUDE.md` asks agents not to
+change services outside the one they work in unless asked.
+
+To define with Razvan: where tickets come from, the stages (plan, implement, review), which
+repos a change may touch (a change in `acme-lib` reaches the services using it), the
+test commands, and how a run ends (a branch, an MR).
+
+### The Trellis workflow
+
+`Trellis/` holds 11 repos of mixed stacks (`console`, `agents`, `directory`, `trellis-builder`,
+…) with a shared `CLAUDE.md`, `.claude` and `.agents`. First sketch, from 2026-11-16:
 
 - **Plan.** A planning agent reads the ticket and the parent folder and writes a plan that names
   the repos and gives each its part. A human gate approves the plan or sends it back with a
@@ -237,12 +265,12 @@ pieces the flow needs.
   (APIs that no longer match, deploy order); its findings go back to the loops of the repos
   concerned. One human gate at the end, with every repo's result.
 
-### Factory pieces it needs
+### Factory pieces both need
 
 1. **Steps that run at the same time.** A flow may fan out (LangGraph `Send`) to several agent
    calls at once. The engine must handle it: call numbering, `status` activity, `show`, durable
-   resume, and Ctrl-C / kill with several calls open (see `tmp/milestone-4-deferred.md`, parallel
-   Ctrl-C). Tested with a toy flow that fans out.
+   resume, and Ctrl-C / kill / sleep with several calls open (commands in parallel branches are
+   already killed and rerun on resume). Tested with a toy flow that fans out.
 2. **The parent's context for an agent working in one repo.** An agent works in its repo's
    worktree, so the parent's `CLAUDE.md`, `.claude` and `.agents` reach it another way (mounted
    read-only, or staged like the per-call config). Which one: to decide.
@@ -253,7 +281,7 @@ pieces the flow needs.
 
 ### Improvement in this milestone: responses from files in the codebase
 
-The flow also gathers a human's responses from files in the codebase, not only from `respond`,
+The flows also gather a human's responses from files in the codebase, not only from `respond`,
 ideally **deterministically** (a step that parses them, not an agent that reads them). My reading,
 to confirm with Razvan: you answer by writing in the files themselves (notes in the plan or
 review file, or marked comments in the code), and a deterministic step collects them into the
@@ -261,9 +289,11 @@ gate's answer. This takes over the "Answer gates from a file" item from `improve
 
 ### Open
 
+- What each workflow is, stage by stage (above, Acme has none yet), and what is shared enough
+  to be one flow with arguments rather than two flows.
 - Agents in different repos do not see each other's changes while they work; only the
-  cross-repo reviewer catches a mismatch. Is that enough for Trellis tickets, or do repos that
-  depend on each other need to see each other's work?
+  cross-repo reviewer catches a mismatch. Is that enough, or do repos that depend on each other
+  (Acme's services on `acme-lib`) need to see each other's work?
 - Who picks the repos when neither the plan nor the user names them: the planner, or the
   implementer.
 - One verdict when one repo's tests fail (guess: the round fails, as for one repo today).
