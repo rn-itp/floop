@@ -500,3 +500,56 @@ def test_ctrl_c_kills_a_command_running_in_a_parallel_branch(config, tmp_path):
     # The stop is over: a next run in this process starts its commands.
     args = spec.args_model(command="echo again", workspace=str(work))
     assert start_run(config, spec, args, io.StringIO())[1].status == "done"
+
+
+def slow_once(name):
+    """A command that sleeps the first time it runs in a folder and is quick after that."""
+    return f"if [ -f {name} ]; then echo again; else touch {name}; sleep 60; fi"
+
+
+def both_branches_running(conn, run_id):
+    return [c.status for c in db.list_commands(conn, run_id)] == ["running", "running"]
+
+
+def check_both_branches_reran(config, run_id):
+    conn = db.open_db(config.home / "factory.db")
+    commands = [(c.node, c.status) for c in db.list_commands(conn, run_id)]
+    assert sorted(commands[:2]) == [("left", "interrupted"), ("right", "interrupted")]
+    assert sorted(commands[2:]) == [("left", "done"), ("right", "done")]
+    steps = steps_of(config, run_id)
+    for branch in ("left", "right"):
+        assert [s for n, s in steps if n == branch] == ["killed", "done"]
+    join = node_rounds(db.list_steps(conn, run_id))["join"][0]
+    assert writes_of(config, run_id)[join] == {"joined": "LR"}
+
+
+@pytest.mark.parametrize("stop", ["ctrl-c", "sleep"])
+def test_resume_reruns_every_branch_that_was_stopped(config, tmp_path, stop):
+    work = tmp_path / "work"
+    work.mkdir()
+    spec = find_flow(config, "toy-branches")
+    args = spec.args_model(
+        command=slow_once("left"), right_command=slow_once("right"), workspace=str(work)
+    )
+    if stop == "sleep":
+        sleep_when(config, both_branches_running)
+    else:
+        conn = db.open_db(config.home / "factory.db")
+        main_thread = threading.get_ident()
+
+        def press_ctrl_c():
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                runs = db.list_runs(conn)
+                if runs and both_branches_running(conn, runs[0].id):
+                    signal.pthread_kill(main_thread, signal.SIGINT)
+                    return
+                time.sleep(0.05)
+
+        threading.Thread(target=press_ctrl_c, daemon=True).start()
+    started = time.monotonic()
+    run_id, outcome = start_run(config, spec, args, io.StringIO())
+    assert outcome.status == ("asleep" if stop == "sleep" else "failed")
+    assert time.monotonic() - started < 15
+    assert continue_run(config, run_id, io.StringIO()).status == "done"
+    check_both_branches_reran(config, run_id)
