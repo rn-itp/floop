@@ -129,9 +129,17 @@ def test_a_command_in_a_parallel_branch_is_killed_by_sleep(ff, ff_home, workdir,
     assert [c.status for c in db.list_commands(conn, run_id)] == ["interrupted"]
 
 
-def test_ctrl_c_kills_a_command_in_a_parallel_branch(ff, ff_home, workdir):
+def slow_once(name):
+    """A command that sleeps the first time it runs in a folder and is quick after that."""
+    return f"if [ -f {name} ]; then echo again; else touch {name}; sleep 60; fi"
+
+
+def test_ctrl_c_kills_the_commands_of_parallel_branches_and_resume_reruns_them(
+    ff, ff_home, workdir
+):
     env = {**os.environ, "FLOOP_HOME": str(ff_home)}
-    argv = ["run", "toy-branches", "--command", "sleep 60", "--workspace", str(workdir)]
+    argv = ["run", "toy-branches", "--workspace", str(workdir)]
+    argv += ["--command", slow_once("left"), "--right-command", slow_once("right")]
     proc = subprocess.Popen(
         [sys.executable, "-m", "floop.cli", *argv],
         env=env,
@@ -141,7 +149,7 @@ def test_ctrl_c_kills_a_command_in_a_parallel_branch(ff, ff_home, workdir):
     )
     run_id = proc.stdout.readline().split()[1]
     conn = db.open_db(ff_home / "factory.db")
-    wait_for(lambda: any(c.status == "running" for c in db.list_commands(conn, run_id)))
+    wait_for(lambda: len([c for c in db.list_commands(conn, run_id) if c.status == "running"]) == 2)
     started = time.time()
     proc.send_signal(signal.SIGINT)
     _, err = proc.communicate(timeout=30)
@@ -149,7 +157,11 @@ def test_ctrl_c_kills_a_command_in_a_parallel_branch(ff, ff_home, workdir):
     assert time.time() - started < 10
     assert proc.returncode == 1 and f"floop resume {run_id}" in err
     assert "Traceback" not in err
-    assert [c.status for c in db.list_commands(conn, run_id)] == ["interrupted"]
+    assert [c.status for c in db.list_commands(conn, run_id)] == ["interrupted", "interrupted"]
+    ff("resume", run_id)
+    assert status_of(ff, run_id) == "done"
+    reran = sorted((c.node, c.status) for c in db.list_commands(conn, run_id)[2:])
+    assert reran == [("left", "done"), ("right", "done")]
 
 
 @pytest.fixture

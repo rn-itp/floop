@@ -16,6 +16,9 @@ class Args(BaseModel):
 
     items: int = Field(3, description="Number of parallel copies after the join")
     command: str = Field("", description="A shell command that `left` runs (needs --workspace)")
+    right_command: str = Field(
+        "", description="A shell command that `right` runs (needs --workspace)"
+    )
     workspace: str = Field("", description="The folder `left` runs --command in")
 
 
@@ -39,6 +42,9 @@ def build(ctx: FlowContext) -> StateGraph:
         return {"left": "L"}
 
     def right(state: State) -> State:
+        if args.right_command and args.workspace:
+            workspace = Path(args.workspace)
+            ctx.executor("local", workspace).run(["sh", "-c", args.right_command], workspace)
         return {"right": "R"}
 
     def join(state: State) -> State:
