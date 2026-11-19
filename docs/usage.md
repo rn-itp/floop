@@ -208,7 +208,7 @@ floop resume <run-id>
 ```
 
 `Ctrl-C` in the middle of an agent call is the same as a kill: `resume` continues that call's
-session. If the flow's files changed since the run started, `resume` refuses; `--force` continues
+session. It also kills the commands and agents of parallel branches, which run again on resume. If the flow's files changed since the run started, `resume` refuses; `--force` continues
 anyway.
 
 Delete runs you no longer need (their folder, database rows and worktree). Sandboxes that only

@@ -2,6 +2,7 @@
 # ABOUTME: temp factory home; gates, reject loops, failures, steps and heartbeats.
 import io
 import shutil
+import signal
 import threading
 import time
 from contextlib import redirect_stderr
@@ -13,7 +14,7 @@ from floop.agents.profile import ProfileError
 from floop.agents.runner import check_agents
 from floop.config import load_config
 from floop.discovery import FlowError, find_flow, load_flow
-from floop.engine import continue_run, start_run, waiting_gate
+from floop.engine import continue_run, run_and_gate, start_run, waiting_gate
 from floop.node_state import node_rounds, node_writes
 
 from ..conftest import REPO
@@ -390,6 +391,22 @@ def test_waiting_gate_of_a_done_run_raises(config):
         waiting_gate(config, run)
 
 
+def test_run_and_gate_of_a_waiting_run_gives_its_gate(config):
+    run_id, _ = start_toy(config)
+    run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
+    current, payload = run_and_gate(config, run)
+    assert current.status == "waiting"
+    assert payload["message"] == "Toy flow at round 2."
+
+
+def test_run_and_gate_reads_the_run_again_when_an_answer_landed_meanwhile(config):
+    run_id, _ = start_toy(config)
+    stale = db.get_run(db.open_db(config.home / "factory.db"), run_id)
+    continue_run(config, run_id, io.StringIO(), {"decision": "approve"})
+    current, payload = run_and_gate(config, stale)
+    assert (current.status, payload) == ("done", None)
+
+
 def sleep_when(config, ready):
     """In a helper thread: once `ready(conn, run_id)` holds for the running run, ask it to sleep
     (the engine drives the run in this test's main thread, where Python delivers the SIGINT)."""
@@ -455,3 +472,31 @@ def test_a_sleep_kills_a_command_running_in_a_parallel_branch(config, tmp_path):
     conn = db.open_db(config.home / "factory.db")
     assert [c.status for c in db.list_commands(conn, run_id)] == ["interrupted"]
     assert ("left", "killed") in steps_of(config, run_id)
+
+
+def test_ctrl_c_kills_a_command_running_in_a_parallel_branch(config, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    spec = find_flow(config, "toy-branches")
+    conn = db.open_db(config.home / "factory.db")
+    main_thread = threading.get_ident()
+
+    def press_ctrl_c():
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            runs = db.list_runs(conn)
+            if runs and any(c.status == "running" for c in db.list_commands(conn, runs[0].id)):
+                signal.pthread_kill(main_thread, signal.SIGINT)
+                return
+            time.sleep(0.05)
+
+    threading.Thread(target=press_ctrl_c, daemon=True).start()
+    started = time.monotonic()
+    args = spec.args_model(command="sleep 60", workspace=str(work))
+    run_id, outcome = start_run(config, spec, args, io.StringIO())
+    assert outcome.status == "failed" and "interrupted (Ctrl-C)" in outcome.error
+    assert time.monotonic() - started < 15
+    assert [c.status for c in db.list_commands(conn, run_id)] == ["interrupted"]
+    # The stop is over: a next run in this process starts its commands.
+    args = spec.args_model(command="echo again", workspace=str(work))
+    assert start_run(config, spec, args, io.StringIO())[1].status == "done"

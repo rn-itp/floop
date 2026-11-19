@@ -6,6 +6,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -242,6 +243,32 @@ def test_status_groups_waiting_before_done(ff):
     assert "── waiting (1) " in out and "── done (1) " in out
     assert out.index("── waiting") < out.index(waiting_id) < out.index("── done")
     assert out.index("── done") < out.index(done_id)
+
+
+def test_show_never_fails_while_answers_land(ff):
+    """`show` of a run being answered sees it waiting at a gate or running, never waiting
+    without a gate (an answer landing between its reads)."""
+    run_id = run_id_of(ff("run", "toy", "--rounds", "1", "--sleep", "0.3"))
+    stop = threading.Event()
+    failures = []
+
+    def show_in_a_loop():
+        while not stop.is_set():
+            result = ff("show", run_id, check=False)
+            if result.returncode != 0:
+                failures.append(result.stderr)
+
+    showers = [threading.Thread(target=show_in_a_loop) for _ in range(4)]
+    for shower in showers:
+        shower.start()
+    try:
+        for _ in range(10):
+            ff("respond", run_id, "--set", "decision=reject")
+    finally:
+        stop.set()
+        for shower in showers:
+            shower.join()
+    assert failures == []
 
 
 def test_show_prints_one_row_per_gate(ff):

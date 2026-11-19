@@ -129,6 +129,29 @@ def test_a_command_in_a_parallel_branch_is_killed_by_sleep(ff, ff_home, workdir,
     assert [c.status for c in db.list_commands(conn, run_id)] == ["interrupted"]
 
 
+def test_ctrl_c_kills_a_command_in_a_parallel_branch(ff, ff_home, workdir):
+    env = {**os.environ, "FLOOP_HOME": str(ff_home)}
+    argv = ["run", "toy-branches", "--command", "sleep 60", "--workspace", str(workdir)]
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "floop.cli", *argv],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    run_id = proc.stdout.readline().split()[1]
+    conn = db.open_db(ff_home / "factory.db")
+    wait_for(lambda: any(c.status == "running" for c in db.list_commands(conn, run_id)))
+    started = time.time()
+    proc.send_signal(signal.SIGINT)
+    _, err = proc.communicate(timeout=30)
+    # Done quickly: the branch's thread waited on the command, so the command was killed.
+    assert time.time() - started < 10
+    assert proc.returncode == 1 and f"floop resume {run_id}" in err
+    assert "Traceback" not in err
+    assert [c.status for c in db.list_commands(conn, run_id)] == ["interrupted"]
+
+
 @pytest.fixture
 def own_toy(ff_home, tmp_path):
     """The toy flow copied into a flows folder of the test's own, so a test can change it."""
