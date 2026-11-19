@@ -56,9 +56,7 @@ def test_ctrl_e_writes_the_note_in_the_editor(ff, ff_home, tmp_path):
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             read_for(fd, 0.5)
-            # check=False: a show that reads the run while the answer lands can find it
-            # waiting with its gate already gone, and exits 1.
-            if "status   done" in ff("show", run_id, check=False).stdout:
+            if "status   done" in ff("show", run_id).stdout:
                 break
         node = ff("show", run_id, "--node", "human_check").stdout
         assert "line one\\nline two" in node

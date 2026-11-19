@@ -166,15 +166,43 @@ def waiting_gate(config: Config, run: db.RunRow) -> tuple[dict[str, Any], type[B
     """The payload of the gate the run waits on (message, artifacts, schema name) and its answer
     schema; FlowError if the run has no open gate."""
     spec = load_flow(run.flow, run.flow_dir)
-    graph, saver_conn = build_graph(config, spec, None, run.id)
+    payload = _open_gate(config, spec, run.id)
+    if payload is None:
+        raise FlowError(f"run {run.id} has no open gate")
+    return payload, resolve_schema(spec.module, payload["schema"])
+
+
+def run_and_gate(config: Config, run: db.RunRow) -> tuple[db.RunRow, dict[str, Any] | None]:
+    """The run and the payload of the gate it waits on (None if it is not waiting). A run row
+    read before an answer landed is waiting while its checkpoint is past the gate: the row is
+    read again. FlowError if the run is waiting without a gate, or was deleted meanwhile."""
+    if run.status != "waiting":
+        return run, None
+    spec = load_flow(run.flow, run.flow_dir)
+    payload = _open_gate(config, spec, run.id)
+    if payload is not None:
+        return run, payload
+    conn = db.open_db(db_path(config))
     try:
-        snapshot = graph.get_state({"configurable": {"thread_id": run.id}})
+        current = db.get_run(conn, run.id)
+    finally:
+        conn.close()
+    if current is None:
+        raise FlowError(f"run {run.id} was deleted")
+    if current.status == "waiting":
+        # At a later gate already, or waiting without one (an error, as in waiting_gate).
+        payload, _ = waiting_gate(config, current)
+    return current, payload
+
+
+def _open_gate(config: Config, spec: FlowSpec, run_id: str) -> dict[str, Any] | None:
+    graph, saver_conn = build_graph(config, spec, None, run_id)
+    try:
+        snapshot = graph.get_state({"configurable": {"thread_id": run_id}})
     finally:
         saver_conn.close()
     payloads = [i.value for task in snapshot.tasks for i in task.interrupts]
-    if not payloads:
-        raise FlowError(f"run {run.id} has no open gate")
-    return payloads[0], resolve_schema(spec.module, payloads[0]["schema"])
+    return payloads[0] if payloads else None
 
 
 def kill_open_calls(conn: sqlite3.Connection, run_id: str) -> None:
@@ -203,6 +231,7 @@ def _drive(
     db.close_open_commands(conn, run_id)
     kill_open_calls(conn, run_id)
     sleep = _SleepSwitch(threading.get_ident())
+    ctrl_c = _CtrlCStopsAll()
     stop = threading.Event()
     beat = threading.Thread(target=_watch, args=(config, run_id, stop, sleep.fire), daemon=True)
     beat.start()
@@ -212,6 +241,7 @@ def _drive(
     graph = None
     try:
         graph, saver_conn = build_graph(config, spec, args, run_id)
+        ctrl_c.__enter__()
         sleep.armed(True)
         for event in graph.stream(graph_input, graph_config, stream_mode="tasks"):
             if "input" in event:
@@ -249,6 +279,7 @@ def _drive(
         # Ctrl-C counts as a kill: the open steps may rewrite their artifacts on resume.
         for seq, _ in open_steps.values():
             db.step_ended(conn, run_id, seq, "killed")
+        db.close_open_commands(conn, run_id)
         error = f"interrupted (Ctrl-C); continue with: floop resume {run_id}"
         db.set_status(conn, run_id, "failed", error=error)
         return Outcome("failed", error=error)
@@ -264,10 +295,41 @@ def _drive(
         db.set_status(conn, run_id, "failed", error=str(exc))
         return Outcome("failed", error=str(exc))
     finally:
+        ctrl_c.__exit__()
+        stopping.reset()
         stop.set()
         beat.join()
         if saver_conn is not None:
             saver_conn.close()
+
+
+class _CtrlCStopsAll:
+    """While the graph streams: Ctrl-C (SIGINT) also kills the processes the run has alive in
+    other threads. LangGraph waits for every parallel task before the KeyboardInterrupt
+    surfaces, so a branch's command would otherwise run to its end. Python delivers signals to
+    the main thread only: a run driven from another thread keeps the default handling."""
+
+    def __init__(self) -> None:
+        self._previous = None
+        self._stopper: threading.Thread | None = None
+
+    def __enter__(self) -> None:
+        if threading.current_thread() is threading.main_thread():
+            self._previous = signal.signal(signal.SIGINT, self._stop_all)
+
+    def __exit__(self) -> None:
+        if self._previous is not None:
+            signal.signal(signal.SIGINT, self._previous)
+            self._previous = None
+        if self._stopper is not None:
+            # Done before the stop is reset, so it cannot set it again afterwards.
+            self._stopper.join()
+
+    def _stop_all(self, signum, frame) -> None:
+        # In a thread: the main thread may hold the stopping lock where this handler runs.
+        self._stopper = threading.Thread(target=stopping.stop_all, daemon=True)
+        self._stopper.start()
+        raise KeyboardInterrupt
 
 
 class _SleepSwitch:

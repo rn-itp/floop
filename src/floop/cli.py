@@ -322,6 +322,9 @@ def show(
     if node is not None:
         _show_node(config, run.id, node, round_)
         return
+    with _clean_errors():
+        # Read first, so every line below shows the run as it is after an answer that landed.
+        run, gate = engine.run_and_gate(config, run)
     current = _status(run)
     typer.echo(f"run      {run.id}")
     if run.alias:
@@ -353,10 +356,8 @@ def show(
             f"{cost:>8}  {c.session_id}"
         )
     _print_commands(db.list_commands(db.open_db(engine.db_path(config)), run.id))
-    if current == "waiting":
-        with _clean_errors():
-            payload, _ = engine.waiting_gate(config, run)
-        _print_gate(config, run.id, payload)
+    if gate is not None:
+        _print_gate(config, run.id, gate)
 
 
 def _print_commands(commands: list[db.CommandRow]) -> None:
