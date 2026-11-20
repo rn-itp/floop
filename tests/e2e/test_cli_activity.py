@@ -1,5 +1,5 @@
-# ABOUTME: E2E test of agent activity in `status` and `show`: a Haiku agent runs `sleep 8`, the
-# ABOUTME: CLI shows that while it runs, and still shows it after the run is killed (dead).
+# ABOUTME: E2E test of the node in `status` and the agent activity in `show`: a Haiku agent runs
+# ABOUTME: `sleep 8`; `show` prints its activity while it runs and after the run is killed (dead).
 import os
 import shutil
 import signal
@@ -41,6 +41,11 @@ def row_with(ff, run_id: str, text: str) -> str | None:
     return row if text in row else None
 
 
+def show_with(ff, run_id: str, text: str) -> str | None:
+    out = ff("show", run_id).stdout
+    return out if text in out else None
+
+
 def test_status_and_show_report_the_running_agent(ff, ff_home, tmp_path, workdir):
     flows = tmp_path / "my-flows"
     shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
@@ -65,16 +70,18 @@ def test_status_and_show_report_the_running_agent(ff, ff_home, tmp_path, workdir
     agent_pid = None
     try:
         run_id = proc.stdout.readline().split()[1]
-        running = wait_for(lambda: row_with(ff, run_id, "Bash: sleep 8"))
+        shown = wait_for(lambda: show_with(ff, run_id, "Bash: sleep 8"))
+        assert "ask r1, " in shown
+        running = row_of(ff, run_id)
         assert " running " in running
-        assert "ask r1, " in running
-        assert "Bash: sleep 8" in ff("show", run_id).stdout
+        assert "ask" in running and "Bash: sleep 8" not in running
 
         agent_pid = db.list_calls(conn, run_id)[-1].pid
         os.kill(proc.pid, signal.SIGKILL)
         proc.wait()
         dead = wait_for(lambda: row_with(ff, run_id, " dead "))
-        assert "Bash: sleep 8" in dead
+        assert "Bash: sleep 8" not in dead
+        assert "Bash: sleep 8" in ff("show", run_id).stdout
     finally:
         if proc.poll() is None:
             proc.kill()

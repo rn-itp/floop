@@ -194,24 +194,24 @@ prints each step as it finishes and stays in your terminal; Ctrl-C is safe.</p>
 <p class="sub"><code>floop status</code> lists every run, grouped by what needs you first. Click a
 number.</p>
 <section class="card annot stacked">
-  <div class="term"><pre>ALIAS   RUN                                     FLOW               STATUS   UPDATED              ACTIVITY
+  <div class="term"><pre>ALIAS   RUN                                     FLOW               STATUS   UPDATED              NODE
 
 <span class="m">── waiting (1) ────────────────────────────────────────────────────────────────────────────────────────</span> <span class="pin" data-p="s1">1</span>
-lib-1   implement-review-20261116-114335-3228   implement-review   <span class="o">waiting</span>  2026-11-16 11:49:31
+lib-1   implement-review-20261116-114335-3228   implement-review   <span class="o">waiting</span>  2026-11-16 11:49:31  human_check
 
 <span class="m">── running (1) ────────────────────────────────────────────────────────────────────────────────────────</span> <span class="pin" data-p="s2">2</span>
-lib-2   implement-review-20261116-103146-62e8   implement-review   <span class="b">running</span>  2026-11-16 10:35:02  <span class="v">implement r1, 4s ago: Bash: uv run pytest</span> <span class="pin" data-p="s3">3</span>
+lib-2   implement-review-20261116-103146-62e8   implement-review   <span class="b">running</span>  2026-11-16 10:35:02  <span class="v">implement 1m12</span> <span class="pin" data-p="s3">3</span>
 
 <span class="m">── failed / dead (1) ──────────────────────────────────────────────────────────────────────────────────</span>
-lib-3   implement-review-20261115-170212-91ab   implement-review   <span class="r">dead</span>     2026-11-15 17:09:44 <span class="pin" data-p="s4">4</span>
+lib-3   implement-review-20261115-170212-91ab   implement-review   <span class="r">dead</span>     2026-11-15 17:09:44  verify <span class="pin" data-p="s4">4</span>
 
 <span class="m">── done (2) ───────────────────────────────────────────────────────────────────────────────────────────</span>
--       implement-review-20261113-165733-714e   implement-review   <span class="g">done</span>     2026-11-13 17:04:13 <span class="pin" data-p="s5">5</span>
--       implement-review-20261113-164350-cc58   implement-review   <span class="g">done</span>     2026-11-13 16:48:01</pre></div>
+-       implement-review-20261113-165733-714e   implement-review   <span class="g">done</span>     2026-11-13 17:04:13  human_check <span class="pin" data-p="s5">5</span>
+-       implement-review-20261113-164350-cc58   implement-review   <span class="g">done</span>     2026-11-13 16:48:01  human_check</pre></div>
   <div class="notes">
     <div class="note" data-p="s1"><span class="num">1</span><p><b>waiting first</b>Runs at a gate need you, so they come first. Within a group, the newest is first.</p></div>
     <div class="note" data-p="s2"><span class="num">2</span><p><b>running</b>A run whose process is alive and whose heartbeat is fresh.</p></div>
-    <div class="note" data-p="s3"><span class="num">3</span><p><b>ACTIVITY</b>The running agent call and its latest tool use: node, round, and how long ago.</p></div>
+    <div class="note" data-p="s3"><span class="num">3</span><p><b>NODE</b>The run's last node. A running run also shows how long it has been there. The agent's latest tool use is in <code>show</code>.</p></div>
     <div class="note" data-p="s4"><span class="num">4</span><p><b>dead</b>Marked running, but its process is gone or its heartbeat is over 30 s old: a closed terminal, a reboot. <code>resume</code> continues it.</p></div>
     <div class="note" data-p="s5"><span class="num">5</span><p><b>done</b>Finished. <code>delete --older-than 30d</code> clears old ones.</p></div>
   </div>

@@ -176,6 +176,12 @@ def test_changed_flow_requires_force(ff, ff_home, tmp_path):
     assert status_of(ff, run_id) == "done"
 
 
+def test_status_row_of_a_run_at_its_gate_shows_human_check(ff):
+    run_id = run_id_of(ff("run", "toy"))
+    row = next(x for x in ff("status").stdout.splitlines() if run_id in x)
+    assert row.endswith("human_check")
+
+
 def test_show_lists_steps_and_gate(ff):
     run_id = run_id_of(ff("run", "toy"))
     out = ff("show", run_id).stdout

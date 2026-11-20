@@ -35,18 +35,25 @@ class OverviewRow:
     cost: float | None
 
 
+def node_text(steps: list[StepRow], status: str, now: float) -> str:
+    """The last step's node; a running run whose last step is open also shows how long it ran."""
+    if not steps:
+        return ""
+    node = steps[-1].node
+    if status == "running" and steps[-1].ended_at is None:
+        return f"{node} {short_duration(now - steps[-1].started_at)}"
+    return node
+
+
 def build_row(
     run: RunRow, status: str, steps: list[StepRow], calls: list[CallRow], now: float
 ) -> OverviewRow:
-    node = steps[-1].node if steps else ""
-    if status == "running" and steps and steps[-1].ended_at is None:
-        node = f"{node} {short_duration(now - steps[-1].started_at)}"
     return OverviewRow(
         run_id=run.id,
         alias=run.alias,
         flow=run.flow,
         status=status,
-        node=node,
+        node=node_text(steps, status, now),
         created_at=run.created_at,
         updated_at=run.updated_at,
         rounds=_rounds(steps),

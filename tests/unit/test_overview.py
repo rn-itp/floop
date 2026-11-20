@@ -15,6 +15,7 @@ from floop.overview import (
     created_text,
     filter_rows,
     needs_attention,
+    node_text,
     resume_key,
     short_duration,
     sort_rows,
@@ -97,6 +98,24 @@ def row(
 def test_build_row_without_steps_or_calls():
     r = build_row(run(alias="fix-it"), "waiting", [], [], NOW)
     assert r == OverviewRow("r1", "fix-it", "toy", "waiting", "", 1000.0, 2000.0, None, 0.0, None)
+
+
+def test_node_text_without_steps_is_empty():
+    assert node_text([], "waiting", NOW) == ""
+
+
+def test_node_text_of_a_done_last_step_is_its_node():
+    assert node_text([step(1, "start", 0.0, 10.0)], "running", NOW) == "start"
+
+
+def test_node_text_of_a_running_run_with_an_open_step_has_the_time():
+    steps = [step(1, "implement", NOW - 72, None, "running")]
+    assert node_text(steps, "running", NOW) == "implement 1m12"
+
+
+@pytest.mark.parametrize("status", ["dead", "failed"])
+def test_node_text_of_a_stopped_run_with_an_open_step_has_no_time(status):
+    assert node_text([step(1, "implement", NOW - 72, None, "running")], status, NOW) == "implement"
 
 
 def test_node_is_last_step_node():
