@@ -9,6 +9,7 @@ from floop.run_graph import (
     highlight,
     is_gate,
     layout,
+    reached,
     round_marks,
     start_node,
 )
@@ -247,3 +248,10 @@ def test_highlight_adds_class_for_node():
 
 def test_highlight_escapes_like_langgraph():
     assert highlight("graph TD;", "my node").endswith("\tclass my\\20node current;\n")
+
+
+def test_reached_needs_a_step_row_of_any_status():
+    assert not reached("a", [])
+    assert not reached("a", [step(1, "b")])
+    for status in ("done", "running", "waiting", "failed", "killed"):
+        assert reached("a", [step(1, "a", status, "t", ended=status != "running")])

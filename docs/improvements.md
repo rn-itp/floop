@@ -56,5 +56,3 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
     needed" separately; notifications (above) fire only for "action needed".
   - Open: CI/forge credentials for the checks (see the deferred secrets work); whether `waiting`
     runs count against a future per-flow concurrency limit.
-- **Dim the nodes a run has not reached yet** in the TUI run screen's graph. Today they look like
-  visited ones, only without marks, so "what comes next" does not stand out.

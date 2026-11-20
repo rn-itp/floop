@@ -26,6 +26,15 @@ def graph_nodes(app) -> list[str]:
     return [o.id for o in graph.options if o.id and not o.disabled]
 
 
+def dim_nodes(app) -> list[str]:
+    graph = app.screen.query_one("#graph")
+    return [
+        o.id
+        for o in graph.options
+        if o.id and not o.disabled and getattr(o.prompt, "style", "") == "dim"
+    ]
+
+
 def selected_node(app) -> str:
     graph = app.screen.query_one("#graph")
     return graph.get_option_at_index(graph.highlighted).id
@@ -66,6 +75,7 @@ def test_the_graph_lists_the_flows_nodes_and_starts_on_the_gate(ff_home, waiting
         await open_run(app, waiting)(pilot)
         assert graph_nodes(app) == ["__run__", "start", "step", "human_check"]
         assert selected_node(app) == "human_check"
+        assert dim_nodes(app) == []
         assert text_of(app, "#tabs").split()[0] == "[gate]"
         await wait_until(pilot, lambda: "Toy flow at round 2." in panel_text(app))
 
@@ -128,6 +138,7 @@ def test_a_failed_run_starts_on_the_failed_node_and_shows_the_error(ff, ff_home)
         await open_run(app, run_id)(pilot)
         assert selected_node(app) == "step"
         await wait_until(pilot, lambda: "toy failure" in panel_text(app))
+        assert dim_nodes(app) == ["human_check"]
 
     drive(app, steps)
 

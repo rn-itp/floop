@@ -258,7 +258,7 @@ runs a flow, so closing it or a bug in it never touches a run.
   bracket from its target to its source with a `↺ source → target` line, the targets of a fan-out
   of unconditional edges as siblings (`┌ ├ └`), one mark per execution (`✓` done, `●` running or
   waiting, `✗` failed or killed; past 8, a count and the last 6), `gate` on a node that waited,
-  the elapsed time on a running one. A `◆ run` entry comes first. The cursor starts on the
+  the elapsed time on a running one; nodes the run has not reached are dim. A `◆ run` entry comes first. The cursor starts on the
   running node, the open gate, the failed node, or the last one.
 - Right, the selected node's tabs (`←`/`→`): `gate` first for a gate (its message and artifact
   paths while it waits, else what the answering execution wrote), `trace` first for a node with

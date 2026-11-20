@@ -42,7 +42,7 @@ from floop.run_detail import (
     state_lines,
     trace_lines,
 )
-from floop.run_graph import GraphEdge, flow_graph, highlight, is_gate, layout, round_marks
+from floop.run_graph import GraphEdge, flow_graph, highlight, is_gate, layout, reached, round_marks
 from floop.run_graph import start_node as first_node
 from floop.run_status import run_display_status
 from floop.step_rows import format_duration
@@ -199,7 +199,7 @@ class RunScreen(Screen):
     def run_prompt(self) -> str:
         return f"◆ run{'':<{NAME_WIDTH - 4}} log·files"
 
-    def node_prompt(self, line) -> str:
+    def node_prompt(self, line) -> Text:
         marks = round_marks(line.node, self.steps)
         if len(marks) > MAX_MARKS:
             marks = [f"{len(marks) - MAX_MARKS + 2}×…", *marks[-(MAX_MARKS - 2) :]]
@@ -208,7 +208,8 @@ class RunScreen(Screen):
         running = [s for s in self.steps if s.node == line.node and s.ended_at is None]
         if running and self.row is not None and self.row.status == "running":
             gate += f" {short_duration(time.time() - running[-1].started_at)}"
-        return f"{line.prefix}{line.text:<{NAME_WIDTH}}{marks}{gate}"
+        style = "" if reached(line.node, self.steps) else "dim"
+        return Text(f"{line.prefix}{line.text:<{NAME_WIDTH}}{marks}{gate}", style=style)
 
     def select(self, node: str) -> None:
         graph = self.query_one("#graph", OptionList)
