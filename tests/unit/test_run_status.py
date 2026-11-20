@@ -72,8 +72,8 @@ def test_parse_etime(etime, seconds):
     assert parse_etime(etime) == seconds
 
 
-def _row(run_id, status, updated_at, activity="", alias=None):
-    return StatusRow(run_id, "toy", status, updated_at, f"T{int(updated_at)}", activity, alias)
+def _row(run_id, status, updated_at, node="", alias=None):
+    return StatusRow(run_id, "toy", status, updated_at, f"T{int(updated_at)}", node, alias)
 
 
 def test_status_table_without_rows_is_only_the_header():
@@ -169,3 +169,18 @@ def test_status_table_has_an_asleep_group_before_done():
     out = format_status_table([_row("d", "done", 1), _row("z", "asleep", 2)])
     assert out.index("── asleep (1)") < out.index("── done (1)")
     assert "── other" not in out
+
+
+def test_status_table_header_ends_in_node():
+    assert format_status_table([]).endswith("UPDATED              NODE")
+
+
+def test_status_table_row_shows_its_node_after_updated():
+    out = format_status_table([_row("r", "running", 1, node="implement 1m12")])
+    assert out.splitlines()[-1].endswith("T1                   implement 1m12")
+
+
+def test_status_table_row_without_a_node_has_no_trailing_spaces():
+    out = format_status_table([_row("r", "done", 1)])
+    assert out.splitlines()[-1] == out.splitlines()[-1].rstrip()
+    assert out.splitlines()[-1].endswith("T1")

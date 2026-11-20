@@ -73,7 +73,7 @@ class StatusRow:
     status: str  # the displayed status (see display_status)
     updated_at: float
     updated: str
-    activity: str
+    node: str
     alias: str | None = None
 
 
@@ -95,7 +95,7 @@ def format_status_table(rows: list[StatusRow]) -> str:
     alias_width = max([len("ALIAS"), *(len(r.alias or "-") for r in rows)])
     header = (
         f"{'ALIAS':<{alias_width}} {'RUN':<{width}} {'FLOW':<18} {'STATUS':<8} "
-        f"{'UPDATED':<19}  ACTIVITY"
+        f"{'UPDATED':<19}  NODE"
     )
     lines = [header]
     known = {s for _, statuses in _GROUPS for s in statuses}
@@ -112,5 +112,5 @@ def format_status_table(rows: list[StatusRow]) -> str:
                 f"{r.alias or '-':<{alias_width}} {r.run_id:<{width}} {r.flow:<18} "
                 f"{r.status:<8} {r.updated:<19}"
             )
-            lines.append(f"{line}  {r.activity}" if r.activity else line)
+            lines.append(f"{line}  {r.node}" if r.node else line.rstrip())
     return "\n".join(lines)

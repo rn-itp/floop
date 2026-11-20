@@ -91,10 +91,10 @@ floop show implement-review-20261116-114335-3228 --call 3   # the trace of agent
 floop show implement-review-20261116-114335-3228 --node implement   # what it wrote to the state
 ```
 
-`status` shows what each running run is doing right now. `show <run>` lists the steps, the agent
+`status` shows each run's current node (`implement 1m12` for a running one). `show <run>` lists the steps, the agent
 calls (role, status, time, cost, session), the commands (tests, git, sandbox setup: status, exit
 code, time, command, log file) and, for a waiting run, the gate and the paths of its
-artifacts.
+artifacts. For a running or dead run it also prints the agent's last activity.
 
 Everything of a run is in `~/.floop/runs/<run id>/`:
 

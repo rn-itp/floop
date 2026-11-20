@@ -1,5 +1,5 @@
-# ABOUTME: E2E tests (no LLM) for which runs `status` shows agent activity for: a dead run's
-# ABOUTME: unfinished call yes; a waiting or done run, or a finished call, never.
+# ABOUTME: E2E tests (no LLM) for `status` showing each run's last node (never the agent activity),
+# ABOUTME: and `show` printing the activity only for a running or dead run's unfinished call.
 import time
 from pathlib import Path
 
@@ -25,31 +25,44 @@ def add_call(conn, run_id: str, node: str, label: str, finished: bool) -> None:
         db.call_ended(conn, run_id, seq, "done", 0, None, 0.0, 1, [], None)
 
 
+def add_step(conn, run_id: str, node: str, finished: bool) -> None:
+    seq = db.step_started(conn, run_id, node)
+    if finished:
+        db.step_ended(conn, run_id, seq, "done")
+
+
 def rows(ff) -> dict[str, str]:
     lines = ff("status").stdout.splitlines()[1:]
     return {line.split()[1]: line for line in lines if line and not line.startswith("──")}
 
 
-def test_activity_only_for_unfinished_calls_of_running_or_dead_runs(ff, ff_home):
+def test_status_shows_the_last_node_and_show_the_activity_of_dead_runs(ff, ff_home):
     conn = db.open_db(ff_home / "factory.db")
     add_run(conn, "dead-1", "running")  # no pid: shows as dead
+    add_step(conn, "dead-1", "implement", finished=False)
     add_call(conn, "dead-1", "implement", "Bash: mvn test", finished=False)
-    add_call(conn, "dead-1", "other", "finished", finished=True)
     add_run(conn, "waiting-1", "waiting")
+    add_step(conn, "waiting-1", "human_check", finished=True)
     add_call(conn, "waiting-1", "ask", "Bash: stale", finished=False)
     add_run(conn, "failed-1", "failed")
+    add_step(conn, "failed-1", "verify", finished=True)
     add_call(conn, "failed-1", "ask", "Bash: stale", finished=False)
     add_run(conn, "done-1", "done")
+    add_step(conn, "done-1", "finish", finished=True)
     add_call(conn, "done-1", "ask", "finished", finished=True)
 
     shown = rows(ff)
-    assert " dead " in shown["dead-1"] and "implement r1, " in shown["dead-1"]
-    assert "Bash: mvn test" in shown["dead-1"]
-    assert "Bash: stale" not in shown["waiting-1"]
-    assert "ago:" not in shown["done-1"]
+    assert shown["dead-1"].endswith(" dead " + shown["dead-1"].split(" dead ")[1])
+    assert shown["dead-1"].rstrip().endswith("implement")
+    assert shown["waiting-1"].rstrip().endswith("human_check")
+    assert shown["failed-1"].rstrip().endswith("verify")
+    assert shown["done-1"].rstrip().endswith("finish")
+    for line in shown.values():
+        assert "Bash:" not in line and "ago:" not in line
     assert "activity" in ff("show", "dead-1").stdout
-    assert "Bash: stale" not in shown["failed-1"]
-    assert "activity" not in ff("show", "failed-1").stdout
+    assert "Bash: mvn test" in ff("show", "dead-1").stdout
+    for run_id in ("failed-1", "done-1"):
+        assert "activity" not in ff("show", run_id).stdout
 
 
 def test_show_marks_compactions(ff, ff_home):
@@ -57,3 +70,8 @@ def test_show_marks_compactions(ff, ff_home):
     add_run(conn, "r-1", "failed")
     db.call_started(conn, "r-1", "pause", 1, "implementer", "s", resumed=True, kind="compact")
     assert "implementer [compact]" in ff("show", "r-1").stdout
+
+
+def test_show_of_a_waiting_run_prints_no_activity(ff):
+    run_id = ff("run", "toy").stdout.split()[1]
+    assert "activity" not in ff("show", run_id).stdout

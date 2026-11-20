@@ -28,6 +28,7 @@ from floop.flow_hash import flow_hash
 from floop.gate import AnswerError, parse_set_args, validate_answer
 from floop.listing import format_listing, list_flows
 from floop.node_state import node_rounds, node_writes
+from floop.overview import node_text
 from floop.run_status import (
     StatusRow,
     activity_text,
@@ -280,7 +281,7 @@ def _status_rows(conn, runs: list[db.RunRow]) -> list[StatusRow]:
                 current,
                 r.updated_at,
                 _when(r.updated_at),
-                _activity(conn, r.id, current),
+                node_text(db.list_steps(conn, r.id), current, time.time()),
                 r.alias,
             )
         )
