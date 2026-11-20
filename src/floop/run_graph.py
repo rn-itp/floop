@@ -188,6 +188,11 @@ def round_marks(node: str, steps: list[StepRow]) -> list[str]:
     return [_mark(rows[-1]) for rows in _executions(node, steps)]
 
 
+def reached(node: str, steps: list[StepRow]) -> bool:
+    """Whether the run has a step row for `node`."""
+    return bool(round_marks(node, steps))
+
+
 def is_gate(node: str, steps: list[StepRow]) -> bool:
     return any(s.node == node and s.status == "waiting" for s in steps)
 

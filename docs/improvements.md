@@ -60,5 +60,3 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
   step's node, with the elapsed time for a running one (`review 1m12s`). Today you cannot see
   where a run is without `show`. The agent's last activity goes from `status` (`show` and the
   TUI's trace tab still have it).
-- **Dim the nodes a run has not reached yet** in the TUI run screen's graph. Today they look like
-  visited ones, only without marks, so "what comes next" does not stand out.
