@@ -31,3 +31,34 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
   `claude --help` on 2.1.322).
 - **Desktop notifications** when a run waits at a gate, fails or finishes (opt-in in
   `config.toml`). Milestone 6 keeps notifications inside the TUI.
+- **Waiting on something that is not a human** (CI pipeline green, MR/PR approved by someone
+  else). Today every wait is a human gate, so these would show up as needing you when they don't.
+  - A second kind of wait, next to `gate()`: `wait_for(message, check=<module-level function in
+    flow.py>, every="2m", timeout="4h")`. Like a gate it is an `interrupt()` that holds no
+    process; the payload holds the check's name, not the function (same rule as gate schemas).
+    The factory knows only "external wait + check + interval + timeout"; GitHub, GitLab, CI and
+    approvals stay in the flow's check (which runs `gh`/`glab` through the `Executor`).
+  - Something has to call the checks: a `floop poll` command that runs every due check once and
+    resumes the runs whose check says done (the check's result becomes the value, like a gate
+    answer). Run by the TUI on a timer while it is open, and/or a launchd/systemd timer. No
+    long-lived service, in line with §6.
+  - Statuses: a human gate becomes **`needs-input`** (covers decisions, approvals and free text),
+    an external wait is **`waiting`**. This changes what `waiting` means: today it is the human
+    gate in the DB, `status` groups, `respond`'s refusals ("not waiting"), the TUI's `w` key and
+    the docs. All of those move to `needs-input`, existing rows are migrated, and any leftover
+    `waiting` must be checked, as it would now silently mean the other thing.
+  - The NODE column shows what a `waiting` run waits on: `ci_green (next check 1m40s)`.
+  - A timeout or a check that keeps erroring turns into a human gate ("CI still red after 4h:
+    retry, wait longer, abort?"), so it lands in "Action needed" only when it really needs you. A
+    human can always answer an external wait early (skip / abort).
+  - TUI: three tabs, **Action needed** (`needs-input`, failed, dead), **In progress** (running,
+    `waiting`, asleep) and **All**; `status` groups the same way. The title bar counts "action
+    needed" separately; notifications (above) fire only for "action needed".
+  - Open: CI/forge credentials for the checks (see the deferred secrets work); whether `waiting`
+    runs count against a future per-flow concurrency limit.
+- **NODE column in `floop status` in place of ACTIVITY**, as the TUI overview has: the last
+  step's node, with the elapsed time for a running one (`review 1m12s`). Today you cannot see
+  where a run is without `show`. The agent's last activity goes from `status` (`show` and the
+  TUI's trace tab still have it).
+- **Dim the nodes a run has not reached yet** in the TUI run screen's graph. Today they look like
+  visited ones, only without marks, so "what comes next" does not stand out.
