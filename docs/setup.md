@@ -167,7 +167,13 @@ projects build the Java image once (JDK 25, Maven) and name it in the project's 
 
 ```bash
 just sbx-template java           # builds floop-java:latest
+just sbx-template java-node floop-acme:latest   # JDK 25, Maven and Node 24, under its own tag
 ```
+
+`java-node` adds the latest Node.js 24 (official build, checksum checked) for projects whose
+checks need Node (Acme admin's `spec-check.sh`). A project whose `.npmrc` points at a registry
+the sandbox cannot reach sets `npm_config_registry = "https://registry.npmjs.org/"` in its
+`env`.
 
 A Python project that you also run from the host sets `UV_PROJECT_ENVIRONMENT`, so the sandbox
 and the host do not share one `.venv`:
