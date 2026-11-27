@@ -216,7 +216,8 @@ runs stay in Needs attention, and `r` / `floop resume` wake one (Razvan, 2026-11
 
 ## 6.5. Publish and install
 
-**Status: next, decided by Razvan on 2026-11-19. Details to settle before starting.**
+**Status: after milestone 7 (Razvan, 2026-11-26: floop stays on this Mac for the Acme flow,
+so a remote and an easier install can wait). Details to settle before starting.**
 
 1. **Push to a remote repo.** Until now floop lived only on this machine (branches merged into
    `main` locally, no MRs). Push `main` to a remote and work through it from then on.
@@ -228,27 +229,78 @@ runs stay in Needs attention, and `r` / `floop resume` wake one (Razvan, 2026-11
 Open: which remote (GitLab or GitHub, which group, private or not); which install path (from
 git, a package index, or both); what a first run sets up (config, sbx templates).
 
-## 7. Personal workflows: Acme and Trellis (to refine and confirm)
+## 7. Personal workflows: Acme and Trellis
 
-**Status: redefined by Razvan on 2026-11-19 (it was "a multi-repo flow"). To be refined and
-confirmed with him before work starts.**
+**Status: Acme confirmed by Razvan on 2026-11-27 (visual plan, 10 review rounds; plan in
+`tmp/m7-acme-workflow-plan.mdx`, his usage analysis in `tmp/floop-workflow-analysis.md`).
+Comes before 6.5. Trellis after Acme, still to refine.**
 
 Goal: two flows Razvan uses in his daily work, one for Acme and one for Trellis. Both
 projects are a parent folder holding several git repos with a shared `CLAUDE.md` and `.claude`
 (the parent is not itself a repo), so one ticket may change several repos. The flows are
 personal: what is specific to a project lives in its flow (in a flow folder of Razvan's own, on
-`flow_paths`), not in the factory; the factory gets only the generic pieces both need.
+`flow_paths`), not in the factory; the factory gets only generic pieces, each built and merged
+as its own feature before the flow uses it.
 
 ### The Acme workflow
 
-`Acme/` holds `acme-bff` (admin backend with an Angular frontend),
-`acme-lib` (the shared library) and `acme-local-maven`, plus `claude-skills`: Java 25
-and Spring Boot 3 on Maven, so the Java sbx template applies. Its `CLAUDE.md` asks agents not to
-change services outside the one they work in unless asked.
+`Acme/` holds `acme-lib` (the shared library) and `acme-bff` (admin backend
+with an Angular frontend), Java 25 and Spring Boot 3 on Maven. floop runs on Razvan's Mac, which
+has no VPN to Acme's Nexus: his `mvn-acme` tool builds the master-pom and commons releases
+from GitHub tags into `~/.m2`.
 
-To define with Razvan: where tickets come from, the stages (plan, implement, review), which
-repos a change may touch (a change in `acme-lib` reaches the services using it), the
-test commands, and how a run ends (a branch, an MR).
+The flow, from a Jira key **or** a description (optionally an `acme-services` PR or ref):
+
+1. Setup: worktrees off `origin/main`, the same branch name in both repos.
+2. The domain services spec (`acme-services-api.json`, read with `gh` at the ref):
+   `--spec none|whole|partial|future`. Partial: the planner picks the parts, Razvan confirms at
+   the plan gate. Future: the planner drafts the parts into commons'
+   `acme-services-api-future.json` and both repos work against mocks.
+3. Plan (visual-plan) → human gate (iterate or approve).
+4. implement-review on commons, then on admin; admin's tests run against the commons worktree's
+   SNAPSHOT via `-Dacme-lib.version` on the command line (the pom is never edited for
+   it). Then a cross-repo review of both diffs, then a human gate.
+5. Push both branches and open both PRs at once. Admin's pom already points at the **next
+   commons release** (never a SNAPSHOT), so its CI is red until commons is released; its PR
+   body says so.
+6. Commons: wait for CI green (red: CI-fix agent, push) and approval (review comments: listed
+   with an argument each at a gate, Razvan picks which to fix, new commit), merge, check the last
+   release did not half-fail (the 409 case), dispatch `release.yaml`, read the version.
+7. Admin: bump the pom only if the release number differs (GitHub then dismisses the approval),
+   else re-run the build; wait for CI green (CI-fix loop) and approval; **merge to main: the
+   end**. Admin's release to tst stays Razvan's manual step.
+
+GitHub work runs on the host with Razvan's `gh` login, never in a sandbox. Checks ignore
+`PR Checks - Frontend` and `Notify Sentry of deployment`.
+
+### Order of work (Acme)
+
+1. **Spike:** an sbx sandbox on the Acme parent folder, host `~/.m2/repository` mounted
+   read-only at the same path, `-Dmaven.repo.local.tail` (Maven 3.9+): commons
+   `mvn -B -q verify`, then admin against that SNAPSHOT.
+2. **FF-17 parent-folder projects:** `[project] mounts_readonly = [...]` in `config.toml`
+   (never from a repo or flow; part of the sandbox name hash); every direct child repo's
+   `.git/hooks` and `.git/config` protected automatically; `just sbx-template acme`
+   (floop-java + a cache warmed on both repos).
+3. In parallel:
+   - **FF-18 trusted host tools:** `ctx.host_tool(argv, cwd)` for tools listed in `config.toml`
+     `host_tools` (`gh`, `acli`), on the host with its environment, recorded and killable;
+     anything else refused.
+   - **FF-19 flows inside flows:** any flow usable as a step of another, once or per item, with
+     its own args, state, artifact folder, gates, resume/sleep, source hash, show/TUI names and
+     delete hook per use. implement-review per repo is the first user.
+   - **Acme's `CLAUDE.md` and skills** rewritten for floop runs (Razvan's files, he reviews):
+     the flow commits and pushes, worktrees per run, one agent per stage, Backlog dropped,
+     `implement-cross-service-feature` retired or pointed at floop.
+4. **Flow v1:** steps 1 to 5 above (ends with both PRs open); used on a real ticket.
+5. **FF-20 external waits:** the `wait_for` + `floop poll` + `needs-input` design in
+   `improvements.md`.
+6. **Flow v2:** steps 6 and 7.
+7. Later: the live `vplan` review session as the plan gate (v1 shows the static page).
+
+Done when: one run goes from a Jira key to admin merged to main, with a red commons pipeline
+fixed by the flow, the run shown In progress (not Action needed) while it waits on GitHub, and
+no GitHub token or Nexus credential in any sandbox.
 
 ### The Trellis workflow
 
@@ -266,6 +318,10 @@ test commands, and how a run ends (a branch, an MR).
   concerned. One human gate at the end, with every repo's result.
 
 ### Factory pieces both need
+
+Settled for Acme by FF-17 (parent context: the parent folder is the workspace, so its
+`CLAUDE.md` and `.claude` are mounted with it) and FF-19 (parallel uses of a flow). Still open
+for Trellis:
 
 1. **Steps that run at the same time.** A flow may fan out (LangGraph `Send`) to several agent
    calls at once. The engine must handle it: call numbering, `status` activity, `show`, durable
@@ -287,17 +343,12 @@ to confirm with Razvan: you answer by writing in the files themselves (notes in 
 review file, or marked comments in the code), and a deterministic step collects them into the
 gate's answer. This takes over the "Answer gates from a file" item from `improvements.md`.
 
-### Open
+### Open (Trellis)
 
-- What each workflow is, stage by stage (above, Acme has none yet), and what is shared enough
-  to be one flow with arguments rather than two flows.
-- Agents in different repos do not see each other's changes while they work; only the
-  cross-repo reviewer catches a mismatch. Is that enough, or do repos that depend on each other
-  (Acme's services on `acme-lib`) need to see each other's work?
+- What the Trellis workflow is, stage by stage, and what it can reuse from Acme's (FF-19).
 - Who picks the repos when neither the plan nor the user names them: the planner, or the
   implementer.
 - One verdict when one repo's tests fail (guess: the round fails, as for one repo today).
-- Parent context: read-only mount or staged copy.
 - Responses from files: which files, and what marks a response (a heading, a comment tag, a
   fenced block), so that parsing them needs no agent.
 
