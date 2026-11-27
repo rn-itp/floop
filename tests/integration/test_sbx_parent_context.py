@@ -15,7 +15,7 @@ SKILL = "walrus-check"
 PROMPT = (
     "Your project instructions (CLAUDE.md) name a code word, and you have one skill that is not "
     "built in. In the word field put the code word, then `|`, then the skill's name. "
-    "Use no tools.\n"
+    "Use no tools. Ignore this placeholder: $word\n"
 )
 
 
