@@ -41,6 +41,24 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
   `claude --help` on 2.1.322).
 - **Desktop notifications** when a run waits at a gate, fails or finishes (opt-in in
   `config.toml`). Milestone 6 keeps notifications inside the TUI.
+- **Read the review page in the TUI** (big). Today a gate shows artifact paths; reading the
+  review means leaving the TUI (an editor, `vplan`, a browser). Instead, from the gate form and
+  the run screen:
+  - `o` opens the gate's page **inside the TUI**: Markdown artifacts (`review-rN.md`) rendered
+    with Textual's Markdown viewer (headings, tables, code), scrollable, with a table of contents
+    to jump between sections; links to other artifacts (diffs, test output, the plan) open in the
+    same viewer. Diffs (`.patch`) with syntax highlighting, test logs with the failure first.
+  - Reading and answering together: the page and the gate form side by side (or a key to flip),
+    so a decision and its note are written while the findings are on screen; answering from the
+    page returns to the run.
+  - Pages the terminal cannot show (MDX with vplan components, HTML): rendered with
+    `vplan --static` / opened with the `opener`, as `graph --open` does today; the TUI says so.
+  - A flow marks which artifact is a gate's page (e.g. a `page` key in the gate's artifacts),
+    so `o` needs no guessing; any run's artifacts folder is browsable from the run screen too.
+  - Later, with the Acme plan gate: a live `vplan` review session started from the TUI whose
+    Approve / Iterate (with comments) becomes the gate's answer.
+  - Open: big diffs (paging, a cut-off like the reviewer's), keeping the viewer fast on a run
+    with many rounds, and how comments on a page line would reach a gate answer.
 - **Waiting on something that is not a human** (CI pipeline green, MR/PR approved by someone
   else). Today every wait is a human gate, so these would show up as needing you when they don't.
   - A second kind of wait, next to `gate()`: `wait_for(message, check=<module-level function in
