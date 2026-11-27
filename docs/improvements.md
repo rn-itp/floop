@@ -10,6 +10,16 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
 - **Plan and plan-review flow** (plan → review → human check) in front of `implement-review`.
 - Reviewer may flag "deviates from the plan, a human should decide" as its own kind of finding.
 
+- **Trellis: a loop per repo, in parallel, for repos picked at run time.** Flows are not reused
+  inside other flows (decided 2026-11-27: copies and in-flow blocks keep flows loosely coupled;
+  FF-19 "flows inside flows" dropped). A fan-out (`Send`) over repos where each repo runs its own
+  implement-review loop does not fit plain nodes: the flow would compile a small graph of its own
+  and invoke it inside the fanned-out node (spike 26: works, own checkpoint per item, gates
+  answered by interrupt id). The factory would then need: steps of that inner graph recorded
+  with readable names (`stream(subgraphs=True)`, the item's name, not `node:<task id>`), and
+  several open gates at once (`respond --gate`) if the inner loop has a gate. To design when the
+  Trellis flow is planned.
+
 ## Factory
 
 - **`docker` executor** (needed on WSL if sbx does not run there).

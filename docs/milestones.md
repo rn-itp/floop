@@ -258,7 +258,9 @@ The flow, from a Jira key **or** a description (optionally an `acme-services` PR
    the plan gate. Future: the planner drafts the parts into commons'
    `acme-services-api-future.json` and both repos work against mocks.
 3. Plan (visual-plan) → human gate (iterate or approve).
-4. implement-review on commons, then on admin; admin's tests run against the commons worktree's
+4. An implement-review loop on commons, then on admin, with no human gate inside the loop:
+   the flow's own copy of the loop, as a block in its flow folder (flows are not reused inside
+   other flows; copies keep them loosely coupled); admin's tests run against the commons worktree's
    SNAPSHOT via `-Dacme-lib.version` on the command line (the pom is never edited for
    it). Then a cross-repo review of both diffs, then a human gate.
 5. Push both branches and open both PRs at once. Admin's pom already points at the **next
@@ -288,9 +290,6 @@ GitHub work runs on the host with Razvan's `gh` login, never in a sandbox. Check
    - **FF-18 trusted host tools:** `ctx.host_tool(argv, cwd)` for tools listed in `config.toml`
      `host_tools` (`gh`, `acli`), on the host with its environment, recorded and killable;
      anything else refused.
-   - **FF-19 flows inside flows:** any flow usable as a step of another, once or per item, with
-     its own args, state, artifact folder, gates, resume/sleep, source hash, show/TUI names and
-     delete hook per use. implement-review per repo is the first user.
    - **Acme's `CLAUDE.md` and skills** rewritten for floop runs (Razvan's files, he reviews):
      the flow commits and pushes, worktrees per run, one agent per stage, Backlog dropped,
      `implement-cross-service-feature` retired or pointed at floop.
@@ -322,7 +321,7 @@ no GitHub token or Nexus credential in any sandbox.
 ### Factory pieces both need
 
 Settled by FF-17 (one sandbox per repo; the parent's context through `mounts_readonly` and
-`add_dirs`) and FF-19 (parallel uses of a flow). Still open for Trellis:
+`add_dirs`). Still open for Trellis (see also `improvements.md`, "Trellis"):
 
 1. **Steps that run at the same time.** A flow may fan out (LangGraph `Send`) to several agent
    calls at once. The engine must handle it: call numbering, `status` activity, `show`, durable
@@ -345,7 +344,7 @@ gate's answer. This takes over the "Answer gates from a file" item from `improve
 
 ### Open (Trellis)
 
-- What the Trellis workflow is, stage by stage, and what it can reuse from Acme's (FF-19).
+- What the Trellis workflow is, stage by stage, and what it can copy from Acme's.
 - Who picks the repos when neither the plan nor the user names them: the planner, or the
   implementer.
 - One verdict when one repo's tests fail (guess: the round fails, as for one repo today).
