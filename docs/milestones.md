@@ -287,7 +287,7 @@ GitHub work runs on the host with Razvan's `gh` login, never in a sandbox. Check
    `hidden` (secret files masked by an empty read-only mount, refused on `local`). A read-write
    sandbox on a folder of repos is refused. No Acme template: floop-java is enough.
 3. In parallel:
-   - **FF-18 trusted host tools:** `ctx.host_tool(argv, cwd)` for tools listed in `config.toml`
+   - **FF-18 trusted host tools (done 2026-11-27):** `ctx.host_tool(argv, cwd)` for tools listed in `config.toml`
      `host_tools` (`gh`, `acli`), on the host with its environment, recorded and killable;
      anything else refused.
    - **Acme's `CLAUDE.md` and skills (done 2026-11-27)** rewritten for floop runs (Razvan's files, he reviews):
