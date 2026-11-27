@@ -1,5 +1,6 @@
 # ABOUTME: E2E tests (Haiku) for agents in Docker Sandboxes: an agent cannot read a file outside its
 # ABOUTME: project, and after kill -9 of the run, `resume` kills the agent left inside the sandbox.
+import json
 import os
 import shutil
 import subprocess
@@ -11,7 +12,12 @@ import pytest
 from floop import db
 
 from ..conftest import REPO
-from ..sbx_support import remove_sandboxes_mounting, sbx_isolation_toml, tagged_pids
+from ..sbx_support import (
+    remove_sandboxes_mounting,
+    sandboxes_mounting,
+    sbx_isolation_toml,
+    tagged_pids,
+)
 
 pytestmark = [pytest.mark.e2e, pytest.mark.sbx]
 
@@ -127,3 +133,42 @@ def test_resume_after_kill_9_kills_the_agent_left_in_the_sandbox(
     assert first.status == "interrupted"
     assert (second.status, second.resumed, second.session_id) == ("done", True, first.session_id)
     assert " done " in ff("status").stdout
+
+
+def test_mounts_readonly_add_dirs_and_hidden_reach_the_sandbox(
+    ff, ff_home, sandboxed_toy, tmp_path, workdir
+):
+    sandboxed_toy("Put the word $word in the word field.\n", "[]")
+    (workdir / ".env").write_text("S3CRET\n")
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "lib.txt").write_text("lib\n")
+    other = tmp_path / "other"
+    other.mkdir()
+    base = (ff_home / "config.toml").read_text()
+
+    def configure(*mounts) -> None:
+        listed = ", ".join(f'"{m}"' for m in mounts)
+        (ff_home / "config.toml").write_text(
+            base
+            + f'[project."{workdir}"]\nmounts_readonly = [{listed}]\n'
+            + f'add_dirs = ["{tmp_path}"]\nhidden = [".env"]\n'
+        )
+
+    configure(shared)
+    first_run = ff("run", "toy-agent", "--cwd", str(workdir), timeout=300).stdout
+    assert "done" in first_run
+    (first,) = sandboxes_mounting(tmp_path)
+    listed = subprocess.run(["sbx", "ls", "--json"], capture_output=True, text=True, check=True)
+    mounts = next(s["mounts"] for s in json.loads(listed.stdout) if s["name"] == first)
+    assert f"{shared.resolve()}:{shared.resolve()}:ro" in mounts
+    assert mounts[-1].endswith(f":{workdir.resolve() / '.env'}:ro")
+    assert "/masks/empty-file:" in mounts[-1]
+
+    # A changed mounts_readonly is a different sandbox; the old one goes with the run that used it.
+    configure(shared, other)
+    assert "done" in ff("run", "toy-agent", "--cwd", str(workdir), timeout=300).stdout
+    assert len(sandboxes_mounting(tmp_path)) == 2
+    ff("delete", first_run.split()[1], "--yes", timeout=120)
+    (left,) = sandboxes_mounting(tmp_path)
+    assert left != first

@@ -3,6 +3,7 @@
 import json
 import re
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -135,6 +136,7 @@ def claude_argv(
     session_id: str,
     resume: bool,
     schema: dict[str, Any] | None,
+    add_dirs: Sequence[Path] = (),
 ) -> list[str]:
     argv = [
         "claude",
@@ -160,6 +162,8 @@ def claude_argv(
         argv += ["--disallowedTools", *profile.tools.deny]
     if files.plugin_dir is not None:
         argv += ["--plugin-dir", str(files.plugin_dir)]
+    for folder in add_dirs:
+        argv += ["--add-dir", str(folder)]
     if schema is not None:
         argv += ["--json-schema", json.dumps(schema)]
     argv += ["--resume", session_id] if resume else ["--session-id", session_id]

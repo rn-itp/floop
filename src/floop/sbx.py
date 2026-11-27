@@ -45,12 +45,23 @@ def _slug(text: str) -> str:
 
 
 def sandbox_name(
-    workspace: Path, isolation: str, profile: IsolationProfile, template: str | None
+    workspace: Path,
+    isolation: str,
+    profile: IsolationProfile,
+    template: str | None,
+    mounts_readonly: Sequence[Path] = (),
+    hidden: Sequence[Path] = (),
 ) -> str:
     """One sandbox per (workspace, isolation profile): readable, and stable for a path. The
     hash covers everything the sandbox is made from, so two profiles whose readable parts
     collide never share one, and a changed template or mount gets a fresh sandbox."""
-    made_from = "\0".join([str(workspace), isolation, profile.mount, template or ""])
+    parts = [str(workspace), isolation, profile.mount, template or ""]
+    # Only when set, so a sandbox made without them keeps its name.
+    if mounts_readonly:
+        parts += ["readonly-mounts", *map(str, mounts_readonly)]
+    if hidden:
+        parts += ["hidden", *map(str, hidden)]
+    made_from = "\0".join(parts)
     digest = hashlib.sha256(made_from.encode()).hexdigest()[:8]
     return f"floop-{_slug(workspace.name) or 'ws'}-{digest}-{_slug(isolation) or 'profile'}"
 
@@ -75,25 +86,68 @@ def create_argv(
     scratch: Path,
     template: str | None,
     protected: Sequence[Path] = (),
+    extra: Sequence[Path] = (),
+    masks: Sequence[tuple[Path, Path]] = (),
 ) -> list[str]:
+    """`masks` are (mask, hidden path) pairs: the mask is mounted read-only over the path."""
     # --skills off: otherwise sbx mounts its shared skills store into the agent's ~/.claude.
     argv = ["sbx", "create", "--no-input", "--no-progress", "--skills", "off", "--name", name]
     if template is not None:
         argv += ["-t", template]
     argv.append("claude")
+    # After the workspace (and its protected paths); the masks last, so they cover everything.
+    tail = [*(f"{path}:ro" for path in extra), *(f"{mask}:{path}:ro" for mask, path in masks)]
     if profile.mount == "readonly":
         # The primary workspace cannot be read-only: an empty scratch folder takes its place.
-        return [*argv, str(scratch), f"{workspace}:ro"]
-    return [*argv, str(workspace), *(f"{path}:ro" for path in protected)]
+        return [*argv, str(scratch), f"{workspace}:ro", *tail]
+    return [*argv, str(workspace), *(f"{path}:ro" for path in protected), *tail]
 
 
 def expected_mounts(
-    workspace: Path, profile: IsolationProfile, scratch: Path, protected: Sequence[Path] = ()
+    workspace: Path,
+    profile: IsolationProfile,
+    scratch: Path,
+    protected: Sequence[Path] = (),
+    extra: Sequence[Path] = (),
+    masks: Sequence[tuple[Path, Path]] = (),
 ) -> list[str]:
     """The `mounts` that `sbx ls --json` reports for a sandbox made by create_argv."""
+    tail = [*(f"{p}:{p}:ro" for p in extra), *(f"{mask}:{path}:ro" for mask, path in masks)]
     if profile.mount == "readonly":
-        return [f"{scratch}:{scratch}", f"{workspace}:{workspace}:ro"]
-    return [f"{workspace}:{workspace}", *(f"{path}:{path}:ro" for path in protected)]
+        return [f"{scratch}:{scratch}", f"{workspace}:{workspace}:ro", *tail]
+    return [f"{workspace}:{workspace}", *(f"{path}:{path}:ro" for path in protected), *tail]
+
+
+def is_folder_of_repos(workspace: Path) -> bool:
+    """A folder without its own `.git` with a direct child whose `.git` is a folder: a parent of
+    several repos. Writable, it would leave those repos' hooks and config unprotected."""
+    if (workspace / ".git").exists() or (workspace / ".git").is_symlink():
+        return False
+    try:
+        children = list(workspace.iterdir())
+    except OSError:
+        return False
+    for child in children:
+        git_dir = child / ".git"
+        try:
+            if child.is_dir() and git_dir.is_dir() and not git_dir.is_symlink():
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def mask_for(home: Path, path: Path) -> Path:
+    """The empty file or folder (never written to) that hides `path`; created when missing."""
+    root = home / "masks"
+    root.mkdir(parents=True, exist_ok=True)
+    if path.is_dir():
+        mask = root / "empty-dir"
+        mask.mkdir(exist_ok=True)
+    else:
+        mask = root / "empty-file"
+        mask.touch(exist_ok=True)
+    return mask
 
 
 def merged_env(
@@ -179,24 +233,57 @@ class SbxExecutor:
         settings = config.settings_for(self.workspace)
         self.template = settings.template
         self.project_env = dict(settings.env)
-        self.name = sandbox_name(self.workspace, isolation, profile, self.template)
+        # sbx mounts real paths, so these are resolved like the workspace.
+        self.mounts_readonly = [_real(p) for p in settings.mounts_readonly]
+        self.add_dirs = tuple(p.resolve() for p in settings.add_dirs)
+        self.hidden = [_real(p if p.is_absolute() else self.workspace / p) for p in settings.hidden]
+        self.home = config.home.resolve()
+        self.name = sandbox_name(
+            self.workspace,
+            isolation,
+            profile,
+            self.template,
+            self.mounts_readonly,
+            self.hidden,
+        )
         self.sandbox = self.name
         self.scratch = config.home.resolve() / "sandboxes" / self.name
         self.default_timeout_s = config.command_timeout_min * 60
         self._tags: dict[int, str] = {}
 
     def ensure_ready(self) -> None:
-        protected = protected_git_paths(self.workspace) if self.profile.mount == "readwrite" else []
-        expected = expected_mounts(self.workspace, self.profile, self.scratch, protected)
+        writable = self.profile.mount == "readwrite"
+        protected = protected_git_paths(self.workspace) if writable else []
+        for path in [*self.mounts_readonly, *self.hidden]:
+            if not path.exists():
+                raise ExecutorError(
+                    f"{path} does not exist (mounts_readonly / hidden of {self.workspace})"
+                )
+        masks = [(mask_for(self.home, path), path) for path in self.hidden]
+        expected = expected_mounts(
+            self.workspace, self.profile, self.scratch, protected, self.mounts_readonly, masks
+        )
         if (self.name, tuple(expected)) in _READY:
             return
+        if writable and is_folder_of_repos(self.workspace):
+            raise ExecutorError(
+                f"{self.workspace} is a folder of repos: a folder of repos gets a read-only "
+                "sandbox; give each repo its own project"
+            )
         _check_login()
         found = _find(self.name)
         if found is None:
             self.scratch.mkdir(parents=True, exist_ok=True)
             done = self._sbx_recorded(
                 create_argv(
-                    self.name, self.workspace, self.profile, self.scratch, self.template, protected
+                    self.name,
+                    self.workspace,
+                    self.profile,
+                    self.scratch,
+                    self.template,
+                    protected,
+                    self.mounts_readonly,
+                    masks,
                 )
             )
             # Another run may have created it in the meantime.
@@ -324,6 +411,11 @@ class SbxExecutor:
         if copied.returncode != 0:
             raise ExecutorError(f"sbx cp to {self.name} failed: {copied.stderr.strip()}")
         return dest
+
+
+def _real(path: Path) -> Path:
+    """The real path of a mount source, keeping a final symlink name (sbx mounts real parents)."""
+    return path.parent.resolve() / path.name
 
 
 def host_git_config(folder: Path, key: str) -> str | None:

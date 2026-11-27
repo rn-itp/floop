@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from floop.config import Config, IsolationProfile
+from floop.config import Config, IsolationProfile, load_config
 from floop.context import FlowContext
 from floop.executor import (
     ExecutorError,
@@ -93,3 +93,26 @@ def test_workspace_must_be_absolute():
 
 def test_ordinary_workspace_allowed():
     check_workspace(config_with(), WS)
+
+
+def test_local_executor_gets_the_projects_add_dirs(tmp_path):
+    (tmp_path / "ff").mkdir()
+    (tmp_path / "ff" / "config.toml").write_text(
+        f'flow_paths = []\n[isolation.rw]\nexecutor = "local"\n'
+        f'[project."{tmp_path}/ws"]\nadd_dirs = ["{tmp_path}"]\n'
+    )
+    config = load_config(tmp_path / "ff")
+    executor = executor_for(config, "rw", tmp_path / "ws")
+    assert executor.add_dirs == (tmp_path,)
+    assert executor_for(config, "rw", tmp_path / "other").add_dirs == ()
+
+
+def test_local_executor_refuses_a_project_with_hidden_paths(tmp_path):
+    (tmp_path / "ff").mkdir()
+    (tmp_path / "ff" / "config.toml").write_text(
+        f'flow_paths = []\n[isolation.rw]\nexecutor = "local"\n'
+        f'[project."{tmp_path}/ws"]\nhidden = [".env"]\n'
+    )
+    config = load_config(tmp_path / "ff")
+    with pytest.raises(ExecutorError, match="hidden.*local"):
+        executor_for(config, "rw", tmp_path / "ws")

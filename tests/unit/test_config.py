@@ -307,3 +307,78 @@ def test_env_for_a_workspace_also_through_a_symlink(tmp_path):
     assert config.env_for(tmp_path / "p") == {"A": "1"}
     assert config.env_for(tmp_path / "link") == {"A": "1"}
     assert config.env_for(tmp_path / "other") == {}
+
+
+def project_config(tmp_path, body: str, key: str | None = None):
+    write_config(tmp_path / "ff", f'flow_paths = []\n[project."{key or tmp_path / "p"}"]\n{body}')
+    return load_config(tmp_path / "ff")
+
+
+def test_mounts_readonly_add_dirs_and_hidden_parsed_and_tilde_expanded(tmp_path):
+    body = (
+        'mounts_readonly = ["~/.m2/repository", "~/Acme/CLAUDE.md"]\n'
+        'add_dirs = ["~/Acme"]\n'
+        'hidden = [".env", "config/secret.yml", "~/Acme/CLAUDE.md"]\n'
+    )
+    config = project_config(tmp_path, body)
+    settings = config.settings_for(tmp_path / "p")
+    home = Path.home()
+    assert settings.mounts_readonly == (home / ".m2/repository", home / "Acme/CLAUDE.md")
+    assert settings.add_dirs == (home / "Acme",)
+    assert settings.hidden == (Path(".env"), Path("config/secret.yml"), home / "Acme/CLAUDE.md")
+    assert config.add_dirs_for(tmp_path / "p") == (home / "Acme",)
+
+
+def test_add_dirs_may_be_the_project_a_parent_or_contain_a_mount(tmp_path):
+    (tmp_path / "parent" / "p").mkdir(parents=True)
+    key = tmp_path / "parent" / "p"
+    for dirs in (key, tmp_path / "parent"):
+        config = project_config(tmp_path, f'add_dirs = ["{dirs}"]\n', key=str(key))
+        assert config.add_dirs_for(key) == (dirs,)
+    body = f'mounts_readonly = ["{tmp_path}/shared/x"]\nadd_dirs = ["{tmp_path}/shared"]\n'
+    assert project_config(tmp_path, body).add_dirs_for(tmp_path / "p") == (tmp_path / "shared",)
+
+
+@pytest.mark.parametrize(
+    "body, match",
+    [
+        ("mounts_readonly = 1\n", "mounts_readonly must be a list"),
+        ("mounts_readonly = [1]\n", "mounts_readonly must be a list"),
+        ('mounts_readonly = ["rel/x"]\n', "mounts_readonly entry 'rel/x' must be absolute"),
+        ('mounts_readonly = ["/"]\n', "exposes too much"),
+        ('mounts_readonly = ["~"]\n', "exposes too much"),
+        (f'mounts_readonly = ["{Path.home().parent}"]\n', "exposes too much"),
+        ('mounts_readonly = ["{tmp}/ff"]\n', "floop home"),
+        ('mounts_readonly = ["{tmp}/ff/masks"]\n', "floop home"),
+        ('mounts_readonly = ["{tmp}"]\n', "floop home"),
+        ('mounts_readonly = ["{tmp}/p"]\n', "contains the project or is inside it"),
+        ('mounts_readonly = ["{tmp}/p/sub"]\n', "contains the project or is inside it"),
+        ('mounts_readonly = ["{tmp}/x/../y"]\n', "must not contain"),
+        ("add_dirs = 'x'\n", "add_dirs must be a list"),
+        ('add_dirs = ["rel"]\n', "add_dirs entry 'rel' must be absolute"),
+        ('add_dirs = ["/"]\n', "exposes too much"),
+        ('add_dirs = ["~"]\n', "exposes too much"),
+        ('add_dirs = ["{tmp}/elsewhere"]\n', "adds nothing"),
+        ("hidden = 'x'\n", "hidden must be a list"),
+        ('hidden = [""]\n', "hidden entry '' must be a path inside the project"),
+        ('hidden = ["."]\n', "hidden entry '.' must be a path inside the project"),
+        ('hidden = ["../x"]\n', "hidden entry '../x' must be a path inside the project"),
+        ('hidden = ["a/../../x"]\n', "must be a path inside the project"),
+        ('hidden = ["/etc/passwd"]\n', "not inside a mounts_readonly path"),
+        ('hidden = ["~/other/.env"]\n', "not inside a mounts_readonly path"),
+        ("mount = []\n", "unknown keys: mount"),
+    ],
+)
+def test_bad_sandbox_path_settings_refused_naming_the_table(tmp_path, body, match):
+    write_config(
+        tmp_path / "ff",
+        f'flow_paths = []\n[project."{tmp_path}/p"]\n{body.replace("{tmp}", str(tmp_path))}',
+    )
+    with pytest.raises(ConfigError, match=rf"\[project.*/p\"\].*{match}"):
+        load_config(tmp_path / "ff")
+
+
+def test_hidden_absolute_inside_a_mount_is_accepted(tmp_path):
+    body = f'mounts_readonly = ["{tmp_path}/ro"]\nhidden = ["{tmp_path}/ro/.env"]\n'
+    config = project_config(tmp_path, body)
+    assert config.settings_for(tmp_path / "p").hidden == (tmp_path / "ro" / ".env",)

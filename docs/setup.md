@@ -104,7 +104,7 @@ Every key:
 | `model_override` | One model for every agent call (tests use `haiku`). |
 | `opener` | Program that opens the page `graph --open` writes. |
 | `[isolation.<name>]` | `executor` (`sbx` or `local`) and `mount` (`readwrite` or `readonly`). |
-| `[project."<path>"]` | `template` (sbx image) and `env` (variables for the project's commands). |
+| `[project."<path>"]` | `template` (sbx image), `env` (variables for the project's commands), `mounts_readonly`, `add_dirs` and `hidden` (see "A folder of repos"). |
 
 `env` never holds secrets: it is plain text in a file, and every command of the project sees it
 (`FF_*` names are refused, they are the factory's). Secrets for project commands are not properly
@@ -113,6 +113,47 @@ handled yet.
 Security settings (`min_executor`, the isolation profiles, `allow_any_shell_on_local`, the
 templates and `env`) only ever come from this file, never from a repo or a flow. A flow names an
 isolation profile; this file decides what it means.
+
+## A folder of repos (Acme)
+
+A parent folder that holds several repos (and is not a repo itself) is set up as one project per
+repo, plus a read-only project for the parent. A writing agent works in one repo, in that repo's
+own sandbox; a read-write sandbox on the parent is refused. The parent only gets a read-only
+sandbox, for agents that read across repos (planner, cross-reviewer).
+
+```toml
+[project."~/Repos/WorkRepos/Acme/acme-lib"]
+template = "floop-java:latest"
+mounts_readonly = ["~/.m2/repository", "~/Repos/WorkRepos/Acme/CLAUDE.md", "~/Repos/WorkRepos/Acme/.claude"]
+add_dirs = ["~/Repos/WorkRepos/Acme"]
+env = { MAVEN_ARGS = "-Dmaven.repo.local.tail=/Users/you/.m2/repository" }
+
+[project."~/Repos/WorkRepos/Acme/acme-bff"]
+template = "floop-java:latest"
+mounts_readonly = ["~/.m2/repository", "~/Repos/WorkRepos/Acme/CLAUDE.md", "~/Repos/WorkRepos/Acme/.claude", "~/Repos/WorkRepos/Acme/acme-lib"]
+add_dirs = ["~/Repos/WorkRepos/Acme"]
+env = { MAVEN_ARGS = "-Dmaven.repo.local.tail=/Users/you/.m2/repository" }
+
+[project."~/Repos/WorkRepos/Acme"]    # the parent: read-only profiles only
+template = "floop-java:latest"
+add_dirs = ["~/Repos/WorkRepos/Acme"]
+```
+
+- `mounts_readonly`: paths outside the repo, mounted read-only at the same path (files or
+  folders; they must exist). Here: Maven's local repository, the parent's `CLAUDE.md` and
+  `.claude`, and for admin the commons repo it builds against.
+- `add_dirs`: folders every agent call of the project gets as `--add-dir`; the parent's
+  `.claude/skills` load only that way. An entry must be the project, a folder above it, or
+  contain a `mounts_readonly` path.
+- `hidden`: exact paths (relative to the repo, or absolute inside a `mounts_readonly` path) that
+  the agent sees empty and cannot write, e.g. `hidden = [".env"]`. They must exist; no globs. Not
+  allowed on the `local` executor.
+- Maven's tail repository (`-Dmaven.repo.local.tail=<path>`) lets a sandbox read the host's
+  `~/.m2/repository` and write new artifacts into its own repository. Fill `~/.m2` on the host
+  first with `mvn-acme --deps-only`; the sandbox never needs registry credentials.
+- Changing `mounts_readonly` or `hidden` gives the project a fresh sandbox. The old one goes
+  when the runs that used it are deleted (`floop delete --sandboxes` removes only sandboxes no
+  run uses). `add_dirs` is an argument of each call and changes nothing.
 
 ## Templates
 
