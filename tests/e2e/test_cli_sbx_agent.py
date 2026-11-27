@@ -156,7 +156,8 @@ def test_mounts_readonly_add_dirs_and_hidden_reach_the_sandbox(
         )
 
     configure(shared)
-    assert "done" in ff("run", "toy-agent", "--cwd", str(workdir), timeout=300).stdout
+    first_run = ff("run", "toy-agent", "--cwd", str(workdir), timeout=300).stdout
+    assert "done" in first_run
     (first,) = sandboxes_mounting(tmp_path)
     listed = subprocess.run(["sbx", "ls", "--json"], capture_output=True, text=True, check=True)
     mounts = next(s["mounts"] for s in json.loads(listed.stdout) if s["name"] == first)
@@ -164,9 +165,10 @@ def test_mounts_readonly_add_dirs_and_hidden_reach_the_sandbox(
     assert mounts[-1].endswith(f":{workdir.resolve() / '.env'}:ro")
     assert "/masks/empty-file:" in mounts[-1]
 
-    # A changed mounts_readonly is a different sandbox; the old one goes with --sandboxes.
+    # A changed mounts_readonly is a different sandbox; the old one goes with the run that used it.
     configure(shared, other)
     assert "done" in ff("run", "toy-agent", "--cwd", str(workdir), timeout=300).stdout
     assert len(sandboxes_mounting(tmp_path)) == 2
-    ff("delete", "--sandboxes", "--yes", timeout=120)
-    assert len(sandboxes_mounting(tmp_path)) == 1
+    ff("delete", first_run.split()[1], "--yes", timeout=120)
+    (left,) = sandboxes_mounting(tmp_path)
+    assert left != first

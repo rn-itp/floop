@@ -151,8 +151,9 @@ add_dirs = ["~/Repos/WorkRepos/Acme"]
 - Maven's tail repository (`-Dmaven.repo.local.tail=<path>`) lets a sandbox read the host's
   `~/.m2/repository` and write new artifacts into its own repository. Fill `~/.m2` on the host
   first with `mvn-acme --deps-only`; the sandbox never needs registry credentials.
-- Changing `mounts_readonly` or `hidden` gives the project a fresh sandbox; remove the old one
-  with `floop delete --sandboxes`. `add_dirs` is an argument of each call and changes nothing.
+- Changing `mounts_readonly` or `hidden` gives the project a fresh sandbox. The old one goes
+  when the runs that used it are deleted (`floop delete --sandboxes` removes only sandboxes no
+  run uses). `add_dirs` is an argument of each call and changes nothing.
 
 ## Templates
 

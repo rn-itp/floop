@@ -347,7 +347,7 @@ def test_add_dirs_may_be_the_project_a_parent_or_contain_a_mount(tmp_path):
         ('mounts_readonly = ["rel/x"]\n', "mounts_readonly entry 'rel/x' must be absolute"),
         ('mounts_readonly = ["/"]\n', "exposes too much"),
         ('mounts_readonly = ["~"]\n', "exposes too much"),
-        ('mounts_readonly = ["/home"]\n', "exposes too much"),
+        (f'mounts_readonly = ["{Path.home().parent}"]\n', "exposes too much"),
         ('mounts_readonly = ["{tmp}/ff"]\n', "floop home"),
         ('mounts_readonly = ["{tmp}/ff/masks"]\n', "floop home"),
         ('mounts_readonly = ["{tmp}"]\n', "floop home"),
