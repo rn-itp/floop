@@ -369,7 +369,7 @@ def _print_commands(commands: list[db.CommandRow]) -> None:
         code = "" if c.exit_code is None else str(c.exit_code)
         typer.echo(
             f"  {c.seq:>3}  {c.node:<20} {c.status:<11} {code:>4} {took:>8}  "
-            f"{short_argv(c.argv):<60}  {c.log}"
+            f"{('host ' if c.where == 'host' else '') + short_argv(c.argv):<60}  {c.log}"
         )
 
 

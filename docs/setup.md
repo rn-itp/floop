@@ -71,6 +71,10 @@ compact_before_gate_above_tokens = 50000
 # Let a profile allow every shell command on the local executor. Default false; for debugging.
 allow_any_shell_on_local = false
 
+# Trusted tools a flow may run on this machine with your own logins (never project code).
+# Flows that open PRs need these; check `gh auth status` and your acli login yourself.
+host_tools = ["gh", "acli", "git"]
+
 # Use this model for every agent call instead of the profile's. For tests; leave it out.
 # model_override = "haiku"
 
@@ -100,6 +104,7 @@ Every key:
 | `min_executor` | Floor for isolation (`local` or `sbx`, default `local`). |
 | `command_timeout_min` | Default timeout for executor commands, in minutes (default 10). |
 | `compact_above_tokens`, `compact_before_gate_above_tokens` | Compaction thresholds (design §7). |
+| `host_tools` | Bare names of trusted tools a flow may run on the host with your logins (default none), e.g. `["gh", "acli", "git"]` for flows that open PRs. Check `gh auth status` and your `acli` login yourself. |
 | `allow_any_shell_on_local` | Allow `Bash` for any profile on `local` (default false). |
 | `model_override` | One model for every agent call (tests use `haiku`). |
 | `opener` | Program that opens the page `graph --open` writes. |
@@ -110,7 +115,7 @@ Every key:
 (`FF_*` names are refused, they are the factory's). Secrets for project commands are not properly
 handled yet.
 
-Security settings (`min_executor`, the isolation profiles, `allow_any_shell_on_local`, the
+Security settings (`min_executor`, `host_tools`, the isolation profiles, `allow_any_shell_on_local`, the
 templates and `env`) only ever come from this file, never from a repo or a flow. A flow names an
 isolation profile; this file decides what it means.
 

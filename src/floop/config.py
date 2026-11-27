@@ -60,6 +60,9 @@ class Config:
     allow_any_shell_on_local: bool = False
     """Let a profile allow every shell command (`Bash`) on the local executor, i.e. on this
     machine. For debugging and tests; in a sandbox the sandbox is the boundary."""
+    host_tools: tuple[str, ...] = ()
+    """Bare command names a flow may run on the host through ctx.host_tool (trusted tools
+    like gh, never project code). Default: none."""
     projects: dict[Path, ProjectSettings] = field(default_factory=dict)
     """Per-project settings, keyed by the project's absolute path."""
 
@@ -136,6 +139,7 @@ def load_config(home: Path) -> Config:
     any_shell = data.get("allow_any_shell_on_local", False)
     if not isinstance(any_shell, bool):
         raise ConfigError(f"{path}: allow_any_shell_on_local must be true or false")
+    host_tools = _host_tools(path, data.get("host_tools", []))
     return Config(
         home=home,
         flow_paths=flow_paths,
@@ -146,8 +150,20 @@ def load_config(home: Path) -> Config:
         min_executor=min_executor,
         projects=projects,
         allow_any_shell_on_local=any_shell,
+        host_tools=host_tools,
         **thresholds,
     )
+
+
+def _host_tools(path: Path, raw: object) -> tuple[str, ...]:
+    if not isinstance(raw, list) or not all(isinstance(n, str) for n in raw):
+        raise ConfigError(f"{path}: host_tools must be a list of command names (strings)")
+    for name in raw:
+        if not name or "/" in name or "\\" in name:
+            raise ConfigError(
+                f"{path}: host_tools entry {name!r} must be a bare command name (no /), like gh"
+            )
+    return tuple(raw)
 
 
 def _positive_int(path: Path, data: dict, key: str, default: int) -> int:
