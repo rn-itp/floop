@@ -23,10 +23,6 @@ def test_host_env_adds_git_safety_after_the_callers_env():
     assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == ("core.fsmonitor", "false")
 
 
-def test_host_env_does_not_add_project_env():
-    assert "PROJ" not in host_env({}, None)
-
-
 def test_allow_check_names_the_listed_tools():
     check_allowed(["gh", "acli"], ["gh", "pr"])
     with pytest.raises(ExecutorError, match="`curl` is not a host tool.*lists: gh, acli"):

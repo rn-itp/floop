@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from floop import db, stopping
-from floop.config import Config
+from floop.config import Config, ProjectSettings
 from floop.context import FlowContext
 from floop.executor import ExecutorError, ExecutorTimeout
 
@@ -151,3 +151,18 @@ def test_cwd_must_be_an_existing_absolute_folder(ctx):
 def test_unavailable_outside_a_run():
     with pytest.raises(ValueError, match="only available during a run"):
         FlowContext(None, None, None).host_tool(["git"], cwd=Path("/"))
+
+
+def test_project_env_is_not_added_to_a_host_tool(ctx):
+    context, work, _ = ctx
+    config = Config(
+        home=context.config.home,
+        flow_paths=[],
+        opener=None,
+        host_tools=("sh",),
+        projects={work: ProjectSettings(env={"PROJ": "secret"})},
+    )
+    context = FlowContext("r1", context.run_dir, None, config=config)
+    assert config.env_for(work) == {"PROJ": "secret"}
+    done = context.host_tool(["sh", "-c", 'echo "[$PROJ]"'], cwd=work)
+    assert done.stdout == "[]\n"
