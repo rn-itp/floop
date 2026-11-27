@@ -9,6 +9,11 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
 - **Open MR step** (`glab mr create`) at the end of `implement-review`.
 - **Plan and plan-review flow** (plan → review → human check) in front of `implement-review`.
 - Reviewer may flag "deviates from the plan, a human should decide" as its own kind of finding.
+- **implement-review's reviewer cannot search the code.** Its profile allows `Read` and three
+  git commands; Claude Code (2.1.33x) has no Glob or Grep tool, so finding a file means Bash.
+  The Acme flow's read-only roles allow `grep`, `rg`, `find`, `ls`, `git grep` and
+  `git ls-files` (safe: the reviewer's sandbox is read-only); do the same here. Found on the
+  first real Acme run (ABC-123), where the planner could not find a single file.
 
 - **Trellis: a loop per repo, in parallel, for repos picked at run time.** Flows are not reused
   inside other flows (decided 2026-11-27: copies and in-flow blocks keep flows loosely coupled;
