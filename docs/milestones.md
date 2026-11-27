@@ -290,7 +290,7 @@ GitHub work runs on the host with Razvan's `gh` login, never in a sandbox. Check
    - **FF-18 trusted host tools:** `ctx.host_tool(argv, cwd)` for tools listed in `config.toml`
      `host_tools` (`gh`, `acli`), on the host with its environment, recorded and killable;
      anything else refused.
-   - **Acme's `CLAUDE.md` and skills** rewritten for floop runs (Razvan's files, he reviews):
+   - **Acme's `CLAUDE.md` and skills (done 2026-11-27)** rewritten for floop runs (Razvan's files, he reviews):
      the flow commits and pushes, worktrees per run, one agent per stage, Backlog dropped,
      `implement-cross-service-feature` retired or pointed at floop.
 4. **Flow v1:** steps 1 to 5 above (ends with both PRs open); used on a real ticket.
