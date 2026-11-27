@@ -278,3 +278,28 @@ Conclusions:
 - **Test output is long** (30 000 lines with `-q`): the verify artifact and the reviewer's
   truncation (first quarter and the end) handle it; check that Maven's summary survives.
 
+
+### 25: parent folder context in a per-repo sandbox
+
+Question: an agent works in one repo of a parent folder (Acme), in its own sandbox. Does it
+still get the parent's `CLAUDE.md` and `.claude/skills` when only those are mounted read-only at
+the same path? And can an empty file be mounted over a secret file (`.env`)?
+Script: `spikes/25_parent_context_in_repo_sandbox.sh` (child repo with a worktree under
+`.worktrees/`, `claude -p --model haiku --setting-sources project,local` from the worktree).
+
+```
+mounts: [child-repo:child-repo, parent/CLAUDE.md:…:ro, parent/.claude:…:ro, empty:parent/secret-dir/.env:ro]
+parent seen from the sandbox: .claude, CLAUDE.md, child-repo, secret-dir (only what is mounted)
+cat parent/secret-dir/.env | wc -c → 0
+touch parent/.claude/x → Read-only file system
+claude from the worktree: PELICAN-42 (parent CLAUDE.md), skills: built-ins only
+same, with --add-dir <parent>: parent-marker
+```
+Conclusions:
+- **The parent's `CLAUDE.md` loads** through Claude Code's walk up from the working folder; the
+  read-only file mount is enough.
+- **The parent's `.claude/skills` do not load** from a folder above the git root, on the host
+  too (not a sandbox limit). **`--add-dir <parent>` loads them**, and the sandbox still only
+  shows what is mounted.
+- **`sbx create` accepts `SRC:DST:ro` with a different destination**: an empty file mounted over
+  a `.env` hides it (reads as empty, cannot be written).
