@@ -303,3 +303,33 @@ Conclusions:
   shows what is mounted.
 - **`sbx create` accepts `SRC:DST:ro` with a different destination**: an empty file mounted over
   a `.env` hides it (reads as empty, cannot be written).
+
+### 26: flows inside flows (LangGraph subgraphs invoked in nodes)
+
+Question: can floop run a child flow's graph inside a parent node, twice in parallel and in a
+`Send` fan-out, each stopping at a gate, and answer the gates one at a time? Which names, task
+ids and checkpoints does it leave? Script: `spikes/26_subflows.py` (langgraph 1.2.20, SqliteSaver,
+no LLM; the child is compiled without a checkpointer and `invoke`d inside the parent node).
+
+```
+two uses in parallel (commons, admin), each child: work → ask (interrupt) → after
+  stream(subgraphs=True, stream_mode="tasks"): child tasks come with ns=('commons:<task id>',)
+  child node checkpoint_ns: 'commons:<task id>|work:<task id>'
+  get_state(subgraphs=True): 2 interrupts (ids e767821e…, 232ac67b…), each task's child state
+  resume Command(resume={<commons id>: "yes-1"}): commons finishes; admin's ask reruns and
+    interrupts again; child `work` never reruns (count stays 1)
+  resume the other by id: admin finishes; results from both
+  checkpoints: '' plus one namespace per use ('commons:<task id>', 'admin:<task id>')
+Send fan-out (two items into node `repo`): the same, namespaces 'repo:<task id>' per item
+```
+Conclusions:
+- **A child graph inside a node works with the parent's checkpointer**: its finished nodes are
+  not rerun when the run resumes; only the node it stopped in reruns (gates already have no side
+  effects before `interrupt()`).
+- **Several open gates are normal**: one interrupt per waiting use, answered by interrupt id with
+  `Command(resume={id: value})`; the others stay open. The engine's "first interrupt" assumption
+  must go.
+- **The use is not in the names for a fan-out**: every item's namespace starts with the node
+  name (`repo:`), so readable use names must be recorded by floop (task id → use).
+- Each use keeps its own checkpoint namespace, so its latest state (for a `delete` hook) can be
+  read from the saver with that `checkpoint_ns`.
