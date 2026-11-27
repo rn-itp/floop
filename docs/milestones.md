@@ -279,7 +279,7 @@ GitHub work runs on the host with Razvan's `gh` login, never in a sandbox. Check
 1. **Spikes (done):** 24, Maven in a sandbox with the host `~/.m2/repository` mounted
    read-only as `-Dmaven.repo.local.tail`; 25, the parent's `CLAUDE.md` and skills in a per-repo
    sandbox.
-2. **FF-17 sandbox per repo:** in a `[project]` table of `config.toml` (never from a repo or
+2. **FF-17 sandbox per repo (done 2026-11-27):** in a `[project]` table of `config.toml` (never from a repo or
    flow): `mounts_readonly` (paths outside the project, `:ro` at the same path, part of the
    sandbox name hash), `add_dirs` (`--add-dir` on every agent call, so the parent's skills load),
    `hidden` (secret files masked by an empty read-only mount, refused on `local`). A read-write
