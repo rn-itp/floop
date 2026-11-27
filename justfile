@@ -9,9 +9,10 @@ default:
 demo-reset target="~/scratch/floop-demo":
     scripts/demo_reset.sh {{target}}
 
-# Build a local sbx template for a project stack (java: JDK 25 + Maven); see config [project]
-sbx-template stack="java":
-    scripts/sbx_template.sh {{stack}}
+# Build a local sbx template for a project stack (java: JDK 25 + Maven; java-node: also Node 24),
+# optionally under another tag; see config [project]
+sbx-template stack="java" tag="":
+    scripts/sbx_template.sh {{stack}} {{tag}}
 
 # Unit tests (pure logic)
 test-unit:

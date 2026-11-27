@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ABOUTME: Builds a local sbx template for one project stack (only `java` so far): the stock claude
+# ABOUTME: Builds a local sbx template for one project stack (`java`, `java-node`): the stock claude
 # ABOUTME: image plus that stack's toolchain. Projects pick it in config.toml [project."<path>"].
 set -euo pipefail
 
@@ -7,10 +7,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STACK="${1:-}"
 BUILD="floop-template-build"
 
+NODE_MAJOR=24
+
 case "$STACK" in
   java) TAG="${2:-floop-java:latest}" ;;
+  java-node) TAG="${2:-floop-java-node:latest}" ;;
   *)
-    echo "usage: $0 java [tag]" >&2
+    echo "usage: $0 java|java-node [tag]" >&2
     echo "Python projects need no template: the stock image has Python and uv." >&2
     exit 2
     ;;
@@ -23,7 +26,7 @@ cleanup
 echo "==> creating $BUILD (no workspace)"
 sbx create --no-input --no-progress --skills off --name "$BUILD" claude </dev/null
 
-if [ "$STACK" = java ]; then
+if [ "$STACK" = java ] || [ "$STACK" = java-node ]; then
   echo "==> installing JDK 25 and Maven (a few minutes)"
   # The image runs `apt-get update` when it boots; wait for it to release the apt lock.
   sbx exec -u root "$BUILD" sh -c '
@@ -41,6 +44,26 @@ if [ "$STACK" = java ]; then
   sbx exec -u root "$BUILD" chown -R agent:agent /home/agent/floop-warm </dev/null
   sbx exec -w /home/agent/floop-warm "$BUILD" mvn -B -q test </dev/null >/dev/null 2>&1
   sbx exec "$BUILD" rm -rf /home/agent/floop-warm </dev/null
+fi
+
+if [ "$STACK" = java-node ]; then
+  echo "==> installing Node.js $NODE_MAJOR (latest release, checksum verified)"
+  # The official build: Debian's nodejs is older than projects ask for (engines >= 22).
+  sbx exec -u root "$BUILD" sh -c "
+    set -e
+    case \$(dpkg --print-architecture) in
+      amd64) ARCH=x64 ;; arm64) ARCH=arm64 ;; *) echo unsupported architecture >&2; exit 1 ;;
+    esac
+    BASE=https://nodejs.org/dist/latest-v$NODE_MAJOR.x
+    cd /tmp
+    curl -fsSLO \$BASE/SHASUMS256.txt
+    FILE=\$(grep -o \"node-v[0-9.]*-linux-\$ARCH.tar.gz\" SHASUMS256.txt | head -1)
+    curl -fsSLO \$BASE/\$FILE
+    grep \" \$FILE\\\$\" SHASUMS256.txt | sha256sum -c -
+    tar -xzf \$FILE -C /usr/local --strip-components=1
+    rm -f \$FILE SHASUMS256.txt
+    node --version
+  " </dev/null
 fi
 
 echo "==> saving template $TAG"
