@@ -244,3 +244,37 @@ Conclusions:
 - **Design impact (6.1):** store the task id on each `steps` row (and on `calls` and command
   rows, read inside a node from `get_config()`); a step's "state written" is the pending writes
   with its task id; a node's rounds are its distinct task ids in order.
+
+### 24: Acme's Maven builds in a sandbox, host cache read-only (2026-11-27, sbx v0.51.0, floop-java)
+Question for milestone 7: floop runs on a Mac with no VPN to Acme's Nexus. Razvan's
+`mvn-acme` builds the master-pom and commons releases from GitHub tags into `~/.m2`. Can a
+sandbox use those without a copy in a template and without writing to them?
+
+`spikes/24_acme_maven_sandbox.sh` clones both repos into `~/scratch/floop-spike-acme`
+(Razvan's checkouts untouched), creates a `floop-java` sandbox on that folder with
+`~/.m2/repository` as an extra `:ro` mount, and builds both with
+`-Dmaven.repo.local.tail=$HOME/.m2/repository`. Output in `tmp/spike-out/24.log` (30 000 lines,
+mostly Spring test logs even with `-q`).
+```
+mounts: ['/Users/me/scratch/floop-spike-acme:…', '/Users/me/.m2/repository:/Users/me/.m2/repository:ro']
+Apache Maven 3.10.1
+touch: cannot touch '/Users/me/.m2/repository/com/acme/spike': Read-only file system
+commons: mvn -B -q install            real 0m29.590s   → 0.3.65-SNAPSHOT in /home/agent/.m2
+admin:   mvn -B -q verify -Dacme-lib.version=0.3.65-SNAPSHOT   real 0m17.209s
+admin git status --short: (empty)
+host com/acme/…/acme-lib: 0.3.64 0.3.65-SNAPSHOT (unchanged)
+```
+Conclusions:
+- **The tail repository works read-only.** Maven read the master-pom (11.4.0, 11.7.0) and the
+  other `com/acme` artifacts from the mount, downloaded the rest from Maven Central through the
+  sbx proxy into the sandbox's own `~/.m2`, and never tried to write to the tail.
+- **Admin builds on the commons worktree's SNAPSHOT** with a command-line override; the pom
+  stays as it is, so the PR can keep the next-release number.
+- **A path under `$HOME` is accepted as an extra sbx mount**, reported by `sbx ls --json` as
+  `<path>:<path>:ro`, the shape `expected_mounts` already uses for the protected `.git` paths.
+  FF-17 as planned: `mounts_readonly` in a `[project]` table, `MAVEN_ARGS` in its `env`.
+- **Not needed:** Nexus, Node. Admin's frontend build is behind `-Dbuild-frontend` and its npm
+  registry is Nexus, so it cannot build here; flow v1 does not need it.
+- **Test output is long** (30 000 lines with `-q`): the verify artifact and the reviewer's
+  truncation (first quarter and the end) handle it; check that Maven's summary survives.
+
