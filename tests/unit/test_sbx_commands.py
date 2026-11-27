@@ -5,7 +5,15 @@ from pathlib import Path
 import pytest
 
 from floop.config import IsolationProfile
-from floop.sbx import create_argv, exec_argv, expected_mounts, merged_env, sandbox_name
+from floop.sbx import (
+    create_argv,
+    exec_argv,
+    expected_mounts,
+    is_folder_of_repos,
+    mask_for,
+    merged_env,
+    sandbox_name,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -149,3 +157,90 @@ def test_expected_mounts_with_protected_git_paths():
         f"{SCRATCH}:{SCRATCH}",
         f"{WS}:{WS}:ro",
     ]
+
+
+M2 = Path("/Users/me/.m2/repository")
+CLAUDE_MD = Path("/Users/me/Acme/CLAUDE.md")
+MASK = Path("/Users/me/.floop/masks/empty-file")
+SECRET = WS / ".env"
+
+
+def test_create_mounts_extra_read_only_then_masks_last_in_both_modes():
+    rw = IsolationProfile(executor="sbx")
+    argv = create_argv("floop-a", WS, rw, SCRATCH, None, [HOOKS], [M2, CLAUDE_MD], [(MASK, SECRET)])
+    assert argv[-5:] == [
+        str(WS),
+        f"{HOOKS}:ro",
+        f"{M2}:ro",
+        f"{CLAUDE_MD}:ro",
+        f"{MASK}:{SECRET}:ro",
+    ]
+    ro = IsolationProfile(executor="sbx", mount="readonly")
+    argv = create_argv("floop-a", WS, ro, SCRATCH, None, [HOOKS], [M2], [(MASK, SECRET)])
+    assert argv[-4:] == [str(SCRATCH), f"{WS}:ro", f"{M2}:ro", f"{MASK}:{SECRET}:ro"]
+
+
+def test_expected_mounts_with_extra_and_hidden_in_both_modes():
+    rw = IsolationProfile(executor="sbx")
+    assert expected_mounts(WS, rw, SCRATCH, [HOOKS], [M2], [(MASK, SECRET)]) == [
+        f"{WS}:{WS}",
+        f"{HOOKS}:{HOOKS}:ro",
+        f"{M2}:{M2}:ro",
+        f"{MASK}:{SECRET}:ro",
+    ]
+    ro = IsolationProfile(executor="sbx", mount="readonly")
+    assert expected_mounts(WS, ro, SCRATCH, [], [M2], [(MASK, SECRET)]) == [
+        f"{SCRATCH}:{SCRATCH}",
+        f"{WS}:{WS}:ro",
+        f"{M2}:{M2}:ro",
+        f"{MASK}:{SECRET}:ro",
+    ]
+
+
+def test_sandbox_name_changes_with_mounts_readonly_or_hidden_only():
+    base = sandbox_name(WS, "p", RW, None)
+    with_mount = sandbox_name(WS, "p", RW, None, [M2])
+    with_other_mount = sandbox_name(WS, "p", RW, None, [CLAUDE_MD])
+    with_hidden = sandbox_name(WS, "p", RW, None, hidden=[SECRET])
+    assert len({base, with_mount, with_other_mount, with_hidden}) == 4
+    # A path listed as a mount is not the same sandbox as the same path hidden.
+    assert sandbox_name(WS, "p", RW, None, [SECRET]) != with_hidden
+    assert sandbox_name(WS, "p", RW, None, (), ()) == base
+
+
+def test_folder_of_repos(tmp_path):
+    import subprocess
+
+    parent = tmp_path / "parent"
+    (parent / "plain").mkdir(parents=True)
+    assert not is_folder_of_repos(parent)
+    subprocess.run(["git", "init", "-q", str(parent / "repo")], check=True)
+    assert is_folder_of_repos(parent)
+    # A repo of its own: its children are not the concern.
+    subprocess.run(["git", "init", "-q", str(parent)], check=True)
+    assert not is_folder_of_repos(parent)
+
+
+def test_a_child_whose_git_is_a_file_is_not_a_folder_of_repos(tmp_path):
+    (tmp_path / "linked").mkdir()
+    (tmp_path / "linked" / ".git").write_text("gitdir: /elsewhere\n")
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "file.txt").write_text("x")
+    assert not is_folder_of_repos(tmp_path)
+
+
+def test_a_workspace_with_a_git_file_is_not_a_folder_of_repos(tmp_path):
+    (tmp_path / ".git").write_text("gitdir: /elsewhere\n")
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    assert not is_folder_of_repos(tmp_path)
+
+
+def test_masks_are_an_empty_file_or_folder_under_the_floop_home(tmp_path):
+    (tmp_path / "secret").write_text("s3cret")
+    (tmp_path / "dir").mkdir()
+    file_mask = mask_for(tmp_path / "home", tmp_path / "secret")
+    dir_mask = mask_for(tmp_path / "home", tmp_path / "dir")
+    assert file_mask == tmp_path / "home" / "masks" / "empty-file"
+    assert file_mask.is_file() and file_mask.read_text() == ""
+    assert dir_mask == tmp_path / "home" / "masks" / "empty-dir"
+    assert dir_mask.is_dir() and not any(dir_mask.iterdir())

@@ -622,8 +622,8 @@ class Executor(Protocol):
   executor error. `sbx exec` starts a stopped sandbox by itself (about 1.4 s; 0.1 s when
   running), so `ensure_ready` only creates a missing sandbox (spike 12).
 - Sandbox name: `floop-<workspace folder name>-<hash>-<isolation name>`, the hash over workspace
-  path, isolation name, mount and template: profiles whose readable names collide never share a
-  sandbox, and a changed template gets a fresh one (the old one is removed by `floop delete`, see its section). `ensure_ready`
+  path, isolation name, mount, template, `mounts_readonly` and `hidden`: profiles whose readable
+  names collide never share a sandbox, and a changed template, read-only mount or hidden path gets a fresh one (the old one is removed by `floop delete`, see its section). `ensure_ready`
   checks the global `anthropic` secret, then runs `sbx create --skills off [-t <template>]
   claude <workspace>` if the sandbox is missing (`--skills off`: otherwise sbx mounts its shared
   skills store into the agent's `~/.claude/skills`). An existing sandbox must have exactly the
@@ -640,6 +640,14 @@ class Executor(Protocol):
   workspace whose `.git` is a file (linked worktree, submodule) gets no extra mounts: its git
   folder is outside the workspace and not mounted.
   Ready sandboxes are cached per process.
+- **A parent folder of repos** (Acme, Trellis: a folder holding several repos, not a repo
+  itself) gets a **read-only** sandbox only, for the agents that read across repos. A writing
+  agent works in one repo, in that repo's own sandbox (its template, its `.git` protection). So a
+  read-write sandbox on a workspace without its own `.git` but with a direct child whose `.git`
+  is a folder is refused (`ExecutorError`: a folder of repos gets a read-only sandbox; give each
+  repo its own project): the child repos' `.git` would not be protected. Three generic settings
+  of the `[project."<path>"]` table (below) give a repo sandbox what it needs from outside:
+  `mounts_readonly`, `add_dirs`, `hidden`.
 - Commits happen in the sandbox, so on its first use in each floop process
   `ensure_ready` sets `git config --global user.name/user.email` in the sandbox to the host
   user's identity for that workspace: `git -C <workspace> config --global --includes`, so
@@ -694,11 +702,43 @@ class Executor(Protocol):
   [project."~/scratch/floop-demo"]          # a Java project
   template = "floop-java:latest"
   env = { UV_PROJECT_ENVIRONMENT = ".venv-sbx" }   # variables for every command of the project
+
+  [project."~/Repos/Acme/acme-bff"]   # one repo of a folder of repos
+  template = "floop-java:latest"
+  mounts_readonly = ["~/.m2/repository", "~/Repos/Acme/CLAUDE.md", "~/Repos/Acme/.claude",
+                     "~/Repos/Acme/acme-lib"]
+  add_dirs = ["~/Repos/Acme"]
+  hidden = [".env"]
+
+  [project."~/Repos/Acme"]                # the parent: used with a readonly profile only
+  template = "floop-java:latest"
+  add_dirs = ["~/Repos/Acme"]
   ```
 
+- Project keys for what a sandbox sees (settings repeat per repo; inheriting them from a parent
+  table is left for later):
+  - `mounts_readonly`: list of absolute or `~` paths outside the project, mounted read-only at
+    the same path, in the order given, after the workspace and the protected `.git` paths (for
+    `mount = "readonly"`, after `<workspace>:ro`). Files or folders; a folder is live (a worktree
+    created on the host later is visible). Each must exist when the sandbox is created
+    (`ExecutorError` naming it). Config errors: `/`, `$HOME` or above, the floop home or a path
+    containing or inside it, a path containing the project or inside it. No effect on `local`.
+  - `add_dirs`: list of absolute or `~` folders, passed as `--add-dir <path>` on every agent call
+    of the project, on both executors (the extra directories of a call are an executor decision,
+    never a flow's; Claude Code loads `<parent>/.claude/skills` only that way). In a sandbox an
+    added folder shows only what is mounted, so each entry must be the project, a folder above
+    it, or contain a `mounts_readonly` path, else a config error. Not part of the sandbox name.
+  - `hidden`: list of paths, each relative to the project (no `..`, not `.`) or absolute inside
+    a `mounts_readonly` path. Each must exist when the sandbox is created (a mask over a
+    missing path would create it on the host). A file is masked by
+    `<floop home>/masks/empty-file`, a folder by `<floop home>/masks/empty-dir` (never written
+    to), mounted `<mask>:<path>:ro` after every other mount: the agent reads it empty and cannot
+    write it, in both mount modes. Exact paths, no globs: mounts are fixed at creation. A project
+    with `hidden` on the `local` executor is refused, since local cannot hide anything.
+    `expected_mounts` and the sandbox name include the masks.
 - Keys: `executor` (`local` | `sbx`), `mount` (`readwrite`, default, | `readonly`; sbx only:
   `local` cannot make anything read-only, so `readonly` on `local` is a config error). A
-  `[project."<path>"]` table (absolute or `~` path) has `template` and `env`; it applies to the
+  `[project."<path>"]` table (absolute or `~` path) has `template`, `env` and the three keys above; it applies to the
   workspace that is the same folder (symlinks and, on macOS, letter case do not matter). Two
   tables for one folder are a config error. `env` is a table of string to string: keys are valid
   variable names and not `FF_*` (the factory's own, e.g. `FF_TAG`); anything else is a config

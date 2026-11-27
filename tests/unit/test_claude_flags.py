@@ -231,3 +231,9 @@ def test_call_config_drops_additional_directories(tmp_path):
         profile(claude={"settings": "s.json"}), tmp_path, HOME, tmp_path / "g"
     )
     assert json.loads(files.settings.read_text())["permissions"] == {"allow": ["Read"]}
+
+
+def test_argv_gets_one_add_dir_per_entry_before_the_session(tmp_path):
+    argv = argv_for(profile(), tmp_path, add_dirs=[Path("/work/a"), Path("/work/b")])
+    assert argv[-6:] == ["--add-dir", "/work/a", "--add-dir", "/work/b", "--session-id", SESSION]
+    assert "--add-dir" not in argv_for(profile(), tmp_path / "none")

@@ -32,6 +32,13 @@ class ProjectSettings:
     claude image, which has Python and uv)."""
     env: dict[str, str] = field(default_factory=dict)
     """Environment variables every command run for this project gets (not FF_*: the factory's)."""
+    mounts_readonly: tuple[Path, ...] = ()
+    """sbx: paths outside the project, mounted read-only at the same path (`~` expanded)."""
+    add_dirs: tuple[Path, ...] = ()
+    """Folders every agent call gets as `--add-dir` (absolute, `~` expanded)."""
+    hidden: tuple[Path, ...] = ()
+    """sbx: paths masked by an empty read-only mount: relative to the project, or absolute inside
+    one of mounts_readonly."""
 
 
 @dataclass(frozen=True)
@@ -66,6 +73,10 @@ class Config:
     def template_for(self, workspace: Path) -> str | None:
         """The sbx template for a workspace: its [project."<path>"] table's, else None."""
         return self.settings_for(workspace).template
+
+    def add_dirs_for(self, workspace: Path) -> tuple[Path, ...]:
+        """The `--add-dir` folders of a workspace's agent calls, else ()."""
+        return self.settings_for(workspace).add_dirs
 
     def env_for(self, workspace: Path) -> dict[str, str]:
         """The environment variables for a workspace's commands, else {}."""
@@ -121,7 +132,7 @@ def load_config(home: Path) -> Config:
     if min_executor not in AVAILABLE_EXECUTORS:
         raise ConfigError(f"{path}: min_executor must be one of: {', '.join(AVAILABLE_EXECUTORS)}")
     isolation = _isolation_profiles(path, data.get("isolation", {}))
-    projects = _projects(path, data.get("project", {}))
+    projects = _projects(path, data.get("project", {}), home)
     any_shell = data.get("allow_any_shell_on_local", False)
     if not isinstance(any_shell, bool):
         raise ConfigError(f"{path}: allow_any_shell_on_local must be true or false")
@@ -179,7 +190,7 @@ def _isolation_profiles(path: Path, raw: object) -> dict[str, IsolationProfile]:
     return profiles
 
 
-def _projects(path: Path, raw: object) -> dict[Path, ProjectSettings]:
+def _projects(path: Path, raw: object, home: Path) -> dict[Path, ProjectSettings]:
     if not isinstance(raw, dict):
         raise ConfigError(f'{path}: project must be a table of [project."<path>"] tables')
     projects = {}
@@ -190,7 +201,7 @@ def _projects(path: Path, raw: object) -> dict[Path, ProjectSettings]:
             raise ConfigError(f"{where}: the project path must be absolute (or start with ~)")
         if not isinstance(table, dict):
             raise ConfigError(f"{where} must be a table")
-        unknown = sorted(set(table) - {"template", "env"})
+        unknown = sorted(set(table) - {"template", "env", "mounts_readonly", "add_dirs", "hidden"})
         if unknown:
             raise ConfigError(f"{where} has unknown keys: {', '.join(unknown)}")
         template = table.get("template")
@@ -199,10 +210,84 @@ def _projects(path: Path, raw: object) -> dict[Path, ProjectSettings]:
         same = next((p for p in projects if _same_folder(p, project)), None)
         if same is not None:
             raise ConfigError(f'{where} is the same folder as [project."{same}"]')
+        env = _project_env(where, table.get("env", {}))
+        mounts = _mounts_readonly(where, table.get("mounts_readonly", []), project, home)
+        add_dirs = _add_dirs(where, table.get("add_dirs", []), project, mounts)
+        hidden = _hidden(where, table.get("hidden", []), mounts)
         projects[project] = ProjectSettings(
-            template=template, env=_project_env(where, table.get("env", {}))
+            template=template,
+            env=env,
+            mounts_readonly=mounts,
+            add_dirs=add_dirs,
+            hidden=hidden,
         )
     return projects
+
+
+def _absolute_paths(where: str, key: str, raw: object) -> list[Path]:
+    """A list of absolute or `~` path strings, `~` expanded; never `/`, `$HOME` or above."""
+    if not isinstance(raw, list) or not all(isinstance(p, str) and p for p in raw):
+        raise ConfigError(f"{where}: {key} must be a list of paths (strings)")
+    paths = []
+    for text in raw:
+        path = Path(text).expanduser()
+        if not path.is_absolute():
+            raise ConfigError(f"{where}: {key} entry {text!r} must be absolute (or start with ~)")
+        if ".." in path.parts:
+            raise ConfigError(f"{where}: {key} entry {text!r} must not contain ..")
+        # The home folder or anything above it (/, /Users) would expose every file of the user.
+        if Path.home().resolve().is_relative_to(path.resolve()):
+            raise ConfigError(f"{where}: {key} entry {text!r} exposes too much (home or above)")
+        paths.append(path)
+    return paths
+
+
+def _mounts_readonly(where: str, raw: object, project: Path, home: Path) -> tuple[Path, ...]:
+    paths = _absolute_paths(where, "mounts_readonly", raw)
+    floop_home = home.resolve()
+    workspace = project.resolve()
+    for path in paths:
+        real = path.resolve()
+        if real.is_relative_to(floop_home) or floop_home.is_relative_to(real):
+            raise ConfigError(f"{where}: mounts_readonly entry {path} is or touches the floop home")
+        if real.is_relative_to(workspace) or workspace.is_relative_to(real):
+            raise ConfigError(
+                f"{where}: mounts_readonly entry {path} contains the project or is inside it "
+                "(inside belongs to the workspace)"
+            )
+    return tuple(paths)
+
+
+def _add_dirs(where: str, raw: object, project: Path, mounts: tuple[Path, ...]) -> tuple[Path, ...]:
+    paths = _absolute_paths(where, "add_dirs", raw)
+    workspace = project.resolve()
+    for path in paths:
+        real = path.resolve()
+        # In a sandbox an added folder only shows what is mounted: it must be, or contain, one.
+        if not workspace.is_relative_to(real) and not any(
+            m.resolve().is_relative_to(real) for m in mounts
+        ):
+            raise ConfigError(
+                f"{where}: add_dirs entry {path} must be the project, a folder above it, or "
+                "contain a mounts_readonly path (otherwise it adds nothing)"
+            )
+    return tuple(paths)
+
+
+def _hidden(where: str, raw: object, mounts: tuple[Path, ...]) -> tuple[Path, ...]:
+    if not isinstance(raw, list) or not all(isinstance(p, str) for p in raw):
+        raise ConfigError(f"{where}: hidden must be a list of paths (strings)")
+    paths = []
+    for text in raw:
+        path = Path(text).expanduser()
+        if ".." in path.parts or not path.parts or path == Path("."):
+            raise ConfigError(f"{where}: hidden entry {text!r} must be a path inside the project")
+        if path.is_absolute() and not any(path.is_relative_to(m) for m in mounts):
+            raise ConfigError(
+                f"{where}: hidden entry {text!r} is absolute but not inside a mounts_readonly path"
+            )
+        paths.append(path)
+    return tuple(paths)
 
 
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")

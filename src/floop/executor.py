@@ -44,6 +44,8 @@ class Executor(Protocol):
     """The sbx sandbox name this executor runs in; None when it uses no sandbox."""
     workspace: Path | None
     """The host folder commands may run in (mounted in a sandbox); None: anywhere (local)."""
+    add_dirs: Sequence[Path]
+    """Extra folders every agent call gets as `--add-dir` (from the project's config)."""
 
     def ensure_ready(self) -> None: ...
 
@@ -98,8 +100,10 @@ class LocalExecutor:
         workspace: Path | None = None,
         env: Mapping[str, str] | None = None,
         commands: CommandLog | None = None,
+        add_dirs: Sequence[Path] = (),
     ) -> None:
         self.commands = commands
+        self.add_dirs = tuple(add_dirs)
         self.project_env = dict(env or {})
         self.agent_home = Path.home()
         self.default_timeout_s = default_timeout_s
@@ -357,11 +361,19 @@ def executor_for(
     profile = resolve_isolation(config, isolation)
     check_workspace(config, workspace)
     if profile.executor == "local":
+        settings = config.settings_for(workspace)
+        if settings.hidden:
+            # local cannot hide anything; running with the secret visible breaks the promise.
+            raise ExecutorError(
+                f"project {workspace} has hidden paths, which the local executor cannot hide; "
+                "use an sbx isolation profile"
+            )
         return LocalExecutor(
             default_timeout_s=config.command_timeout_min * 60,
             workspace=workspace,
             env=config.env_for(workspace),
             commands=commands,
+            add_dirs=settings.add_dirs,
         )
     if profile.executor == "sbx":
         from floop.sbx import SbxExecutor  # sbx builds on this module

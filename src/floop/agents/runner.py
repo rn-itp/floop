@@ -383,7 +383,9 @@ class AgentRunner:
             # A fresh copy per call, outside the workspace: the agent cannot edit what its
             # next call reads.
             staged = executor.stage(config_dir, f"{self.run_id}-{stem}")
-            argv = claude_argv(profile, files.moved_to(staged), session_id, resumed, schema)
+            argv = claude_argv(
+                profile, files.moved_to(staged), session_id, resumed, schema, executor.add_dirs
+            )
             with executor.spawn(argv, cwd, stderr_path, stdin_path=prompt_path) as proc:
                 lines = []
                 try:
