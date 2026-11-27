@@ -87,6 +87,7 @@ ADDED_COLUMNS = [
     ("runs", "sleep_requested_at", "REAL"),
     ("calls", "cwd", "TEXT"),
     ("calls", "workspace", "TEXT"),
+    ("commands", "where_run", "TEXT NOT NULL DEFAULT 'local'"),
 ]
 # Created after ADDED_COLUMNS, as an older runs table has no alias column until then. SQLite
 # allows many NULLs in a unique index: runs from before aliases simply have none.
@@ -525,10 +526,12 @@ class CommandRow:
     exit_code: int | None
     log: str
     """The log file, relative to the run folder."""
+    where: str = "local"
+    """`host` for a trusted host tool, else the sandbox name or `local`."""
 
 
 _COMMAND_COLUMNS = (
-    "run_id, seq, node, task_id, argv, cwd, started_at, ended_at, status, exit_code, log"
+    "run_id, seq, node, task_id, argv, cwd, started_at, ended_at, status, exit_code, log, where_run"
 )
 
 
@@ -539,13 +542,15 @@ def command_started(
     task_id: str | None,
     argv: list[str],
     cwd: str,
+    where: str = "local",
 ) -> int:
     """Record a command before it starts; returns its seq within the run."""
     (seq,) = conn.execute(
-        "INSERT INTO commands (run_id, seq, node, task_id, argv, cwd, started_at, status) "
-        "SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, 'running' FROM commands "
+        "INSERT INTO commands "
+        "(run_id, seq, node, task_id, argv, cwd, started_at, status, where_run) "
+        "SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, 'running', ? FROM commands "
         "WHERE run_id = ? RETURNING seq",
-        (run_id, node, task_id, json.dumps(argv), cwd, time.time(), run_id),
+        (run_id, node, task_id, json.dumps(argv), cwd, time.time(), where, run_id),
     ).fetchone()
     return seq
 

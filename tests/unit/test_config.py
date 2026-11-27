@@ -382,3 +382,17 @@ def test_hidden_absolute_inside_a_mount_is_accepted(tmp_path):
     body = f'mounts_readonly = ["{tmp_path}/ro"]\nhidden = ["{tmp_path}/ro/.env"]\n'
     config = project_config(tmp_path, body)
     assert config.settings_for(tmp_path / "p").hidden == (tmp_path / "ro" / ".env",)
+
+
+def test_host_tools_default_empty_and_parsed(tmp_path):
+    write_config(tmp_path, "")
+    assert load_config(tmp_path).host_tools == ()
+    write_config(tmp_path, 'host_tools = ["gh", "acli", "git"]\n')
+    assert load_config(tmp_path).host_tools == ("gh", "acli", "git")
+
+
+@pytest.mark.parametrize("value", ['"gh"', "[1]", '["/usr/bin/gh"]', '["bin/gh"]', '[""]'])
+def test_bad_host_tools_are_config_errors(tmp_path, value):
+    write_config(tmp_path, f"host_tools = {value}\n")
+    with pytest.raises(ConfigError, match="host_tools"):
+        load_config(tmp_path)

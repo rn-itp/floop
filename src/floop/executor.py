@@ -122,7 +122,7 @@ class LocalExecutor:
     ) -> Completed:
         check_cwd(self.workspace, cwd)
         limit = self.default_timeout_s if timeout is None else timeout
-        record = self.commands.start(argv, cwd) if self.commands is not None else None
+        record = self.commands.start(argv, cwd, "local") if self.commands is not None else None
         return run_captured(list(argv), cwd, self._env(env), stdin, limit, argv[0], record=record)
 
     def spawn(

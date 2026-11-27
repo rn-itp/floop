@@ -306,7 +306,7 @@ class SbxExecutor:
     def _sbx_recorded(self, argv: list[str]) -> Completed:
         """One of the executor's own `sbx` commands (not a query), with its output streamed to
         the command log when there is one."""
-        record = self.commands.start(argv, self.workspace) if self.commands else None
+        record = self.commands.start(argv, self.workspace, self.name) if self.commands else None
         return run_captured(
             argv, self.workspace, None, None, SBX_TIMEOUT_S, f"sbx {argv[1]}", record=record
         )
@@ -335,7 +335,7 @@ class SbxExecutor:
         check_cwd(self.workspace, cwd)
         limit = self.default_timeout_s if timeout is None else timeout
         tag = str(uuid.uuid4())
-        record = self.commands.start(argv, cwd) if self.commands is not None else None
+        record = self.commands.start(argv, cwd, self.name) if self.commands is not None else None
         done = run_captured(
             exec_argv(
                 self.name,

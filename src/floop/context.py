@@ -1,5 +1,6 @@
 # ABOUTME: FlowContext is what a flow's build(ctx) receives: the run id, run folder, parsed args,
 # ABOUTME: the agent runner (ctx.agent) and write-once artifacts stored relative to the run folder.
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,7 +11,8 @@ from floop import db
 from floop.agents.runner import AgentRunner
 from floop.command_log import CommandLog
 from floop.config import Config
-from floop.executor import Executor, executor_for
+from floop.executor import Completed, Executor, executor_for
+from floop.host_tool import run_host_tool
 
 ARTIFACTS_DIR = "artifacts"
 
@@ -45,6 +47,23 @@ class FlowContext:
             finally:
                 conn.close()
         return executor
+
+    def host_tool(
+        self,
+        argv: Sequence[str],
+        cwd: Path,
+        stdin: str | None = None,
+        env: Mapping[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> Completed:
+        """Run a trusted tool on the host (argv[0] must be in config.toml's host_tools), with
+        the user's own logins. Never for project code. Recorded like executor commands."""
+        if self.config is None:
+            raise ValueError("host tools are only available during a run")
+        commands = None
+        if self.run_id is not None and self.run_dir is not None:
+            commands = CommandLog(self.config, self.run_id, self.run_dir)
+        return run_host_tool(self.config, commands, argv, cwd, stdin, env, timeout)
 
     def write_artifact(self, name: str, content: str | bytes) -> str:
         if self.run_dir is None:

@@ -20,6 +20,7 @@ TIMED_OUT = "timed out"
 INTERRUPTED = "interrupted"
 ARGV_WIDTH = 60
 NO_NODE = "-"
+HOST = "host"
 
 
 def log_file_name(seq: int, node: str) -> str:
@@ -61,11 +62,11 @@ class CommandLog:
         self.run_id = run_id
         self.run_dir = run_dir
 
-    def start(self, argv: Sequence[str], cwd: Path) -> "CommandRecord":
+    def start(self, argv: Sequence[str], cwd: Path, where: str = "local") -> "CommandRecord":
         node, task_id = _current_node()
         conn = db.open_db(self.db_path)
         try:
-            seq = db.command_started(conn, self.run_id, node, task_id, list(argv), str(cwd))
+            seq = db.command_started(conn, self.run_id, node, task_id, list(argv), str(cwd), where)
             rel = f"{COMMANDS_DIR}/{log_file_name(seq, node)}"
             db.command_log_path(conn, self.run_id, seq, rel)
             path = self.run_dir / rel

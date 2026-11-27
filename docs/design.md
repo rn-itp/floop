@@ -163,7 +163,7 @@ No background service in v1. Each command runs in the foreground and exits.
 | `floop list` | every flow in `flow_paths`, sorted: name, description (the `Args` docstring) and its arguments (option, type, `required` or default, description), read from the same click command as `run <flow> --help`. A flow that cannot load is listed with `cannot load: <error>` and the exit code is 1. `run` without a flow, or `run --help`, prints names and descriptions only |
 | `floop run <flow> [flow args…] [--alias <alias>] [--detach]` | starts a run, streams one log line per step, exits at a gate or the end. The first line is `run <id> (<alias>)`, or `run <id>` without an alias; the gate hint is `answer with: floop respond <alias or id>`. `--alias` is a factory option on every flow (it shows in `run <flow> --help`); an invalid one is exit 2 with one `error:` line and no run. `--detach` (also a factory option) does everything up to creating the run row and folder in the foreground, then starts the run in a background process and returns (see below) |
 | `floop status` | all runs under one header (an `ALIAS` column before `RUN`, `-` for a run without an alias; `delete` prints the same table), grouped `waiting`, `running`, `failed / dead`, `asleep`, `done` (empty groups left out, newest first within a group, grouped by the displayed status), plus a `NODE` column: the run's last node, with the elapsed time for a running one (`implement 1m12`), as in the TUI overview |
-| `floop show <run>` | `alias <alias>` under `run`, the steps the run went through (node, times, status; one row per gate: a `waiting` step and the re-run that answered it merge into one row whose duration is the human's wait and whose status is `human: answered`, `human: waiting` or `human: <status>`, recognised by the `waiting` status alone; each line ends with `wrote: key, key` for the state keys that node execution wrote, a gate's row showing what the answering rerun wrote), the agent calls (node, role, status, round, duration, cost, session id), the commands the run made (`commands:`, or `commands: none`: seq, node, status, exit code, duration, the argv shortened to 60 characters, the log path relative to the run folder; see §8), current gate message, registered artifact paths. It reads the run and its gate before printing: a run read as waiting whose gate was answered meanwhile is read again, so every line shows the run after the answer. Opens nothing |
+| `floop show <run>` | `alias <alias>` under `run`, the steps the run went through (node, times, status; one row per gate: a `waiting` step and the re-run that answered it merge into one row whose duration is the human's wait and whose status is `human: answered`, `human: waiting` or `human: <status>`, recognised by the `waiting` status alone; each line ends with `wrote: key, key` for the state keys that node execution wrote, a gate's row showing what the answering rerun wrote), the agent calls (node, role, status, round, duration, cost, session id), the commands the run made (`commands:`, or `commands: none`: seq, node, status, exit code, duration, the argv shortened to 60 characters, `host` before the argv of a trusted host tool, the log path relative to the run folder; see §8), current gate message, registered artifact paths. It reads the run and its gate before printing: a run read as waiting whose gate was answered meanwhile is read again, so every line shows the run after the answer. Opens nothing |
 | `floop show <run> --call N` | the trace of one agent call (from its stream-json file) |
 | `floop show <run> --node <name> [--round N]` | what one node execution wrote to the flow state (default: the last round): the node, its round out of how many, its steps' statuses and times, then that execution's commands (the same lines as `commands:`, joined on the task id), then every key it wrote with its full value as indented JSON. Round N is the node's Nth execution (its Nth distinct task id, in order of first step row). An unknown node: `error: run <id> has no step <name>`, exit 1; a round out of range names the rounds there are. `--node` with `--call` is exit 2. Runs from before task ids were recorded show nothing for it (spike 23) |
 | `floop respond <run> [--set k=v…] [--detach]` | answers the waiting gate, then continues the run in this terminal (`--detach`: the checks and the answer stay in the foreground, the continuing is a background process) |
@@ -684,6 +684,30 @@ class Executor(Protocol):
 - Claude Code's own sandbox (Seatbelt on macOS, bubblewrap on Linux) is an **adapter option**, not
   an executor; it can combine with any executor.
 
+### Trusted host tools
+
+A flow step that must use the user's own logins (`gh`, `acli`, `git push`) cannot run in a sandbox.
+`ctx.host_tool(argv, cwd, stdin=None, env=None, timeout=None) -> Completed` runs such a tool on
+the host. It is not for project code: builds, tests and scripts of the repo go through an executor.
+
+- **Allowed** only when `argv[0]` is exactly one of `host_tools` in `config.toml` (default: none),
+  otherwise `ExecutorError` ("`curl` is not a host tool; host_tools in config.toml lists: ..."),
+  before anything runs. `host_tools` holds bare names (no `/`).
+- **Resolved** with `shutil.which` over `PATH` with relative entries (`.`, empty) dropped, so a file
+  an agent wrote into a worktree is never the tool. The absolute path runs.
+- **Environment:** the host's (logins, `SSH_AUTH_SOCK`), plus the caller's `env`, plus git safety
+  that nothing overrides (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`/`VALUE_n`: `core.hooksPath=/dev/null`,
+  `core.fsmonitor=false`), so a git that `gh` or `git` starts runs no repo hook or fsmonitor. The
+  project's `[project] env` is not added. `git push` runs as
+  `ctx.host_tool([*SAFE_GIT, "push", ...], cwd=worktree)`; all other git stays on the executor.
+- **cwd:** any existing absolute folder; not bound to a workspace.
+- **Run** by `run_captured`: own process group, streamed output, killed by Ctrl-C, a sleep or the
+  `timeout` (default `command_timeout_min`; `ExecutorTimeout`). A non-zero exit is returned.
+- **Recorded** like executor commands (a `commands` row and log), with `where = host` (executor
+  commands record the sandbox name or `local`); `show` prints `host` before the argv.
+- **No secrets in argv:** argv and output are logged as they are. The tools read their own login.
+- Only available during a run (`ValueError` when the graph is only drawn).
+
 ### Isolation profiles
 
 - A role's profile names an isolation profile (`isolation = "workspace-readonly"`).
@@ -775,6 +799,8 @@ class Executor(Protocol):
 - `allow_any_shell_on_local = true` (optional, default false): see §10 Profiles.
 - `compact_above_tokens` (default 150 000) and `compact_before_gate_above_tokens` (default
   50 000): see §7 Compaction.
+- `host_tools = ["gh", "git"]` (optional, default `[]`): bare names of the trusted tools
+  `ctx.host_tool` may run on the host; see §8.
 - `min_executor` (default `local`) and `[isolation.<name>]` tables: see §8.
 - `model_override = "<model>"` (optional) makes every agent call use that model instead of its
   profile's. Tests set it to `haiku`; real runs leave it out.
