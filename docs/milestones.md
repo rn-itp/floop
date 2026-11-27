@@ -251,7 +251,8 @@ from GitHub tags into `~/.m2`.
 
 The flow, from a Jira key **or** a description (optionally an `acme-services` PR or ref):
 
-1. Setup: worktrees off `origin/main`, the same branch name in both repos.
+1. Setup: worktrees off `origin/main`, the same branch name in both repos. Each repo works in
+   its own sandbox; the parent folder gets a read-only one for the planner and cross-reviewer.
 2. The domain services spec (`acme-services-api.json`, read with `gh` at the ref):
    `--spec none|whole|partial|future`. Partial: the planner picks the parts, Razvan confirms at
    the plan gate. Future: the planner drafts the parts into commons'
@@ -275,13 +276,14 @@ GitHub work runs on the host with Razvan's `gh` login, never in a sandbox. Check
 
 ### Order of work (Acme)
 
-1. **Spike:** an sbx sandbox on the Acme parent folder, host `~/.m2/repository` mounted
-   read-only at the same path, `-Dmaven.repo.local.tail` (Maven 3.9+): commons
-   `mvn -B -q verify`, then admin against that SNAPSHOT.
-2. **FF-17 parent-folder projects:** `[project] mounts_readonly = [...]` in `config.toml`
-   (never from a repo or flow; part of the sandbox name hash); every direct child repo's
-   `.git/hooks` and `.git/config` protected automatically; `just sbx-template acme`
-   (floop-java + a cache warmed on both repos).
+1. **Spikes (done):** 24, Maven in a sandbox with the host `~/.m2/repository` mounted
+   read-only as `-Dmaven.repo.local.tail`; 25, the parent's `CLAUDE.md` and skills in a per-repo
+   sandbox.
+2. **FF-17 sandbox per repo:** in a `[project]` table of `config.toml` (never from a repo or
+   flow): `mounts_readonly` (paths outside the project, `:ro` at the same path, part of the
+   sandbox name hash), `add_dirs` (`--add-dir` on every agent call, so the parent's skills load),
+   `hidden` (secret files masked by an empty read-only mount, refused on `local`). A read-write
+   sandbox on a folder of repos is refused. No Acme template: floop-java is enough.
 3. In parallel:
    - **FF-18 trusted host tools:** `ctx.host_tool(argv, cwd)` for tools listed in `config.toml`
      `host_tools` (`gh`, `acli`), on the host with its environment, recorded and killable;
@@ -319,17 +321,15 @@ no GitHub token or Nexus credential in any sandbox.
 
 ### Factory pieces both need
 
-Settled for Acme by FF-17 (parent context: the parent folder is the workspace, so its
-`CLAUDE.md` and `.claude` are mounted with it) and FF-19 (parallel uses of a flow). Still open
-for Trellis:
+Settled by FF-17 (one sandbox per repo; the parent's context through `mounts_readonly` and
+`add_dirs`) and FF-19 (parallel uses of a flow). Still open for Trellis:
 
 1. **Steps that run at the same time.** A flow may fan out (LangGraph `Send`) to several agent
    calls at once. The engine must handle it: call numbering, `status` activity, `show`, durable
    resume, and Ctrl-C / kill / sleep with several calls open (commands in parallel branches are
    already killed and rerun on resume). Tested with a toy flow that fans out.
-2. **The parent's context for an agent working in one repo.** An agent works in its repo's
-   worktree, so the parent's `CLAUDE.md`, `.claude` and `.agents` reach it another way (mounted
-   read-only, or staged like the per-call config). Which one: to decide.
+2. **Shared settings for many repos.** Eleven `[project]` tables repeat the same mounts;
+   inheriting them from the parent folder's table is to decide.
 3. **Test commands from config.** `[project."<path>"] test_cmd = "..."` next to `template`, so
    runs need no `--test-cmd` (it stays as an override). For a parent folder, one script that is
    called once per changed repo, told which repo (argument and environment variable, its
