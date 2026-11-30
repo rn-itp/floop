@@ -56,7 +56,7 @@ def tagged_pids(sandbox: str, tag: str) -> list[int]:
     """Processes in the sandbox started by the `sbx exec` with this tag (see sbx.kill_tagged)."""
     script = (
         'for d in /proc/[0-9]*; do if tr "\\0" "\\n" < "$d/environ" 2>/dev/null'
-        ' | grep -qx "FF_TAG=$1"; then echo "${d#/proc/}"; fi; done'
+        ' | grep -qx "FLOOP_TAG=$1"; then echo "${d#/proc/}"; fi; done'
     )
     done = subprocess.run(
         ["sbx", "exec", "-u", "root", sandbox, "sh", "-c", script, "sh", tag],

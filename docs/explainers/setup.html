@@ -327,7 +327,7 @@ const CFG = [
   ['<span class="h">[project."~/code/my-api"]</span>', '[project."<path>"]', ["sec"],
    "A second project: a Python one. Each project gets only what it needs; this one keeps the stock image.", ""],
   ['<span class="k">env</span> = { <span class="k">UV_PROJECT_ENVIRONMENT</span> = <span class="s">".venv-sbx"</span> }', "env", ["sec"],
-   "Variables that every command of this project gets: agent calls, tests, git. A relative value is resolved against the command's working directory, here the worktree. <b>Never put secrets here</b>: it's plain text, and the values are visible in <code>ps</code>. Secrets for project commands aren't properly handled yet.", "Default {}. FF_* names are refused: they're the factory's own."],
+   "Variables that every command of this project gets: agent calls, tests, git. A relative value is resolved against the command's working directory, here the worktree. <b>Never put secrets here</b>: it's plain text, and the values are visible in <code>ps</code>. Secrets for project commands aren't properly handled yet.", "Default {}. FLOOP_* names are refused: they're the factory's own."],
   ['', null],
   ['<span class="c"># optional, with their defaults</span>', null],
   ['<span class="k">command_timeout_min</span> = 10', "command_timeout_min", ["opt"],

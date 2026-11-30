@@ -5,6 +5,7 @@ import io
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+import floop
 from floop import stopping
 from floop.command_log import CommandLog, CommandRecord, command_status
 from floop.config import (
@@ -341,7 +343,8 @@ def resolve_isolation(config: Config, isolation: str) -> IsolationProfile:
 
 def check_workspace(config: Config, workspace: Path) -> None:
     """Refuse a workspace (the folder an executor mounts) that would expose far more than a
-    project: the file system root, the home folder, or the factory home with its config."""
+    project: the file system root, the home folder, or the factory home with its config; or
+    that is inside the factory home (other runs' artifacts and call configs)."""
     if not workspace.is_absolute():
         raise ExecutorError(f"workspace {workspace} must be an absolute path")
     resolved = workspace.resolve()
@@ -350,6 +353,42 @@ def check_workspace(config: Config, workspace: Path) -> None:
         raise ExecutorError(f"workspace {workspace} exposes too much; use a project folder")
     if config.home.resolve().is_relative_to(resolved):
         raise ExecutorError(f"workspace {workspace} contains the factory home {config.home}")
+    if resolved.is_relative_to(config.home.resolve()):
+        raise ExecutorError(f"workspace {workspace} is inside the factory home {config.home}")
+
+
+def floop_code(config: Config) -> list[Path]:
+    """What the host runs as floop itself: the flow folders, the floop package and the Python
+    environment floop runs in. An agent must never be able to change them."""
+    return [*config.flow_paths, Path(floop.__file__).parent, Path(sys.prefix)]
+
+
+def code_in_workspace(workspace: Path, code: Sequence[Path]) -> list[Path]:
+    """The real paths of `code` inside the workspace, outermost only, sorted: what a writable
+    workspace must not expose for writing. ExecutorError when the workspace is code itself."""
+    root = workspace.resolve()
+    real = [path.resolve() for path in code]
+    for path in real:
+        if root.is_relative_to(path):
+            raise ExecutorError(
+                f"workspace {workspace} is inside floop's own code ({path}), which an agent "
+                "must not be able to change"
+            )
+    inside = {path for path in real if path.is_relative_to(root)}
+    return sorted(p for p in inside if not any(p != q and p.is_relative_to(q) for q in inside))
+
+
+def check_no_commondir(repo: Path) -> None:
+    """Refuse a main repository whose `.git` holds a `commondir` file. Only a linked
+    worktree's git folder has one; in a main repository it points the host's git at another
+    config and hooks folder (any git command, also with core.hooksPath set on the command line:
+    aliases, pager, fsmonitor), which an agent can write. Call it before host git use too."""
+    commondir = repo / ".git" / "commondir"
+    if commondir.exists() or commondir.is_symlink():
+        raise ExecutorError(
+            f"{commondir} exists: it would make git read another config and hooks; check where "
+            "it points, then delete it"
+        )
 
 
 def executor_for(
@@ -367,6 +406,14 @@ def executor_for(
             raise ExecutorError(
                 f"project {workspace} has hidden paths, which the local executor cannot hide; "
                 "use an sbx isolation profile"
+            )
+        code = code_in_workspace(workspace, floop_code(config))
+        if code:
+            # local cannot make them read-only; sbx mounts them read-only (SbxExecutor).
+            raise ExecutorError(
+                f"workspace {workspace} holds floop's own code ({', '.join(map(str, code))}), "
+                "which the local executor cannot protect from agents; use an sbx isolation "
+                "profile"
             )
         return LocalExecutor(
             default_timeout_s=config.command_timeout_min * 60,
@@ -386,6 +433,6 @@ def kill_leftover(kill_ref: dict[str, Any] | None) -> None:
     """Kill what a spawned command left running after the floop process died, beyond
     its host process group (see Executor.kill_ref)."""
     if kill_ref is not None and kill_ref.get("executor") == "sbx":
-        from floop.sbx import kill_tagged
+        from floop.sbx import kill_tagged_or_warn
 
-        kill_tagged(kill_ref["sandbox"], kill_ref["tag"])
+        kill_tagged_or_warn(kill_ref["sandbox"], kill_ref["tag"])

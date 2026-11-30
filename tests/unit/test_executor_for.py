@@ -1,16 +1,20 @@
 # ABOUTME: Unit tests for choosing an executor from an isolation profile name: only the factory
 # ABOUTME: config maps names to executors; unknown names, weak executors and bad workspaces fail.
+import sys
 from pathlib import Path
 
 import pytest
 
+import floop
 from floop.config import Config, IsolationProfile, load_config
 from floop.context import FlowContext
 from floop.executor import (
     ExecutorError,
     LocalExecutor,
     check_workspace,
+    code_in_workspace,
     executor_for,
+    floop_code,
     resolve_isolation,
 )
 
@@ -86,6 +90,13 @@ def test_workspace_containing_the_factory_home_refused():
         check_workspace(config, WS)
 
 
+@pytest.mark.parametrize("workspace", ["/ff/runs", "/ff/runs/r-1/artifacts"])
+def test_workspace_inside_the_factory_home_refused(workspace):
+    # Other runs' artifacts and call configs live there.
+    with pytest.raises(ExecutorError, match="inside the factory home"):
+        check_workspace(config_with(), Path(workspace))
+
+
 def test_workspace_must_be_absolute():
     with pytest.raises(ExecutorError, match="absolute"):
         check_workspace(config_with(), Path("project"))
@@ -116,3 +127,65 @@ def test_local_executor_refuses_a_project_with_hidden_paths(tmp_path):
     config = load_config(tmp_path / "ff")
     with pytest.raises(ExecutorError, match="hidden.*local"):
         executor_for(config, "rw", tmp_path / "ws")
+
+
+def test_floop_code_is_the_flow_folders_the_package_and_the_python_environment(tmp_path):
+    config = Config(home=Path("/ff"), flow_paths=[tmp_path / "a", tmp_path / "b"], opener=None)
+    assert floop_code(config) == [
+        tmp_path / "a",
+        tmp_path / "b",
+        Path(floop.__file__).parent,
+        Path(sys.prefix),
+    ]
+
+
+def test_code_in_workspace_lists_the_outermost_code_folders_inside_it(tmp_path):
+    ws = tmp_path / "ws"
+    for folder in ("flows", ".venv/lib/floop", "src/floop", "elsewhere"):
+        (ws / folder).mkdir(parents=True)
+    code = [ws / "flows", ws / ".venv", ws / ".venv" / "lib" / "floop", ws / "src" / "floop"]
+    assert code_in_workspace(ws, [*code, tmp_path / "outside"]) == [
+        ws / ".venv",
+        ws / "flows",
+        ws / "src" / "floop",
+    ]
+    assert code_in_workspace(ws / "elsewhere", code) == []
+
+
+def test_code_in_workspace_resolves_links(tmp_path):
+    (tmp_path / "ws" / "flows").mkdir(parents=True)
+    (tmp_path / "link").symlink_to(tmp_path / "ws")
+    assert code_in_workspace(tmp_path / "link", [tmp_path / "ws" / "flows"]) == [
+        (tmp_path / "ws" / "flows").resolve()
+    ]
+
+
+@pytest.mark.parametrize("inside", ["flows", "flows/toy"])
+def test_a_workspace_that_is_or_is_inside_floop_code_is_refused(tmp_path, inside):
+    (tmp_path / "flows" / "toy").mkdir(parents=True)
+    with pytest.raises(ExecutorError, match="floop's own code"):
+        code_in_workspace(tmp_path / inside, [tmp_path / "flows"])
+
+
+def local_config(tmp_path, flow_paths) -> Config:
+    (tmp_path / "ff").mkdir()
+    paths = ", ".join(f'"{p.as_posix()}"' for p in flow_paths)
+    (tmp_path / "ff" / "config.toml").write_text(
+        f'flow_paths = [{paths}]\n[isolation.rw]\nexecutor = "local"\n'
+    )
+    return load_config(tmp_path / "ff")
+
+
+def test_local_executor_refuses_a_workspace_holding_floop_code(tmp_path):
+    (tmp_path / "ws" / "flows").mkdir(parents=True)
+    config = local_config(tmp_path, [tmp_path / "ws" / "flows"])
+    # local cannot make the flow folder read-only, so an agent could change what the host runs.
+    with pytest.raises(ExecutorError, match="floop's own code.*local.*sbx"):
+        executor_for(config, "rw", tmp_path / "ws")
+
+
+def test_local_executor_allows_a_workspace_next_to_floop_code(tmp_path):
+    (tmp_path / "flows").mkdir()
+    (tmp_path / "ws").mkdir()
+    config = local_config(tmp_path, [tmp_path / "flows"])
+    assert isinstance(executor_for(config, "rw", tmp_path / "ws"), LocalExecutor)

@@ -172,6 +172,7 @@ from pydantic import BaseModel
 
 class Args(BaseModel):
     seconds: float = 1.0
+    workspace: Path
 
 
 class State(TypedDict, total=False):
@@ -180,8 +181,8 @@ class State(TypedDict, total=False):
 
 def build(ctx):
     def slow(state):
-        done = ctx.executor("local", Path.cwd()).run(
-            ["sleep", str(ctx.args.seconds)], cwd=Path.cwd()
+        done = ctx.executor("local", ctx.args.workspace).run(
+            ["sleep", str(ctx.args.seconds)], cwd=ctx.args.workspace
         )
         return {"out": str(done.returncode)}
 
@@ -193,7 +194,7 @@ def build(ctx):
 """
 
 
-def test_command_timeout_fails_the_step_and_resume_retries(ff_home, tmp_path):
+def test_command_timeout_fails_the_step_and_resume_retries(ff_home, tmp_path, workdir):
     (tmp_path / "slow").mkdir()
     (tmp_path / "slow" / "flow.py").write_text(SLOW_FLOW)
     config_file = ff_home / "config.toml"
@@ -203,7 +204,7 @@ def test_command_timeout_fails_the_step_and_resume_retries(ff_home, tmp_path):
     stderr = io.StringIO()
     with redirect_stderr(stderr):
         run_id, outcome = start_run(
-            load_config(ff_home), spec, spec.args_model(seconds=2), io.StringIO()
+            load_config(ff_home), spec, spec.args_model(seconds=2, workspace=workdir), io.StringIO()
         )
     assert outcome.status == "failed"
     assert outcome.error == "sleep timed out after 0.005 min"
