@@ -2,10 +2,12 @@
 # ABOUTME: Z and W with their progress screen, the keys shown, and r on an asleep run.
 import pytest
 
+from floop.tui.sleep_screen import SleepScreen
+
 from ..conftest import wait_for
 from .test_cli_detach import row_pid
 from .test_cli_runs import run_id_of
-from .test_tui_overview import drive, make_app, stored_status, wait_until
+from .test_tui_overview import drive, make_app, rename_table, stored_status, wait_until
 
 pytestmark = pytest.mark.e2e
 
@@ -88,5 +90,22 @@ def test_z_with_nothing_running_says_so(ff, ff_home):
         await pilot.pause()
         assert app.screen.id != "confirm"
         assert any("no running runs" in n.message for n in app._notifications)
+
+    drive(app, steps)
+
+
+def test_a_database_error_on_the_sleep_screen_shows_a_notice(ff, ff_home):
+    gated = run_id_of(ff("run", "toy", "--rounds", "1", "--alias", "gated"))
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        app.push_screen(SleepScreen("sleep", [gated]))
+        await wait_until(pilot, lambda: app.screen.id == "sleep")
+        rename_table(ff_home, "runs", "runs_away")
+        try:
+            await wait_until(pilot, lambda: any("stale" in n.message for n in app._notifications))
+            assert app.screen.id == "sleep"
+        finally:
+            rename_table(ff_home, "runs_away", "runs")
 
     drive(app, steps)

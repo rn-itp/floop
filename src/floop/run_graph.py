@@ -7,6 +7,7 @@ from typing import Literal
 from floop.context import FlowContext
 from floop.db import StepRow
 from floop.discovery import FlowSpec
+from floop.step_rows import executions
 
 START = "__start__"
 END = "__end__"
@@ -165,16 +166,6 @@ def layout(nodes: list[str], edges: list[GraphEdge]) -> list[GraphLine]:
     return lines
 
 
-def _executions(node: str, steps: list[StepRow]) -> list[list[StepRow]]:
-    """A node's step rows grouped by execution (task id; a row without one is its own)."""
-    groups: dict[object, list[StepRow]] = {}
-    for s in sorted(steps, key=lambda s: s.seq):
-        if s.node == node:
-            key = s.task_id if s.task_id is not None else ("seq", s.seq)
-            groups.setdefault(key, []).append(s)
-    return list(groups.values())
-
-
 def _mark(row: StepRow) -> str:
     if row.status in ("failed", "killed"):
         return "✗"
@@ -185,7 +176,7 @@ def _mark(row: StepRow) -> str:
 
 def round_marks(node: str, steps: list[StepRow]) -> list[str]:
     """One mark per execution of `node`: ✓ done, ● running or waiting, ✗ failed or killed."""
-    return [_mark(rows[-1]) for rows in _executions(node, steps)]
+    return [_mark(rows[-1]) for rows in executions(node, steps).values()]
 
 
 def reached(node: str, steps: list[StepRow]) -> bool:

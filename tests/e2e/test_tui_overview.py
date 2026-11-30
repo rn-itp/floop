@@ -1,6 +1,7 @@
 # ABOUTME: E2E tests for `floop tui`'s overview, driven by Textual's headless pilot on a real
 # ABOUTME: FLOOP_HOME with toy runs: tabs, counts, search, next waiting, answer, resume, delete.
 import asyncio
+import sqlite3
 import time
 
 import pytest
@@ -284,5 +285,101 @@ def test_the_answer_hint_names_the_editor(ff_home, runs, monkeypatch):
         await wait_until(pilot, lambda: app.screen.id == "answer")
         hint = str(app.screen.query_one(".hint").content)
         assert "Editor (nano): ctrl+e" in hint
+
+    drive(app, steps)
+
+
+def use_sbx_without_binary(ff_home, monkeypatch) -> None:
+    """Give the home an sbx isolation profile and a PATH on which no `sbx` is found."""
+    with (ff_home / "config.toml").open("a") as f:
+        f.write('[isolation.boxed]\nexecutor = "sbx"\n')
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+
+
+def delete_message(app) -> str:
+    return str(app.screen.query_one("#message").content)
+
+
+def test_the_delete_popup_without_sbx_installed_removes_no_sandbox(ff_home, runs, monkeypatch):
+    use_sbx_without_binary(ff_home, monkeypatch)
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("d")
+        await wait_until(pilot, lambda: app.screen.id == "confirm")
+        await wait_until(
+            pilot,
+            lambda: "Sandboxes removed with it: none" in delete_message(app),
+            explain=lambda: delete_message(app),
+        )
+
+    drive(app, steps)
+
+
+def test_the_delete_popup_says_unknown_when_the_sandboxes_cannot_be_read(
+    ff_home, runs, monkeypatch
+):
+    use_sbx_without_binary(ff_home, monkeypatch)
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        rename_table(ff_home, "run_sandboxes", "run_sandboxes_away")
+        try:
+            await pilot.press("d")
+            await wait_until(pilot, lambda: app.screen.id == "confirm")
+            await wait_until(
+                pilot,
+                lambda: "Sandboxes removed with it: unknown (" in delete_message(app),
+                explain=lambda: delete_message(app),
+            )
+            assert "no such table" in delete_message(app)
+            await pilot.press("escape")
+        finally:
+            rename_table(ff_home, "run_sandboxes_away", "run_sandboxes")
+        # After the rename back: open_db would make an empty run_sandboxes table.
+        assert stored_status(ff_home, runs["waiting"]) == "waiting"
+
+    drive(app, steps)
+
+
+def rename_table(ff_home, old: str, new: str) -> None:
+    """A real database error for the TUI's reads: the table it reads is gone for a while."""
+    conn = sqlite3.connect(ff_home / "factory.db", isolation_level=None)
+    try:
+        conn.execute(f"ALTER TABLE {old} RENAME TO {new}")
+    finally:
+        conn.close()
+
+
+def test_a_database_error_shows_a_notice_and_the_overview_goes_on(ff, ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        rename_table(ff_home, "steps", "steps_away")
+        await wait_until(
+            pilot,
+            lambda: any("stale" in n for n in notifications(app)),
+            explain=lambda: notifications(app),
+        )
+        await pilot.pause(1.5)
+        assert sum("stale" in n for n in notifications(app)) == 1  # once, not every second
+        rename_table(ff_home, "steps_away", "steps")
+        later = run_id_of(ff("run", "toy", "--rounds", "1"))
+        await wait_until(pilot, lambda: later in keys_in_table(app))
+
+    drive(app, steps)
+
+
+def test_the_overview_is_not_read_while_a_run_screen_is_on_top(ff, ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: app.screen.id == "run")
+        later = run_id_of(ff("run", "toy", "--rounds", "1"))
+        await pilot.pause(1.5)
+        assert later not in [r.run_id for r in app.rows]
+        await pilot.press("escape")
+        await wait_until(pilot, lambda: later in [r.run_id for r in app.rows], timeout=0.5)
 
     drive(app, steps)

@@ -1,6 +1,7 @@
 # ABOUTME: The TUI's sleep / wake screen: starts `floop sleep` or `floop wake` in the background
 # ABOUTME: and shows each gathered run's status live, with a progress bar, until all settled.
 import os
+import sqlite3
 import subprocess
 import threading
 import time
@@ -66,12 +67,18 @@ class SleepScreen(Screen):
         self.set_interval(REFRESH_S, self.refresh_runs)
 
     def refresh_runs(self) -> None:
+        try:
+            runs = {run_id: db.get_run(self.app.conn, run_id) for run_id in self.run_ids}
+        except sqlite3.Error as exc:
+            self.app.database_failed(exc)
+            return
+        self.app.database_ok()
         now = time.time()
         lines = Text()
         settled = 0
         skipped_refs = []
         for run_id in self.run_ids:
-            run = db.get_run(self.app.conn, run_id)
+            run = runs[run_id]
             status = "deleted" if run is None else run_display_status(run, now)
             ref = run_id if run is None else sleep_wake.ref(run)
             skipped = run_id in self.skipped

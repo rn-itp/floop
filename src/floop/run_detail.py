@@ -1,8 +1,9 @@
-# ABOUTME: The data behind the run screen's node tabs: which tabs a node has, its executions and
-# ABOUTME: their commands, state and files, and incremental readers for logs and agent traces.
+# ABOUTME: The data behind the run screen's node tabs: which tabs a node has, its executions' title,
+# ABOUTME: error, calls, commands, state and files, and incremental readers for logs and traces.
 import json
 from collections import deque
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -10,12 +11,11 @@ from floop.agents.runner import CALLS_DIR, call_stem
 from floop.agents.stream import format_trace, parse
 from floop.command_log import RUNNING, short_argv
 from floop.db import CallRow, CommandRow, StepRow
-from floop.node_state import node_rounds
-from floop.step_rows import format_duration
+from floop.run_graph import round_marks
+from floop.step_rows import SEQ_ID_PREFIX, execution_id, executions, format_duration
 
 RUN_TABS = ["log", "files", "state"]
 """The tabs of the run entry (`◆ run`)."""
-SEQ_ID_PREFIX = "seq:"
 ARTIFACTS_DIR = "artifacts"
 STATE_INLINE_WIDTH = 60
 STATE_VALUE_LINES = 40
@@ -28,20 +28,64 @@ def node_tabs(is_agent: bool, is_gate: bool) -> list[str]:
     return first + ["commands", "state", "files"]
 
 
-def executions(node: str, steps: list[StepRow]) -> list[str]:
-    """The node's executions in order, as task ids. A run whose rows have no task ids (from before
-    they were recorded) gets one `seq:<n>` id per step row of the node."""
-    task_ids = node_rounds(steps).get(node)
-    if task_ids:
-        return task_ids
-    return [f"{SEQ_ID_PREFIX}{s.seq}" for s in sorted(steps, key=lambda s: s.seq) if s.node == node]
-
-
 def commands_for(commands: list[CommandRow], task_id: str, node: str) -> list[CommandRow]:
     """The commands of one execution: by task id, or by node for a `seq:<n>` id."""
     if task_id.startswith(SEQ_ID_PREFIX):
         return [c for c in commands if c.task_id is None and c.node == node]
     return [c for c in commands if c.task_id == task_id]
+
+
+def execution_calls(calls: list[CallRow], node: str, execution: str) -> list[CallRow]:
+    """The agent calls of one execution: by task id, or every call of the node for a `seq:<n>`
+    id."""
+    if execution.startswith(SEQ_ID_PREFIX):
+        return [c for c in calls if c.node == node]
+    return [c for c in calls if c.task_id == execution]
+
+
+def open_gate(steps: list[StepRow], run_status: str) -> str | None:
+    """The execution waiting for an answer (the last `waiting` row's) while the run waits."""
+    waiting = [s for s in steps if s.status == "waiting"]
+    if run_status != "waiting" or not waiting:
+        return None
+    return execution_id(waiting[-1])
+
+
+def failure_lines(
+    steps: list[StepRow], run_status: str, error: str | None, execution: str | None
+) -> list[str]:
+    """The run's error, shown on the execution that failed (the last failed or killed row's)."""
+    if run_status not in ("failed", "dead") or execution is None:
+        return []
+    failed = [s for s in steps if s.status in ("failed", "killed")]
+    if not failed or execution_id(failed[-1]) != execution:
+        return []
+    lines = [f"error: {error}"] if error else [f"✗ {failed[-1].status}"]
+    return [*lines, "", "The run stopped here. r resumes it from the last checkpoint.", ""]
+
+
+def execution_title(
+    node: str,
+    steps: list[StepRow],
+    execution: str,
+    number: int,
+    total: int,
+    run_status: str,
+    now: float,
+) -> str:
+    """`node · round 2 of 3 · ✓ done 4.2s`; an open execution shows how long it has run, the
+    open gate how long it has waited."""
+    rows = executions(node, steps)[execution]
+    last = rows[-1]
+    if last.status == "waiting" and last is steps[-1] and run_status == "waiting":
+        since = last.ended_at or last.started_at
+        state = f"● waiting for an answer, {format_duration(now - since)}"
+    elif last.ended_at is None:
+        state = f"● {format_duration(now - last.started_at)}"
+    else:
+        mark = round_marks(node, steps)[number - 1]
+        state = f"{mark} {last.status} {format_duration(last.ended_at - rows[0].started_at)}"
+    return f"{node} · round {number} of {total} · {state}"
 
 
 def command_line(c: CommandRow, now: float) -> str:
@@ -76,6 +120,16 @@ def trace_lines(new_jsonl_lines: Iterable[str]) -> list[str]:
     """The trace of some transcript lines. `format_trace` formats each event on its own, so the
     lines can come in batches as the transcript grows."""
     return format_trace(parse(new_jsonl_lines))
+
+
+def agent_commands_in(transcript: Path) -> list[str]:
+    """The agent's Bash commands in a call's transcript (`agent_commands`); none when the file is
+    missing. Bytes that are not UTF-8 (a line cut while it is written) are replaced."""
+    try:
+        with transcript.open(encoding="utf-8", errors="replace") as f:
+            return agent_commands(parse(f))
+    except FileNotFoundError:
+        return []
 
 
 def call_path(run_dir: Path, call: CallRow) -> Path:
@@ -181,3 +235,49 @@ class Tail:
         new = [line.decode("utf-8", errors="replace").rstrip("\r") for line in complete]
         self.lines.extend(new)
         return new
+
+
+@dataclass
+class Part:
+    """Fixed lines, then the last lines of a growing file: a log, or a trace whose new lines are
+    formatted as trace lines. It keeps at most the tail's `max_lines` of them."""
+
+    fixed: list[str]
+    tail: Tail | None = None
+    is_trace: bool = False
+    formatted: deque[str] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.formatted = deque(maxlen=self.tail.lines.maxlen if self.tail else 0)
+
+    def read(self) -> bool:
+        """Read what the file has new; True when there was any."""
+        if self.tail is None:
+            return False
+        new = self.tail.read_new()
+        if new and self.is_trace:
+            self.formatted.extend(trace_lines(new))
+        return bool(new)
+
+    def lines(self) -> list[str]:
+        if self.tail is None:
+            return self.fixed
+        return self.fixed + list(self.formatted if self.is_trace else self.tail.lines)
+
+
+@dataclass
+class Source:
+    """The lines of one tab of one execution, part after part."""
+
+    parts: list[Part] = field(default_factory=list)
+
+    @classmethod
+    def of(cls, lines: list[str]) -> "Source":
+        return cls([Part(lines)])
+
+    def read(self) -> bool:
+        """Read every part; True when one of them grew."""
+        return any([part.read() for part in self.parts])
+
+    def lines(self) -> list[str]:
+        return [line for part in self.parts for line in part.lines()]

@@ -3,7 +3,7 @@
 import pytest
 
 from floop.db import StepRow
-from floop.step_rows import format_duration, format_step_rows, merge_gates
+from floop.step_rows import executions, format_duration, format_step_rows, merge_gates
 
 pytestmark = pytest.mark.unit
 
@@ -129,3 +129,28 @@ def test_lines_end_with_the_keys_the_execution_wrote():
         "    5  noop                     1.0s  done",
         "    6  old                      1.0s  done",
     ]
+
+
+def test_executions_group_rows_by_task_id_in_order():
+    steps = [
+        step(1, "a", 0, 1, "waiting", "t1"),
+        step(2, "b", 1, 2, "done", "t2"),
+        step(3, "a", 2, 3, "done", "t1"),
+        step(4, "a", 3, 4, "failed", "t3"),
+    ]
+    found = executions("a", steps)
+    assert list(found) == ["t1", "t3"]
+    assert [s.seq for s in found["t1"]] == [1, 3]
+
+
+def test_executions_give_a_row_without_a_task_id_its_own_seq_id():
+    steps = [
+        step(3, "a", 2, 3, "done"),
+        step(1, "a", 0, 1, "done", "t1"),
+        step(2, "b", 1, 2, "done"),
+    ]
+    assert list(executions("a", steps)) == ["t1", "seq:3"]
+
+
+def test_executions_of_an_unknown_node_are_empty():
+    assert executions("x", [step(1, "a", 0, 1, "done", "t1")]) == {}

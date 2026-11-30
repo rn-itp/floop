@@ -1,5 +1,5 @@
 # ABOUTME: E2E tests for `floop graph`: the edge list plus Mermaid text, and --open writing
-# ABOUTME: a local HTML page and handing it to the configured opener (`true` in tests).
+# ABOUTME: a local HTML page (with mermaid.js next to it) and handing it to the opener (`true`).
 from pathlib import Path
 
 import pytest
@@ -19,6 +19,7 @@ def test_graph_open_writes_page(ff, ff_home):
     assert page == ff_home / "graphs" / "toy.html"
     assert page.is_file()
     assert "mermaid.initialize" in page.read_text()
+    assert (page.parent / "mermaid.min.js").is_file()
 
 
 def test_graph_unknown_flow(ff):

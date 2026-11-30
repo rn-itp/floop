@@ -1,8 +1,11 @@
 # ABOUTME: The `floop tui` overview: Needs attention / All runs tables refreshed from factory.db
 # ABOUTME: every second, title counts, the summary strip, and keys that start floop commands.
 import os
+import sqlite3
 import subprocess
 import time
+from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass
 
 from rich.text import Text
@@ -15,9 +18,12 @@ from textual.widgets import DataTable, Input, Static
 from floop import db, deletion, engine
 from floop.config import Config
 from floop.discovery import FlowError
+from floop.executor import ExecutorError
 from floop.gate_form import delete_argv, form_fields, respond_argv, resume_argv
 from floop.overview import (
     SORT_KEYS,
+    STATUS_MARKS,
+    STATUS_ORDER,
     OverviewRow,
     Summary,
     ago,
@@ -31,7 +37,7 @@ from floop.overview import (
     sort_rows,
     status_text,
     summarise,
-    title_counts,
+    title_text,
 )
 from floop.run_status import run_display_status
 from floop.tui.popups import ALL, AnswerScreen, ConfirmScreen, FilterScreen, HelpScreen
@@ -52,7 +58,6 @@ COLUMNS = (
     ("cost", "COST"),
 )
 RIGHT_ALIGNED = ("updated", "rnd", "time", "cost")
-STATUSES = ("waiting", "running", "failed", "dead", "asleep", "done")
 # All runs' age filter: label → seconds (None: any age). The summary strip covers the same period.
 AGES = {"1d": 86400.0, "7d": 7 * 86400.0, "30d": 30 * 86400.0, ALL: None}
 PERIOD_TITLES = {"1d": "Last day", "7d": "Last 7 days", "30d": "Last 30 days", ALL: "All time"}
@@ -96,8 +101,10 @@ def cells(row: OverviewRow, now: float) -> tuple[Text, ...]:
 
 def summary_text(s: Summary) -> str:
     cost = "-" if s.cost is None else f"${s.cost:.2f}"
+    marks = STATUS_MARKS
     first = (
-        f"runs {s.runs} (✓ {s.done} ✗ {s.failed} ● {s.waiting})   "
+        f"runs {s.runs} ({marks['done']} {s.done} {marks['failed']} {s.failed} "
+        f"{marks['waiting']} {s.waiting})   "
         f"agent time {short_duration(s.agent_time_s)}   cost {cost}   "
         f"gates answered {s.gates_answered}"
     )
@@ -199,6 +206,8 @@ class FloopApp(App):
         self.steps: dict = {}
         self.calls: dict = {}
         self.shown: dict[str, tuple[Text, ...]] = {}
+        self.stale = False
+        """A database read failed; the data shown is from before it."""
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="titlebar"):
@@ -219,19 +228,46 @@ class FloopApp(App):
     def on_mount(self) -> None:
         self.reload()
         self.set_interval(REFRESH_S, self.reload)
+        self.screen_change_signal.subscribe(self, self.screen_changed)
         self.query_one("#runs").focus()
+
+    def screen_changed(self, screen) -> None:
+        if self.overview_shown():
+            self.reload()
 
     def on_unmount(self) -> None:
         self.conn.close()
 
     # Data
 
+    def overview_shown(self) -> bool:
+        """No other screen (a run, a popup) is on top of the overview."""
+        return len(self.screen_stack) == 1
+
     def reload(self) -> None:
+        """Read every run and show the overview; skipped while another screen is on top (it is
+        read again when the overview shows)."""
+        if not self.overview_shown():
+            return
         now = time.time()
-        self.rows, self.steps, self.calls = load_rows(
-            self.conn, now, lambda r: run_display_status(r, now)
-        )
+        try:
+            self.rows, self.steps, self.calls = load_rows(
+                self.conn, now, lambda r: run_display_status(r, now)
+            )
+        except sqlite3.Error as exc:
+            self.database_failed(exc)
+            return
+        self.database_ok()
         self.render_all(now)
+
+    def database_failed(self, exc: sqlite3.Error) -> None:
+        """Say once that the data shown is stale; the next good read clears it."""
+        if not self.stale:
+            self.stale = True
+            self.notify(f"database error, the data shown is stale: {exc}", severity="warning")
+
+    def database_ok(self) -> None:
+        self.stale = False
 
     def visible(self, now: float) -> list[OverviewRow]:
         f = self.filters
@@ -251,15 +287,7 @@ class FloopApp(App):
     def render_all(self, now: float) -> None:
         rows = self.visible(now)
         self.fill_table(rows, now)
-        counts = title_counts(self.rows)
-        parts = [
-            f"● {counts['waiting']} waiting",
-            f"▶ {counts['running']} running",
-            f"✗ {counts['failed']} failed",
-        ]
-        if counts["asleep"]:
-            parts.append(f"z {counts['asleep']} asleep")
-        self.query_one("#counts", Static).update("  ".join(parts))
+        self.query_one("#counts", Static).update(title_text(self.rows))
         self.query_one("#keys", Static).update(self.keys_text())
         attention = len(needs_attention(self.rows))
         all_runs = len(filter_rows(self.rows, None, None, AGES[self.filters.age], "", now))
@@ -356,8 +384,10 @@ class FloopApp(App):
         self.push_screen(RunScreen(event.row_key.value))
 
     def next_waiting_after(self, run_id: str) -> str | None:
-        """The waiting run after `run_id` in Needs attention's order (wrapping), not itself."""
-        waiting = [r.run_id for r in needs_attention(self.rows) if r.status == "waiting"]
+        """The waiting run after `run_id` in Needs attention's order (wrapping), not itself.
+        Read from the runs table, as the overview's rows are not read while a run is shown."""
+        runs = [r for r in db.list_runs(self.conn) if r.status == "waiting"]
+        waiting = [r.id for r in sorted(runs, key=lambda r: r.updated_at)]
         if run_id in waiting:
             i = waiting.index(run_id)
             waiting = waiting[i + 1 :] + waiting[:i]
@@ -406,7 +436,7 @@ class FloopApp(App):
                 self.tab = ALL_RUNS
                 self.render_all(time.time())
 
-        self.push_screen(FilterScreen(flows, [ALL, *STATUSES], list(AGES), current), apply)
+        self.push_screen(FilterScreen(flows, [ALL, *STATUS_ORDER], list(AGES), current), apply)
 
     def action_sort(self) -> None:
         keys = list(SORT_KEYS)
@@ -507,23 +537,49 @@ class FloopApp(App):
                 f"{ref} is running; stop it with: floop delete {ref} --force", severity="warning"
             )
             return
-        sandboxes = deletion.sandboxes_for_delete(self.config, self.conn, [row.run_id])
-        removed = ", ".join(sandboxes) if sandboxes else "none"
-        message = (
-            f"Delete {ref} ({row.run_id}, {row.status})?\n"
-            f"Its folder, database rows and checkpoints go, as if it never existed.\n"
-            f"Sandboxes removed with it: {removed}"
-        )
-        self.confirm("Delete run", message, delete_argv(row.run_id), f"delete {ref}", confirmed)
 
-    def confirm(self, title: str, message: str, argv: list[str], what: str, confirmed=None) -> None:
+        def message(removed: str) -> str:
+            return (
+                f"Delete {ref} ({row.run_id}, {row.status})?\n"
+                f"Its folder, database rows and checkpoints go, as if it never existed.\n"
+                f"Sandboxes removed with it: {removed}"
+            )
+
+        screen = self.confirm(
+            "Delete run", message("checking…"), delete_argv(row.run_id), f"delete {ref}", confirmed
+        )
+        self.find_sandboxes(row.run_id, lambda removed: screen.set_message(message(removed)))
+
+    @work(thread=True)
+    def find_sandboxes(self, run_id: str, show: Callable[[str], None]) -> None:
+        """The sandboxes a delete of the run removes, found off the UI thread (`sbx ls` can be
+        slow); `unknown` when sbx or the database fails."""
+        try:
+            with closing(sqlite3.connect(engine.db_path(self.config), timeout=30)) as conn:
+                sandboxes = deletion.sandboxes_for_delete(self.config, conn, [run_id])
+            removed = ", ".join(sandboxes) if sandboxes else "none"
+        except (
+            ExecutorError,
+            subprocess.SubprocessError,
+            ValueError,
+            OSError,
+            sqlite3.Error,
+        ) as exc:
+            removed = f"unknown ({exc})"
+        self.call_from_thread(show, removed)
+
+    def confirm(
+        self, title: str, message: str, argv: list[str], what: str, confirmed=None
+    ) -> ConfirmScreen:
         def chosen(yes: bool | None) -> None:
             if yes:
                 self.start_command(argv, what)
                 if confirmed is not None:
                     confirmed()
 
-        self.push_screen(ConfirmScreen(title, message), chosen)
+        screen = ConfirmScreen(title, message)
+        self.push_screen(screen, chosen)
+        return screen
 
     def start_command(self, argv: list[str], what: str) -> None:
         self.notify(f"{what}: started")
