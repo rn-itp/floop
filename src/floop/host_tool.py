@@ -1,5 +1,5 @@
 # ABOUTME: Trusted host tools: runs a command listed in config.toml's host_tools on the host (never
-# ABOUTME: project code), resolved from absolute PATH entries, with git hooks and fsmonitor off.
+# ABOUTME: project code), resolved from absolute PATH entries outside the projects, git hooks off.
 import os
 import shutil
 from collections.abc import Mapping, Sequence
@@ -8,8 +8,7 @@ from pathlib import Path
 from floop.command_log import HOST, CommandLog
 from floop.config import Config
 from floop.executor import Completed, ExecutorError, run_captured
-
-GIT_SAFETY = (("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"))
+from floop.git import GIT_SAFETY
 
 
 def check_allowed(host_tools: Sequence[str], argv: Sequence[str]) -> None:
@@ -22,9 +21,19 @@ def check_allowed(host_tools: Sequence[str], argv: Sequence[str]) -> None:
         )
 
 
-def safe_path(path: str) -> str:
-    """PATH without relative entries (`.`, empty, `bin`): a file in a worktree is never a tool."""
-    return os.pathsep.join(p for p in path.split(os.pathsep) if p and os.path.isabs(p))
+def safe_path(path: str, untrusted: Sequence[Path] = ()) -> str:
+    """PATH without relative entries (`.`, empty, `bin`) and without entries inside an
+    `untrusted` folder (the cwd, the projects; direnv or mise add `<repo>/bin`): a file an agent
+    wrote into a project is never a tool."""
+    folders = [u.resolve() for u in untrusted]
+
+    def trusted(entry: str) -> bool:
+        if not entry or not os.path.isabs(entry):
+            return False
+        resolved = Path(entry).resolve()
+        return not any(resolved.is_relative_to(folder) for folder in folders)
+
+    return os.pathsep.join(p for p in path.split(os.pathsep) if trusted(p))
 
 
 def host_env(base: Mapping[str, str], extra: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -41,8 +50,16 @@ def host_env(base: Mapping[str, str], extra: Mapping[str, str] | None = None) ->
     return env
 
 
-def resolve(name: str, path: str) -> str:
-    found = shutil.which(name, path=safe_path(path))
+def untrusted_folders(cwd: Path, projects: Sequence[Path], home: Path) -> list[Path]:
+    """Folders whose PATH entries are skipped: the projects, and `cwd` unless it is `$HOME` or
+    above (`/` as cwd would otherwise drop every entry)."""
+    if home.is_relative_to(cwd):
+        return list(projects)
+    return [*projects, cwd]
+
+
+def resolve(name: str, path: str, untrusted: Sequence[Path] = ()) -> str:
+    found = shutil.which(name, path=safe_path(path, untrusted))
     if found is None:
         raise ExecutorError(f"host tool `{name}` was not found on PATH")
     return found
@@ -58,9 +75,10 @@ def run_host_tool(
     timeout: float | None = None,
 ) -> Completed:
     check_allowed(config.host_tools, argv)
-    program = resolve(argv[0], os.environ.get("PATH", os.defpath))
     if not cwd.is_absolute() or not cwd.is_dir():
         raise ExecutorError(f"host tool cwd {cwd} must be an existing absolute folder")
+    untrusted = untrusted_folders(cwd.resolve(), list(config.projects), Path.home().resolve())
+    program = resolve(argv[0], os.environ.get("PATH", os.defpath), untrusted)
     limit = config.command_timeout_min * 60 if timeout is None else timeout
     record = commands.start(argv, cwd, HOST) if commands is not None else None
     return run_captured(

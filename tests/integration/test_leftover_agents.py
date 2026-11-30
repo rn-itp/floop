@@ -52,6 +52,17 @@ def test_leaves_other_processes_alone(tmp_path):
         leader.wait()
 
 
+def test_a_claude_started_long_after_the_call_is_left_alone(tmp_path):
+    started_at = time.time() - 120
+    leader, child = start_group(tmp_path, "claude-later.sh")
+    try:
+        assert not kill_leftover_agent(leader.pid, started_at)
+        assert leader.poll() is None and not gone(child)
+    finally:
+        os.killpg(leader.pid, signal.SIGKILL)
+        leader.wait()
+
+
 def test_dead_pid_is_ignored(tmp_path):
     done = subprocess.run(["true"])
     assert done.returncode == 0

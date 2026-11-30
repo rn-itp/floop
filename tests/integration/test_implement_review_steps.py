@@ -152,6 +152,27 @@ def test_exclude_not_written_when_already_gitignored(project):
     assert "/.worktrees/" not in (project / ".git" / "info" / "exclude").read_text()
 
 
+def test_exclude_is_appended_through_the_executor(project, tmp_path):
+    home = tmp_path / "ff-home"
+    (home / "runs" / "r1").mkdir(parents=True)
+    log = CommandLog(Config(home=home, flow_paths=[], opener=None), "r1", home / "runs" / "r1")
+    ex = LocalExecutor(commands=log)
+    steps.create_worktree(ex, project, project / ".worktrees" / "run-1", "floop/K-1", "main")
+    argvs = [row.argv for row in db.list_commands(db.open_db(home / "factory.db"), "r1")]
+    assert any(argv[:2] == ["sh", "-c"] and argv[-1] == ".worktrees" for argv in argvs)
+
+
+def test_a_symlinked_exclude_is_refused_and_its_target_untouched(project):
+    target = project.parent / "victim"
+    target.write_text("keep\n")
+    exclude = project / ".git" / "info" / "exclude"
+    exclude.unlink()
+    exclude.symlink_to(target)
+    with pytest.raises(steps.WorktreeError, match="symbolic link"):
+        steps.create_worktree(EX, project, project / ".worktrees" / "run-1", "floop/K-1", "main")
+    assert target.read_text() == "keep\n"
+
+
 def test_diff_ignores_external_diff_from_repo_config(project):
     marker = project.parent / "ext-diff-ran"
     script = project.parent / "ext.sh"

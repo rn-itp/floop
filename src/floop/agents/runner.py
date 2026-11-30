@@ -459,14 +459,27 @@ class AgentRunner:
         return self._local.conn
 
 
+# `ps` reports whole seconds, so a start up to two seconds before the call still matches.
+_STARTED_BEFORE_S = 2
+# The process starts after the call's row, its files and (sbx) their copy into the sandbox; a
+# claude started later (an interactive session after the crash) is not the agent.
+_STARTED_AFTER_S = 30
+
+
+def is_leftover_agent(command: str, leader: bool, started: float, started_at: float) -> bool:
+    """Whether a live process is the agent of a call that started at `started_at` and not a
+    reused pid: a group leader whose command names claude, started around the call's start."""
+    in_window = started_at - _STARTED_BEFORE_S <= started <= started_at + _STARTED_AFTER_S
+    return "claude" in command and leader and in_window
+
+
 def kill_leftover_agent(pid: int, started_at: float) -> bool:
     """Kill the process group of an agent call (started at `started_at`) left over from a
     crashed run. True if something was killed.
 
     If `pid` is gone, its group may still hold the agent's children; a group id cannot be
     reused while the group exists, so killing it is safe. If `pid` is alive, it must be our
-    agent and not a reused pid: a group leader whose command names claude, started no earlier
-    than the call."""
+    agent and not a reused pid (`is_leftover_agent`)."""
     ps = subprocess.run(
         ["ps", "-o", "etime=,command=", "-p", str(pid)], capture_output=True, text=True
     )
@@ -477,8 +490,7 @@ def kill_leftover_agent(pid: int, started_at: float) -> bool:
             leader = os.getpgid(pid) == pid
         except ProcessLookupError:
             return False
-        # `ps` reports whole seconds, so allow two seconds of slack.
-        if "claude" not in command or not leader or started < started_at - 2:
+        if not is_leftover_agent(command, leader, started, started_at):
             return False
     try:
         os.killpg(pid, signal.SIGKILL)

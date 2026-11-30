@@ -1,11 +1,12 @@
 # ABOUTME: Integration tests for git through an executor on a real temp repo: repo hooks and
-# ABOUTME: fsmonitor never run, failures raise GitError with git's message.
+# ABOUTME: fsmonitor never run, failures raise GitError, host_git_config reads only global config.
 import subprocess
 
 import pytest
 
 from floop.executor import LocalExecutor
 from floop.git import GitError, run_git
+from floop.sbx import host_git_config
 
 pytestmark = pytest.mark.integration
 
@@ -53,3 +54,10 @@ def test_failure_raises_with_git_message(repo):
 
 def test_check_false_returns_failure(repo):
     assert run_git(LocalExecutor(), repo, "checkout", "nope", check=False).returncode != 0
+
+
+def test_host_git_config_reads_the_global_config_not_the_repos(repo, tmp_path, monkeypatch):
+    (tmp_path / "global").write_text("[user]\n\tname = Global Name\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "global"))
+    assert host_git_config(repo, "user.name") == "Global Name"
+    assert host_git_config(repo, "user.email") is None
