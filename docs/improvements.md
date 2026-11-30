@@ -36,6 +36,41 @@ reviews.
 
 ## Factory
 
+- **Open a run's files from the TUI.** The `files` tabs (run and node) list artifacts as
+  plain text; reading one means copying the path to another terminal. Make the list selectable:
+  `enter` opens the file by type. HTML (plan pages) with the `opener` (`config.toml`, default
+  `open` / `xdg-open`, as `graph --open` and the run screen's graph view already do); text
+  (`.md`, `.txt`, `.patch`, `.log`, `.json`, `.mdx`) in `$EDITOR` (fall back to `vim`), with
+  the TUI suspended (`App.suspend()`) and restored after the editor exits. Also for a gate's
+  page from the gate form. A small first step towards "Read the review page in the TUI" below;
+  open the file read-only (`vim -R`, or `view`) so an artifact (write-once) is not changed by
+  accident.
+- **See and run flows from the TUI.** Today the TUI shows runs only; seeing which flows exist,
+  their arguments and their graph, and starting a run, means the CLI (`floop list`,
+  `floop graph`, `floop run`). Add a flows screen (a key from the overview, e.g. `f`):
+  - One row per flow from `flow_paths` (name, folder, the `Args` docstring), as `floop list`.
+    A flow that does not load shows its error instead of disappearing.
+  - `enter` on a flow shows its graph with the run screen's graph list (and the Mermaid view),
+    without a run, like `floop graph`.
+  - `n` starts a run: a form built from the flow's `Args` model (descriptions as help,
+    defaults filled in, `Literal` as a choice, `bool` as a toggle, required fields first),
+    validated by the model before the start. It starts detached (as `run --detach`) and
+    opens the new run's run screen. Reuse the gate form's model-to-form code.
+  - The run inherits the TUI's environment, like `floop run` from the same terminal.
+- **A better logo.** Today the TUI header shows `fl∞p` (`tui/app.py`, `#logo`). The `∞` says
+  "loops forever", but a floop run ends, at a gate or with a PR. Candidates (pick one, then use it
+  in the TUI header, `floop --help` and the README):
+  - **Two-tone `oo`**: plain `floop`, with the first `o` in the "implement" colour and the
+    second in the "review" colour (two sides of one loop). Needs no special glyph, so it works in
+    every terminal; true colour in Ghostty, 16-colour fallback.
+  - **A mark as the `oo`**: `fl●○p`, the TUI's `●` (running) next to an empty `○` (next). It
+    reads as "this step, then the next".
+  - **Box-drawing wordmark** for the README and the empty overview screen (3 lines):
+    ```
+    ┌─╴╷  ╭─╮╭─╮┌─╮
+    ├╴ │  │ ││ │├─╯
+    ╵  └─╴╰─╯╰─╯╵
+    ```
 - **`docker` executor** (needed on WSL if sbx does not run there).
 - **Network rules per isolation profile** (e.g. `network_deny = [...]`, applied with
   `sbx create --deny-network`, which can only narrow the global policy). Today every sandbox

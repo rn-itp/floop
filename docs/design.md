@@ -263,7 +263,9 @@ a missing opener (`g`) or editor (`ctrl+e`) is a notification too.
   graph as a list built from the flow's `get_graph()` (loaded from the run's `flow_dir`; a flow
   that cannot load shows the nodes the run went through): nodes in a depth-first order (after a
   node comes its successors along the chain before a sibling starts, so each chain is one block;
-  a node is always after its forward predecessors, a depth-first walk finds the back edges), a
+  a node is always after its forward predecessors, a depth-first walk finds the back edges;
+  siblings follow the order of `get_graph().nodes`, the flow's `add_node` order, as LangGraph
+  sorts a node's conditional edges by name: a flow declares its nodes in run order), a
   back edge drawn as a bracket from its target to its source with a `↺ source → target` line, one
   bracket column per loop (two at most: the innermost loop has the inner column, the others share
   the outer one), in the sibling column the targets of a fan-out of unconditional edges as
