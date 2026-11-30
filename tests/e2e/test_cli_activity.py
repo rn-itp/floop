@@ -5,13 +5,13 @@ import shutil
 import signal
 import subprocess
 import sys
-import time
 
 import pytest
 
 from floop import db
 
-from ..conftest import REPO
+from ..conftest import REPO, wait_for
+from .cli_support import run_id_in
 
 pytestmark = pytest.mark.e2e
 
@@ -19,16 +19,6 @@ PROMPT = (
     "Run the shell command `sleep 8` with the Bash tool and wait for it. "
     "Then put the word $word in the word field.\n"
 )
-
-
-def wait_for(check, timeout=90.0):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        value = check()
-        if value:
-            return value
-        time.sleep(0.5)
-    raise AssertionError("condition not met in time")
 
 
 def row_of(ff, run_id: str) -> str:
@@ -69,8 +59,8 @@ def test_status_and_show_report_the_running_agent(ff, ff_home, tmp_path, workdir
     conn = db.open_db(ff_home / "factory.db")
     agent_pid = None
     try:
-        run_id = proc.stdout.readline().split()[1]
-        shown = wait_for(lambda: show_with(ff, run_id, "Bash: sleep 8"))
+        run_id = run_id_in(proc.stdout.readline())
+        shown = wait_for(lambda: show_with(ff, run_id, "Bash: sleep 8"), 90, 0.5)
         assert "ask r1, " in shown
         running = row_of(ff, run_id)
         assert " running " in running
@@ -79,7 +69,7 @@ def test_status_and_show_report_the_running_agent(ff, ff_home, tmp_path, workdir
         agent_pid = db.list_calls(conn, run_id)[-1].pid
         os.kill(proc.pid, signal.SIGKILL)
         proc.wait()
-        dead = wait_for(lambda: row_with(ff, run_id, " dead "))
+        dead = wait_for(lambda: row_with(ff, run_id, " dead "), 90, 0.5)
         assert "Bash: sleep 8" not in dead
         assert "Bash: sleep 8" in ff("show", run_id).stdout
     finally:

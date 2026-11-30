@@ -10,7 +10,7 @@ from floop.config import Config
 from floop.executor import ExecutorTimeout, LocalExecutor
 from floop.git import run_git
 
-from ..unit.implement_review import flow_module
+from ..flow_support import flow_module
 
 pytestmark = pytest.mark.integration
 

@@ -1,7 +1,6 @@
 # ABOUTME: E2E tests (no LLM) for `floop delete`, the CLI as a subprocess on the toy flow:
 # ABOUTME: a waiting run is deleted or kept by the answer; a running one needs --force.
 import os
-import re
 import sqlite3
 import subprocess
 import sys
@@ -11,11 +10,9 @@ import pytest
 
 from floop import db
 
+from .cli_support import run_id_in, run_id_of
+
 pytestmark = pytest.mark.e2e
-
-
-def run_id_of(stdout):
-    return re.search(r"^run (\S+)", stdout, re.M).group(1)
 
 
 def listed(ff):
@@ -23,7 +20,7 @@ def listed(ff):
 
 
 def test_delete_a_waiting_run(ff, ff_home):
-    run_id = run_id_of(ff("run", "toy").stdout)
+    run_id = run_id_of(ff("run", "toy"))
     done = ff("delete", run_id, "--yes")
     assert done.stdout.endswith("deleted 1 run(s)\n")
     assert run_id not in listed(ff)
@@ -33,7 +30,7 @@ def test_delete_a_waiting_run(ff, ff_home):
 
 
 def test_answering_no_keeps_the_run(ff, ff_home):
-    run_id = run_id_of(ff("run", "toy").stdout)
+    run_id = run_id_of(ff("run", "toy"))
     refused = ff("delete", run_id, input="n\n", check=False)
     assert refused.returncode == 1
     assert "delete this run? [y/N]" in refused.stdout
@@ -42,7 +39,7 @@ def test_answering_no_keeps_the_run(ff, ff_home):
 
 
 def test_answering_yes_deletes(ff):
-    run_id = run_id_of(ff("run", "toy").stdout)
+    run_id = run_id_of(ff("run", "toy"))
     ff("delete", run_id, input="y\n")
     assert run_id not in listed(ff)
 
@@ -62,7 +59,7 @@ def test_a_running_run_needs_force(ff, ff_home):
         text=True,
     )
     try:
-        run_id = run_id_of(proc.stdout.readline())
+        run_id = run_id_in(proc.stdout.readline())
         deadline = time.monotonic() + 30
         while "running" not in listed(ff):
             assert time.monotonic() < deadline
@@ -85,7 +82,7 @@ def test_a_running_run_needs_force(ff, ff_home):
 
 
 def test_a_dead_runs_open_agent_call_is_killed(ff, ff_home, tmp_path):
-    run_id = run_id_of(ff("run", "toy").stdout)
+    run_id = run_id_of(ff("run", "toy"))
     script = tmp_path / "claude-agent.sh"
     script.write_text("#!/bin/sh\nsleep 30 &\nwait\n")
     script.chmod(0o755)
@@ -111,7 +108,7 @@ def break_flow_dir(ff_home, run_id, tmp_path):
 
 
 def test_an_unloadable_flow_refuses_without_force(ff, ff_home, tmp_path):
-    run_id = run_id_of(ff("run", "toy").stdout)
+    run_id = run_id_of(ff("run", "toy"))
     break_flow_dir(ff_home, run_id, tmp_path)
     refused = ff("delete", run_id, "--yes", check=False)
     assert refused.returncode == 1
@@ -120,7 +117,7 @@ def test_an_unloadable_flow_refuses_without_force(ff, ff_home, tmp_path):
 
 
 def test_an_unloadable_flow_is_deleted_with_force_and_a_warning(ff, ff_home, tmp_path):
-    run_id = run_id_of(ff("run", "toy").stdout)
+    run_id = run_id_of(ff("run", "toy"))
     break_flow_dir(ff_home, run_id, tmp_path)
     done = ff("delete", run_id, "--yes", "--force")
     assert done.stdout.endswith("deleted 1 run(s)\n")
@@ -130,7 +127,7 @@ def test_an_unloadable_flow_is_deleted_with_force_and_a_warning(ff, ff_home, tmp
 
 
 def finished(ff):
-    run_id = run_id_of(ff("run", "toy").stdout)
+    run_id = run_id_of(ff("run", "toy"))
     ff("respond", run_id, "--set", "decision=approve")
     return run_id
 
@@ -145,7 +142,7 @@ def age(ff_home, run_id, days):
 
 
 def test_several_ids_are_deleted_at_once(ff, ff_home):
-    ids = [run_id_of(ff("run", "toy").stdout) for _ in range(3)]
+    ids = [run_id_of(ff("run", "toy")) for _ in range(3)]
     done = ff("delete", ids[0], ids[1], input="y\n")
     assert "2 run(s) to delete" in done.stdout
     assert "delete these 2 runs? [y/N]" in done.stdout
@@ -154,7 +151,7 @@ def test_several_ids_are_deleted_at_once(ff, ff_home):
 
 
 def test_an_unknown_id_among_several_deletes_nothing(ff):
-    run_id = run_id_of(ff("run", "toy").stdout)
+    run_id = run_id_of(ff("run", "toy"))
     result = ff("delete", run_id, "nope", "--yes", check=False)
     assert result.returncode == 1 and "no run nope" in result.stderr
     assert run_id in listed(ff)
@@ -171,7 +168,7 @@ def test_older_than_dry_run_lists_and_changes_nothing(ff, ff_home):
 
 def test_older_than_deletes_only_old_done_runs(ff, ff_home):
     old, recent = finished(ff), finished(ff)
-    waiting = run_id_of(ff("run", "toy").stdout)
+    waiting = run_id_of(ff("run", "toy"))
     age(ff_home, old, 40)
     age(ff_home, waiting, 40)
     done = ff("delete", "--older-than", "30d", "--yes")
@@ -211,7 +208,7 @@ def test_sandboxes_dry_run_prints_nothing_to_remove(ff):
 
 
 def test_sandboxes_with_ids_deletes_the_runs(ff):
-    run_id = run_id_of(ff("run", "toy").stdout)
+    run_id = run_id_of(ff("run", "toy"))
     done = ff("delete", run_id, "--sandboxes", "--yes")
     assert done.stdout.endswith("deleted 1 run(s)\n")
     assert run_id not in listed(ff)

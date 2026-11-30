@@ -17,7 +17,7 @@ from floop.engine import start_run
 from floop.executor import LocalExecutor
 from floop.git import GitError, run_git
 
-from ..unit.implement_review import flow_module
+from ..flow_support import flow_module
 
 pytestmark = pytest.mark.integration
 
@@ -162,9 +162,41 @@ def test_implement_review_hook_removes_a_dirty_worktree_and_keeps_the_branch(con
     assert "floop/K-1" in run_git(EX, project, "branch", "--list", "floop/K-1").stdout
 
 
-@pytest.mark.parametrize("state", [{}, {"project": "/nowhere", "worktree": "/nowhere/wt"}])
-def test_implement_review_hook_does_nothing_without_a_worktree(config, state):
-    review_flow.delete(hook_ctx(config), state)
+def project_snapshot(project):
+    """The branches, worktrees and working-tree changes of a project, to compare before/after."""
+    return [
+        run_git(EX, project, *args).stdout
+        for args in (
+            ["for-each-ref", "--format=%(refname) %(objectname)"],
+            ["worktree", "list", "--porcelain"],
+            ["status", "--porcelain", "--untracked-files=all"],
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        lambda project: {},
+        lambda project: {"project": str(project)},
+        lambda project: {"project": str(project), "worktree": str(project / ".worktrees/r1")},
+        lambda project: {"project": "/nowhere", "worktree": "/nowhere/wt"},
+    ],
+    ids=["empty", "no-worktree", "missing-worktree", "missing-project"],
+)
+def test_implement_review_hook_does_nothing_without_a_worktree(config, project, state):
+    # Another run's worktree and branch, and an uncommitted edit: none of it may change.
+    steps.create_worktree(EX, project, project / ".worktrees" / "r0", "floop/K-0", "main")
+    (project / ".worktrees" / "r0" / "wip.txt").write_text("other run\n")
+    (project / "README.md").write_text("local edit\n")
+    before = project_snapshot(project)
+    assert "floop/K-0" in before[0] and "wip.txt" not in before[2]
+
+    review_flow.delete(hook_ctx(config), state(project))
+
+    assert project_snapshot(project) == before
+    assert (project / ".worktrees" / "r0" / "wip.txt").read_text() == "other run\n"
+    assert (project / "README.md").read_text() == "local edit\n"
 
 
 def test_implement_review_hook_raises_when_the_worktree_cannot_be_removed(config, project):

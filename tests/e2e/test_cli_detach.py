@@ -9,16 +9,16 @@ import pytest
 from floop import db
 
 from ..conftest import pid_alive, wait_for
-from .test_cli_runs import alias_of, run_id_of, status_of
+from .cli_support import alias_of, row_pid, run_id_of, status_of
 
 pytestmark = pytest.mark.e2e
 
 
-def row_pid(ff_home, run_id):
+def in_node(ff_home, run_id, node) -> bool:
+    """The run has started a step of `node`."""
     conn = db.open_db(ff_home / "factory.db")
     try:
-        run = db.get_run(conn, run_id)
-        return run.pid if run else None
+        return any(step.node == node for step in db.list_steps(conn, run_id))
     finally:
         conn.close()
 
@@ -63,7 +63,8 @@ def test_resume_detach_continues_a_dead_run(ff, ff_home, background):
     run_id = run_id_of(result)
     pid = row_pid(ff_home, run_id)
     background.append(pid)
-    time.sleep(1)
+    # Kill it while the toy's first `step` sleeps, after `start` is checkpointed.
+    wait_for(lambda: in_node(ff_home, run_id, "step"))
     os.kill(pid, signal.SIGKILL)
     wait_for(lambda: status_of(ff, run_id) == "dead")
     resumed = ff("resume", run_id, "--detach")

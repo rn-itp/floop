@@ -11,8 +11,9 @@ from ..sbx_support import (
     sandboxes_mounting,
     sbx_isolation_toml,
 )
+from .cli_support import run_id_of
 
-pytestmark = [pytest.mark.demo, pytest.mark.sbx]
+pytestmark = [pytest.mark.e2e, pytest.mark.demo, pytest.mark.sbx]
 
 PLAN = """# LIB-1: count a member's active loans
 
@@ -23,12 +24,6 @@ number of active loans of that member (`COUNT 0` when there are none).
 - Update the ABOUTME comment of `LibraryCli` to list the new command.
 """
 NOTE = "Also print ERROR unknown member <id> for count on a member that does not exist."
-
-
-def run_id_of(result) -> str:
-    first = result.stdout.splitlines()[0]
-    assert first.startswith("run ")
-    return first.split()[1]
 
 
 def git(repo, *args) -> str:

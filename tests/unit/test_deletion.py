@@ -16,6 +16,8 @@ from floop.deletion import (
 )
 from floop.run_status import StatusRow
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("status", ["waiting", "done", "failed", "dead"])
 def test_only_a_running_run_needs_force(status):

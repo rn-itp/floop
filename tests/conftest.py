@@ -1,5 +1,5 @@
-# ABOUTME: Shared pytest fixtures: an isolated factory home (FLOOP_HOME) per test, a helper that
-# ABOUTME: runs the real floop CLI in a subprocess against it, and cleanup of detached processes.
+# ABOUTME: Shared pytest setup: a tier-marker check, an isolated factory home (FLOOP_HOME) per
+# ABOUTME: test, the real floop CLI against it, process and polling helpers, detached cleanup.
 import os
 import signal
 import subprocess
@@ -11,6 +11,25 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
+
+TIERS = ("unit", "integration", "e2e")
+
+
+def untiered(items) -> list[str]:
+    """The node ids of the tests that carry none of the tier markers."""
+    return [
+        item.nodeid for item in items if not any(item.get_closest_marker(tier) for tier in TIERS)
+    ]
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(config, items):
+    """Every test must carry a tier marker, else `just test-unit` and friends silently skip it."""
+    missing = untiered(items)
+    if missing:
+        raise pytest.UsageError(
+            f"tests without a tier marker ({', '.join(TIERS)}):\n" + "\n".join(missing)
+        )
 
 
 @pytest.fixture
@@ -63,6 +82,7 @@ def ff(ff_home: Path) -> Callable[..., subprocess.CompletedProcess]:
 
 
 def pid_alive(pid: int) -> bool:
+    """A process with this pid exists (an exited child not yet reaped by its parent counts)."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -70,12 +90,21 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-def wait_for(condition, timeout: float = 30) -> None:
+def gone(pid: int) -> bool:
+    """The process has exited: no process has this pid, or only its zombie is left (an orphan
+    on Linux without an init that reaps it can stay a zombie)."""
+    ps = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+    return ps.returncode != 0 or ps.stdout.strip().startswith("Z")
+
+
+def wait_for(condition, timeout: float = 30, interval: float = 0.1):
+    """Poll `condition` until it returns a truthy value, and return that value."""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if condition():
-            return
-        time.sleep(0.1)
+        value = condition()
+        if value:
+            return value
+        time.sleep(interval)
     raise AssertionError("timed out")
 
 

@@ -11,7 +11,7 @@ import pytest
 
 from floop import db
 
-from ..conftest import REPO
+from ..conftest import REPO, gone, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
@@ -19,14 +19,6 @@ PROMPT = (
     "Run the shell command `sleep 15` with the Bash tool and wait for it. "
     "Then put the word $word in the word field.\n"
 )
-
-
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 @pytest.fixture
@@ -78,9 +70,9 @@ def test_kill_9_then_resume_continues_the_session(ff, sleepy_flow, workdir):
     proc, run_id, conn, agent_pid = start_and_wait_for_sleep(sleepy_flow, workdir)
     proc.kill()
     proc.communicate()
-    assert alive(agent_pid), "the agent outlives its killed run (that is the point)"
+    assert not gone(agent_pid), "the agent outlives its killed run (that is the point)"
     ff("resume", run_id, timeout=180)
-    assert not alive(agent_pid)
+    assert gone(agent_pid)
     check_continued(ff, sleepy_flow, conn, run_id)
 
 
@@ -89,8 +81,7 @@ def test_ctrl_c_kills_the_agent_and_resume_continues(ff, sleepy_flow, workdir):
     proc.send_signal(signal.SIGINT)
     _, err = proc.communicate(timeout=30)
     assert proc.returncode == 1 and f"floop resume {run_id}" in err
-    time.sleep(0.3)
-    assert not alive(agent_pid)
+    wait_for(lambda: gone(agent_pid), 5)
     assert db.list_calls(conn, run_id)[-1].status == "interrupted"
     ff("resume", run_id, timeout=180)
     check_continued(ff, sleepy_flow, conn, run_id)
@@ -103,7 +94,7 @@ def test_sleep_compacts_the_stopped_session_and_wake_continues_it(ff, sleepy_flo
     assert ff("sleep", timeout=180).stdout.splitlines()[1] == f"{run_id}  asleep"
     stdout, _ = proc.communicate(timeout=30)
     assert proc.returncode == 0 and f"wake it with: floop wake {run_id}" in stdout
-    assert not alive(agent_pid)
+    assert gone(agent_pid)
     stopped, compaction = db.list_calls(conn, run_id)
     assert stopped.status == "interrupted"
     assert (compaction.kind, compaction.status) == ("compact", "done")

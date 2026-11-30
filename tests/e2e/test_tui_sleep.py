@@ -3,9 +3,8 @@
 import pytest
 
 from ..conftest import wait_for
-from .test_cli_detach import row_pid
-from .test_cli_runs import run_id_of
-from .test_tui_overview import drive, make_app, stored_status, wait_until
+from .cli_support import row_pid, run_id_of
+from .tui_support import drive, make_app, stored_status, wait_until
 
 pytestmark = pytest.mark.e2e
 

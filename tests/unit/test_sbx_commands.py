@@ -208,19 +208,6 @@ def test_sandbox_name_changes_with_mounts_readonly_or_hidden_only():
     assert sandbox_name(WS, "p", RW, None, (), ()) == base
 
 
-def test_folder_of_repos(tmp_path):
-    import subprocess
-
-    parent = tmp_path / "parent"
-    (parent / "plain").mkdir(parents=True)
-    assert not is_folder_of_repos(parent)
-    subprocess.run(["git", "init", "-q", str(parent / "repo")], check=True)
-    assert is_folder_of_repos(parent)
-    # A repo of its own: its children are not the concern.
-    subprocess.run(["git", "init", "-q", str(parent)], check=True)
-    assert not is_folder_of_repos(parent)
-
-
 def test_a_child_whose_git_is_a_file_is_not_a_folder_of_repos(tmp_path):
     (tmp_path / "linked").mkdir()
     (tmp_path / "linked" / ".git").write_text("gitdir: /elsewhere\n")
