@@ -1,7 +1,14 @@
-# floop: spikes (milestone 0)
+# floop: spikes
 
-Unknowns to settle before code depends on them. Scripts go in `spikes/`. For each, record the exact
-command, the relevant output, and the conclusion. Fill in the Claude Code and sbx versions used.
+The record of the spikes: questions we settled with a small experiment before code depended on
+them. Spikes 1–17 ran in milestone 0; later spikes ran when a milestone needed them. Each entry
+gives the command, the relevant output and the conclusion. The design cites spikes by number.
+
+**The spikes are historical.** They show how each result was found, with the tools and the floop
+of their date. The recorded outputs below use the names from before the rename to floop (`ff-`
+sandboxes, `~/scratch/ff-demo`). The scripts in `spikes/` call the CLI flags, flows and versions of
+their date, and their raw output in `tmp/spike-out/` is not kept. Do not expect a script to run
+unchanged today. For a new spike, add a script and a section here.
 
 Claude Code version: 2.1.319  ·  sbx version: v0.51.0  ·  OS: macOS 27.0.1 (arm64)
 LangGraph 1.2.20 · langgraph-checkpoint-sqlite 3.1.3 · grandalf 0.8 · Python 3.12 (via `uv run`)

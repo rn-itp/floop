@@ -17,10 +17,20 @@ key.
 
 ## Status
 
-Milestones 1–5 done: the CLI runs flows durably on SQLite, with gates and `resume` (also after
-a kill or Ctrl-C mid agent call); flow nodes call Claude Code (`ctx.agent.run`) through an
-executor; the `implement-review` flow implements a plan in a git worktree, reviews it in a loop
-and asks you; and agents, tests and git run in Docker Sandboxes (sbx).
+Milestones 1–6 done (6.5, publish and install, comes after milestone 7):
+
+- the CLI runs flows durably on SQLite, with gates and `resume` (also after a kill or Ctrl-C
+  mid agent call);
+- flow nodes call Claude Code (`ctx.agent.run`) through an executor;
+- the `implement-review` flow implements a plan in a git worktree, reviews it in a loop and asks
+  you;
+- agents, tests and git run in Docker Sandboxes (sbx);
+- `floop tui` shows every run in the terminal: follow a run, answer its gate, resume or delete
+  it;
+- `floop sleep` stops the running runs safely before you close the lid, and `floop wake`
+  continues them.
+
+Milestone 7 (personal workflows for Acme and Trellis) is in progress.
 
 Quick start (the full steps are in [`docs/setup.md`](docs/setup.md)):
 
@@ -33,10 +43,12 @@ floop list                # the flows, what they do and their arguments
 floop run implement-review --project ~/scratch/floop-demo \
   --plan path/to/plan.mdx --key LIB-1 --test-cmd "mvn -B -q test"
 floop respond lib-1 --set decision=approve   # the run's name or id; or reject --set note=...
+floop tui                 # every run in one screen; or: floop status
+floop sleep               # before you close the lid; the next morning: floop wake
 ```
 
-[`docs/usage.md`](docs/usage.md) covers writing a plan, following a run, answering gates, `resume`
-and `delete`.
+[`docs/usage.md`](docs/usage.md) covers writing a plan, following a run (also in `floop tui`),
+answering gates, `resume`, `sleep` and `wake`, and `delete`.
 
 Projects without a `[project."<path>"]` table use the stock sbx image (Python and uv, no Java).
 sbx needs the global `anthropic` secret (`sbx secret ls`), which agents log in with. Each project
@@ -53,8 +65,10 @@ See:
 - [`docs/usage.md`](docs/usage.md): writing a plan, running, following and answering a run
 - [`docs/design.md`](docs/design.md): every decision and its reasoning (source of truth)
 - [`docs/milestones.md`](docs/milestones.md): build order, with "done when" checks
-- [`docs/spikes.md`](docs/spikes.md): open questions for milestone 0
-- [`docs/improvements.md`](docs/improvements.md): backlog after milestone 5
+- [`docs/spikes.md`](docs/spikes.md): the spikes: small experiments that settled a question
+  before code depended on it (historical; the design cites them by number)
+- [`docs/improvements.md`](docs/improvements.md): the backlog: what the milestones leave out, and
+  known gaps
 
 Runs on macOS and Linux/WSL.
 

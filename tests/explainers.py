@@ -7,7 +7,19 @@ from .conftest import REPO
 
 EXPLAINERS = sorted((REPO / "docs" / "explainers").glob("*.html"))
 EXAMPLE_FLOWS = REPO / "docs" / "examples" / "flows"
-COMMANDS = {"list", "run", "status", "show", "respond", "resume", "graph", "delete"}
+COMMANDS = {
+    "list",
+    "run",
+    "status",
+    "show",
+    "respond",
+    "resume",
+    "graph",
+    "delete",
+    "tui",
+    "sleep",
+    "wake",
+}
 
 _SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script>", re.DOTALL)
 _MARKUP = re.compile(r"</?(?:a|b|i|br|code|li|ul|span)\b[^>]*>")
