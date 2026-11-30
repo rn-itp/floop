@@ -188,8 +188,8 @@ def test_nothing_older_prints_nothing_to_delete(ff):
 @pytest.mark.parametrize(
     "args,message",
     [
-        (["x", "--older-than", "30d"], "not both or neither"),
-        ([], "not both or neither"),
+        (["x", "--older-than", "30d"], "give run ids or --older-than, not both"),
+        ([], "give run ids, --older-than or --sandboxes"),
         (["--include-failed"], "--include-failed needs --older-than"),
         (["x", "--include-failed"], "--include-failed needs --older-than"),
         (["--older-than", "soon"], "30d, 12h or 45m"),
@@ -219,4 +219,4 @@ def test_sandboxes_with_ids_deletes_the_runs(ff):
 
 def test_sandboxes_does_not_allow_ids_with_older_than(ff):
     result = ff("delete", "x", "--older-than", "30d", "--sandboxes", check=False)
-    assert result.returncode == 2 and "not both or neither" in result.stderr
+    assert result.returncode == 2 and "give run ids or --older-than, not both" in result.stderr

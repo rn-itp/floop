@@ -7,10 +7,10 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any, NoReturn
+from typing import Annotated, Any, Literal, NoReturn, get_args, get_origin
 
 import typer
 from pydantic import BaseModel
@@ -50,7 +50,7 @@ DetachOption = Annotated[
 CLAIM_WAIT_S = 10.0
 CLAIM_POLL_S = 0.1
 LOG_TAIL_LINES = 20
-SLEEP_POLL_S = 0.5
+SLEEP_WAIT_POLL_S = 0.5
 
 
 def _fail(message: str, code: int = 1) -> NoReturn:
@@ -76,8 +76,13 @@ def _clean_errors() -> Iterator[None]:
         _fail(str(exc))
 
 
-def _run_row(config: Config, run_id: str) -> db.RunRow:
-    run = db.resolve_run(db.open_db(engine.db_path(config)), run_id)
+def _open(config: Config) -> closing[sqlite3.Connection]:
+    """The command's one connection to factory.db, closed at the end of the `with` block."""
+    return closing(db.open_db(engine.db_path(config)))
+
+
+def _run_row(conn: sqlite3.Connection, run_id: str) -> db.RunRow:
+    run = db.resolve_run(conn, run_id)
     if run is None:
         _fail(f"unknown run {run_id}")
     return run
@@ -135,9 +140,9 @@ def _check_hash(run: db.RunRow, force: bool) -> None:
 def _prompt_answer(schema: type[BaseModel]) -> dict[str, Any]:
     values: dict[str, Any] = {}
     for name, field in schema.model_fields.items():
-        choices = getattr(field.annotation, "__args__", None)
+        choices = get_args(field.annotation) if get_origin(field.annotation) is Literal else ()
         label = f"{name} ({'/'.join(map(str, choices))})" if choices else name
-        default = None if field.is_required() else field.default
+        default = None if field.is_required() else field.get_default(call_default_factory=True)
         values[name] = typer.prompt(label, default=default)
     return values
 
@@ -197,7 +202,7 @@ class BackgroundStartError(Exception):
         self.log_tail = log_tail
 
 
-def _start_background(config: Config, run_id: str, **drive: Any) -> Path:
+def _start_background(config: Config, conn: sqlite3.Connection, run_id: str, **drive: Any) -> Path:
     """Start the background `_drive` process and wait until it has claimed the run (at most
     CLAIM_WAIT_S, then warn and go on); returns its log. BackgroundStartError if it exited
     without claiming the run."""
@@ -210,29 +215,25 @@ def _start_background(config: Config, run_id: str, **drive: Any) -> Path:
             stderr=log_file,
             start_new_session=True,
         )
-    conn = db.open_db(engine.db_path(config))
     deadline = time.monotonic() + CLAIM_WAIT_S
-    try:
-        while True:
-            # Poll before reading the row: a fast process can claim the run and exit between the
-            # two calls, and reading the row second still sees the claim.
-            exited = proc.poll() is not None
-            row = db.get_run(conn, run_id)
-            claimed = row is not None and row.pid == proc.pid
-            if claimed:
-                break
-            if exited:
-                lines = log.read_text(errors="replace").splitlines()[-LOG_TAIL_LINES:]
-                raise BackgroundStartError(
-                    f"the background process for run {run_id} exited without starting it",
-                    "\n".join(lines),
-                )
-            if time.monotonic() >= deadline:
-                typer.echo(f"warning: run {run_id} has not started yet; see {log}", err=True)
-                break
-            time.sleep(CLAIM_POLL_S)
-    finally:
-        conn.close()
+    while True:
+        # Poll before reading the row: a fast process can claim the run and exit between the
+        # two calls, and reading the row second still sees the claim.
+        exited = proc.poll() is not None
+        row = db.get_run(conn, run_id)
+        claimed = row is not None and row.pid == proc.pid
+        if claimed:
+            break
+        if exited:
+            lines = log.read_text(errors="replace").splitlines()[-LOG_TAIL_LINES:]
+            raise BackgroundStartError(
+                f"the background process for run {run_id} exited without starting it",
+                "\n".join(lines),
+            )
+        if time.monotonic() >= deadline:
+            typer.echo(f"warning: run {run_id} has not started yet; see {log}", err=True)
+            break
+        time.sleep(CLAIM_POLL_S)
     return log
 
 
@@ -242,7 +243,8 @@ def _detach(config: Config, run_id: str, alias: str | None, **drive: Any) -> Non
     if not drive.get("start"):
         typer.echo(engine.run_line(run_id, alias))
     try:
-        log = _start_background(config, run_id, **drive)
+        with _open(config) as conn:
+            log = _start_background(config, conn, run_id, **drive)
     except BackgroundStartError as exc:
         typer.echo(exc.log_tail, err=True)
         _fail(str(exc))
@@ -262,7 +264,8 @@ def _start(config: Config, spec, args: BaseModel, name: str | None, detached: bo
         _detach(config, run_id, alias, start=True)
     with _clean_errors():
         run_id, outcome = engine.start_run(config, spec, args, sys.stdout, name)
-    run = db.get_run(db.open_db(engine.db_path(config)), run_id)
+    with _open(config) as conn:
+        run = db.get_run(conn, run_id)
     try:
         _report(config, run_id, outcome, run.alias if run else None)
     except typer.Exit as exc:
@@ -271,6 +274,9 @@ def _start(config: Config, spec, args: BaseModel, name: str | None, detached: bo
 
 
 def _status_rows(conn, runs: list[db.RunRow]) -> list[StatusRow]:
+    steps: dict[str, list[db.StepRow]] = {}
+    for step in db.list_all_steps(conn):
+        steps.setdefault(step.run_id, []).append(step)
     rows = []
     for r in runs:
         current = _status(r)
@@ -281,7 +287,7 @@ def _status_rows(conn, runs: list[db.RunRow]) -> list[StatusRow]:
                 current,
                 r.updated_at,
                 _when(r.updated_at),
-                node_text(db.list_steps(conn, r.id), current, time.time()),
+                node_text(steps.get(r.id, []), current, time.time()),
                 r.alias,
             )
         )
@@ -291,9 +297,8 @@ def _status_rows(conn, runs: list[db.RunRow]) -> list[StatusRow]:
 @app.command()
 def status() -> None:
     """List all runs and their status."""
-    config = _config()
-    conn = db.open_db(engine.db_path(config))
-    rows = _status_rows(conn, db.list_runs(conn))
+    with _open(_config()) as conn:
+        rows = _status_rows(conn, db.list_runs(conn))
     typer.echo(format_status_table(rows))
 
 
@@ -316,12 +321,24 @@ def show(
     if round_ is not None and node is None:
         _fail("--round needs --node", code=2)
     config = _config()
-    run = _run_row(config, run_id)
+    with _open(config) as conn:
+        _show(config, conn, run_id, call, node, round_)
+
+
+def _show(
+    config: Config,
+    conn: sqlite3.Connection,
+    run_id: str,
+    call: int | None,
+    node: str | None,
+    round_: int | None,
+) -> None:
+    run = _run_row(conn, run_id)
     if call is not None:
-        _show_call(config, run.id, call)
+        _show_call(config, conn, run.id, call)
         return
     if node is not None:
-        _show_node(config, run.id, node, round_)
+        _show_node(conn, run.id, node, round_)
         return
     with _clean_errors():
         # Read first, so every line below shows the run as it is after an answer that landed.
@@ -332,7 +349,7 @@ def show(
         typer.echo(f"alias    {run.alias}")
     typer.echo(f"flow     {run.flow} ({run.flow_dir})")
     typer.echo(f"status   {current}")
-    activity = _activity(db.open_db(engine.db_path(config)), run.id, current)
+    activity = _activity(conn, run.id, current)
     if activity:
         typer.echo(f"activity {activity}")
     typer.echo(f"created  {_when(run.created_at)}")
@@ -342,10 +359,10 @@ def show(
     if run.error:
         typer.echo(f"error    {run.error}")
     typer.echo("steps:")
-    steps = db.list_steps(db.open_db(engine.db_path(config)), run.id)
-    for line in format_step_rows(merge_gates(steps, time.time()), _writes(config, run.id, steps)):
+    steps = db.list_steps(conn, run.id)
+    for line in format_step_rows(merge_gates(steps, time.time()), _writes(conn, run.id, steps)):
         typer.echo(line)
-    calls = db.list_calls(db.open_db(engine.db_path(config)), run.id)
+    calls = db.list_calls(conn, run.id)
     typer.echo("calls:" if calls else "calls: none")
     for c in calls:
         took = "" if c.ended_at is None else format_duration(c.ended_at - c.started_at)
@@ -356,7 +373,7 @@ def show(
             f"  {c.seq:>3}  {c.node:<20} {role:<22} {c.status:<11} {label:<4} {took:>8} "
             f"{cost:>8}  {c.session_id}"
         )
-    _print_commands(db.list_commands(db.open_db(engine.db_path(config)), run.id))
+    _print_commands(db.list_commands(conn, run.id))
     if gate is not None:
         _print_gate(config, run.id, gate)
 
@@ -373,19 +390,17 @@ def _print_commands(commands: list[db.CommandRow]) -> None:
         )
 
 
-def _writes(config: Config, run_id: str, steps: list[db.StepRow]) -> dict[str, dict[str, Any]]:
+def _writes(
+    conn: sqlite3.Connection, run_id: str, steps: list[db.StepRow]
+) -> dict[str, dict[str, Any]]:
     """What each task wrote; nothing for a run whose steps have no task ids (older runs)."""
     if not any(s.task_id for s in steps):
         return {}
-    conn = sqlite3.connect(engine.db_path(config), timeout=30)
-    try:
-        return node_writes(conn, run_id)
-    finally:
-        conn.close()
+    return node_writes(conn, run_id)
 
 
-def _show_node(config: Config, run_id: str, node: str, round_: int | None) -> None:
-    steps = db.list_steps(db.open_db(engine.db_path(config)), run_id)
+def _show_node(conn: sqlite3.Connection, run_id: str, node: str, round_: int | None) -> None:
+    steps = db.list_steps(conn, run_id)
     if node not in {s.node for s in steps}:
         _fail(f"run {run_id} has no step {node}")
     task_ids = node_rounds(steps).get(node, [])
@@ -401,8 +416,8 @@ def _show_node(config: Config, run_id: str, node: str, round_: int | None) -> No
     own = [s for s in steps if s.task_id == task_id]
     for line in format_step_rows(merge_gates(own, time.time())):
         typer.echo(line)
-    values = _writes(config, run_id, steps).get(task_id, {})
-    _print_commands(db.list_commands(db.open_db(engine.db_path(config)), run_id, task_id))
+    values = _writes(conn, run_id, steps).get(task_id, {})
+    _print_commands(db.list_commands(conn, run_id, task_id))
     if not values:
         typer.echo("wrote: nothing")
         return
@@ -413,8 +428,8 @@ def _show_node(config: Config, run_id: str, node: str, round_: int | None) -> No
             typer.echo(f"    {line}")
 
 
-def _show_call(config: Config, run_id: str, seq: int) -> None:
-    call = db.get_call(db.open_db(engine.db_path(config)), run_id, seq)
+def _show_call(config: Config, conn: sqlite3.Connection, run_id: str, seq: int) -> None:
+    call = db.get_call(conn, run_id, seq)
     if call is None:
         _fail(f"run {run_id} has no agent call {seq}")
     typer.echo(
@@ -446,7 +461,8 @@ def respond(
 ) -> None:
     """Answer the gate a run is waiting on, then continue it in this terminal."""
     config = _config()
-    run = _run_row(config, run_id)
+    with _open(config) as conn:
+        run = _run_row(conn, run_id)
     current = _status(run)
     if current != "waiting":
         _fail(f"run {run.id} is {current}, not waiting")
@@ -458,10 +474,11 @@ def respond(
             answer = validate_answer(schema, values)
         except AnswerError as exc:
             _fail(str(exc))
+        stored = answer.model_dump(mode="json")
         if detached:
-            _detach(config, run.id, run.alias, answer=answer.model_dump(mode="json"))
+            _detach(config, run.id, run.alias, answer=stored)
         outcome = engine.continue_run(
-            config, run.id, sys.stdout, answer.model_dump(), expected=("waiting", run.pid)
+            config, run.id, sys.stdout, stored, expected=("waiting", run.pid)
         )
     _report(config, run.id, outcome, run.alias)
 
@@ -474,7 +491,8 @@ def resume(
 ) -> None:
     """Continue a dead, failed or asleep run from its last checkpoint."""
     config = _config()
-    run = _run_row(config, run_id)
+    with _open(config) as conn:
+        run = _run_row(conn, run_id)
     current = _status(run)
     if current == "running":
         _fail(f"run {run.id} is still running (pid {run.pid})")
@@ -500,8 +518,11 @@ def sleep_command(
     ] = None,
 ) -> None:
     """Stop running runs safely, e.g. before closing the lid; `floop wake` continues them."""
-    config = _config()
-    conn = db.open_db(engine.db_path(config))
+    with _open(_config()) as conn:
+        _sleep(conn, run_id)
+
+
+def _sleep(conn: sqlite3.Connection, run_id: str | None) -> None:
     if run_id is None:
         runs = db.list_runs(conn)
         targets = sleep_wake.to_sleep(runs, {r.id: _status(r) for r in runs})
@@ -509,7 +530,7 @@ def sleep_command(
             typer.echo("no running runs")
             return
     else:
-        run = _run_row(config, run_id)
+        run = _run_row(conn, run_id)
         current = _status(run)
         if current != "running":
             _fail(f"run {run.id} is {current}, not running")
@@ -528,7 +549,7 @@ def sleep_command(
                     typer.echo(sleep_wake.stopped_line(run, current))
                     pending.remove(run)
             if pending:
-                time.sleep(SLEEP_POLL_S)
+                time.sleep(SLEEP_WAIT_POLL_S)
     except KeyboardInterrupt:
         typer.echo("the runs still go to sleep; check with: floop status", err=True)
         raise typer.Exit(130) from None
@@ -544,14 +565,18 @@ def wake(
 ) -> None:
     """Continue the runs `floop sleep` stopped, each in a background process."""
     config = _config()
-    conn = db.open_db(engine.db_path(config))
+    with _open(config) as conn:
+        _wake(config, conn, run_id)
+
+
+def _wake(config: Config, conn: sqlite3.Connection, run_id: str | None) -> None:
     if run_id is None:
         targets = sleep_wake.to_wake(db.list_runs(conn))
         if not targets:
             typer.echo("no asleep runs")
             return
     else:
-        run = _run_row(config, run_id)
+        run = _run_row(conn, run_id)
         current = _status(run)
         if current != "asleep":
             _fail(f"run {run.id} is {current}, not asleep")
@@ -563,7 +588,7 @@ def wake(
             failed += 1
             continue
         try:
-            log = _start_background(config, run.id)
+            log = _start_background(config, conn, run.id)
         except BackgroundStartError as exc:
             typer.echo(exc.log_tail, err=True)
             typer.echo(f"error: {exc}", err=True)
@@ -587,7 +612,8 @@ def drive(
     kind = "run" if start else "respond" if answer is not None else "resume"
     typer.echo(detach.header_line(kind, os.getpid(), datetime.now()))
     sys.stdout.flush()
-    run = _run_row(config, run_id)
+    with _open(config) as conn:
+        run = _run_row(conn, run_id)
     with _clean_errors():
         if start:
             outcome = engine.continue_run(
@@ -669,89 +695,74 @@ def delete(
 ) -> None:
     """Delete runs entirely (their folder, database rows, checkpoints and the flows' own cleanup),
     named by id or picked by age, and the sandboxes they used that no other run uses."""
-    if include_failed and older_than is None:
-        _fail("--include-failed needs --older-than", code=2)
-    if bool(run_ids) and older_than is not None:
-        _fail("give run ids or --older-than, not both or neither", code=2)
-    if not run_ids and older_than is None and not sandboxes:
-        _fail("give run ids or --older-than, not both or neither", code=2)
-    age_s = 0.0
-    if older_than is not None:
-        try:
-            age_s = deletion.parse_age(older_than)
-        except ValueError as exc:
-            _fail(str(exc), code=2)
-    config = _config()
-    conn = db.open_db(engine.db_path(config))
-    chosen = deletion.Selection()
     try:
-        by_id = {r.id: r for r in db.list_runs(conn)}
+        age_s = deletion.check_selectors(run_ids or [], older_than, include_failed, sandboxes)
+    except ValueError as exc:
+        _fail(str(exc), code=2)
+    config = _config()
+    with _open(config) as conn:
+        _delete(config, conn, run_ids or [], age_s, include_failed, force, dry_run, yes, sandboxes)
+
+
+def _delete(
+    config: Config,
+    conn: sqlite3.Connection,
+    run_ids: list[str],
+    age_s: float | None,
+    include_failed: bool,
+    force: bool,
+    dry_run: bool,
+    yes: bool,
+    sandboxes: bool,
+) -> None:
+    """Select, print, ask and execute; the decisions are in `deletion`."""
+    try:
         if run_ids:
-            by_alias = {r.alias: r.id for r in by_id.values() if r.alias}
-            refs = [i if i in by_id else by_alias.get(i.lower(), i) for i in run_ids]
-            runs = deletion.pick_by_id(by_id, refs, _status, force)
-        elif older_than is not None:
-            rows = _status_rows(conn, list(by_id.values()))
-            picked = deletion.select_older_than(rows, time.time(), age_s, include_failed)
-            runs = [by_id[r.run_id] for r in picked]
+            found = [(ref, db.resolve_run(conn, ref)) for ref in run_ids]
+            runs = deletion.pick_by_id(found, _status, force)
+        elif age_s is not None:
+            runs = deletion.select_older_than(
+                db.list_runs(conn), _status, time.time(), age_s, include_failed
+            )
         else:
             runs = []
         chosen = deletion.load_flows(runs, force, refuse=bool(run_ids))
         for warning in chosen.warnings:
             typer.echo(warning, err=True)
-        ids = {r.id for r in chosen.runs}
-        sandbox_rows = db.list_run_sandboxes(conn)
-        deleted_rows = [r for r in sandbox_rows if r[0] in ids]
-        owned = deletion.owned_sandboxes(config)
-        to_remove = deletion.sandboxes_to_remove(
-            owned,
-            [r for r in sandbox_rows if r[0] not in ids],
-            None if sandboxes else deleted_rows,
+        plan = deletion.plan_sandboxes(
+            deletion.owned_sandboxes(config),
+            db.list_run_sandboxes(conn),
+            [r.id for r in chosen.runs],
+            every_unused=sandboxes,
         )
-        if not chosen.runs and not to_remove:
-            typer.echo("nothing to delete")
-            raise typer.Exit(1 if chosen.skipped else 0)
-        if chosen.runs:
-            typer.echo(format_status_table(_status_rows(conn, chosen.runs)))
     except (deletion.DeleteRefused, ExecutorError) as exc:
         _fail(str(exc))
-    finally:
-        conn.close()
     count = len(chosen.runs)
+    if not count and not plan.to_remove:
+        typer.echo("nothing to delete")
+        raise typer.Exit(1 if chosen.skipped else 0)
     if count:
+        typer.echo(format_status_table(_status_rows(conn, chosen.runs)))
         typer.echo(f"\n{count} run(s) to delete")
-    for name in to_remove:
+    for name in plan.to_remove:
         typer.echo(f"sandbox {name} to remove")
     if dry_run:
         return
-    if not yes:
-        if count and to_remove:
-            what = f"{count} run(s) and {len(to_remove)} sandbox(es)"
-        elif count:
-            what = "this run" if count == 1 else f"these {count} runs"
-        else:
-            what = "this sandbox" if len(to_remove) == 1 else f"these {len(to_remove)} sandboxes"
-        verb = "remove" if not count else "delete"
-        if not deletion.is_yes(
-            typer.prompt(f"{verb} {what}? [y/N]", default="", show_default=False)
-        ):
-            typer.echo("aborted", err=True)
-            raise typer.Exit(1)
+    question = deletion.confirm_question(count, len(plan.to_remove))
+    if not yes and not deletion.is_yes(typer.prompt(question, default="", show_default=False)):
+        typer.echo("aborted", err=True)
+        raise typer.Exit(1)
     failures: list[str] = []
     if count:
         deleted, failures = deletion.delete_runs(config, chosen, _status)
         for failure in failures:
             typer.echo(failure, err=True)
         typer.echo(f"deleted {deleted} run(s)" + (f", failed {len(failures)}" if failures else ""))
-    if not failures and to_remove:
-        conn = db.open_db(engine.db_path(config))
-        try:
-            remaining = db.list_run_sandboxes(conn)
-        finally:
-            conn.close()
+    if not failures and plan.to_remove:
+        remaining = db.list_run_sandboxes(conn)
         try:
             now = deletion.sandboxes_to_remove(
-                deletion.owned_sandboxes(config), remaining, None if sandboxes else deleted_rows
+                deletion.owned_sandboxes(config), remaining, plan.candidates
             )
             removed, sandbox_failures = deletion.remove_sandboxes(config, now)
         except ExecutorError as exc:
