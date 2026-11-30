@@ -39,10 +39,6 @@ def stop_all() -> None:
         kill()
 
 
-def stopping() -> bool:
-    return _stopping.is_set()
-
-
 def check() -> None:
     if _stopping.is_set():
         raise RunStopping("the run is going to sleep")

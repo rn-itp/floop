@@ -1,5 +1,8 @@
 # ABOUTME: Integration tests for write-once artifacts in a run folder: relative paths come back,
 # ABOUTME: a second write of the same name fails, and names cannot escape the artifacts dir.
+import subprocess
+import sys
+
 import pytest
 
 from floop.context import ArtifactExistsError, FlowContext
@@ -49,3 +52,27 @@ def test_identical_repeat_write_is_noop(tmp_path):
     first = ctx.write_artifact("a.txt", "same")
     assert ctx.write_artifact("a.txt", "same") == first
     assert ctx.artifact_path(first).read_text() == "same"
+
+
+# Writes the same text artifact twice in a run folder given as argv[1].
+WRITE_TWICE = """
+import sys
+from pathlib import Path
+from floop.context import FlowContext
+ctx = FlowContext(run_id="r", run_dir=Path(sys.argv[1]), args=None)
+ctx.write_artifact("a.txt", "café")
+ctx.write_artifact("a.txt", "café")
+"""
+
+
+def test_text_is_written_as_utf8_whatever_the_locale(tmp_path):
+    # Any use of the locale's encoding is an error here: on a Latin-1 locale the second,
+    # identical write was refused.
+    result = subprocess.run(
+        [sys.executable, "-X", "warn_default_encoding", "-W", "error::EncodingWarning"]
+        + ["-c", WRITE_TWICE, str(tmp_path)],
+        capture_output=True,
+        text=True,
+    )
+    assert (result.returncode, result.stderr) == (0, "")
+    assert (tmp_path / "artifacts" / "a.txt").read_bytes() == "café".encode()

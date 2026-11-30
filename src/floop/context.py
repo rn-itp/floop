@@ -41,11 +41,8 @@ class FlowContext:
         executor = executor_for(self.config, isolation, workspace, commands)
         executor.ensure_ready()
         if executor.sandbox is not None and self.run_id is not None:
-            conn = db.open_db(self.config.home / "factory.db")
-            try:
+            with db.connect(db.db_file(self.config.home)) as conn:
                 db.record_sandbox(conn, self.run_id, executor.sandbox)
-            finally:
-                conn.close()
         return executor
 
     def host_tool(
@@ -72,13 +69,13 @@ class FlowContext:
             raise ValueError(f"invalid artifact name {name!r}")
         folder = self.run_dir / ARTIFACTS_DIR
         folder.mkdir(parents=True, exist_ok=True)
-        mode = "xb" if isinstance(content, bytes) else "x"
+        # Text is always UTF-8, whatever the locale.
+        data = content.encode("utf-8") if isinstance(content, str) else content
         try:
-            with (folder / name).open(mode) as f:
-                f.write(content)
+            with (folder / name).open("xb") as f:
+                f.write(data)
         except FileExistsError as exc:
             # A node rerun after a crash writes the same file again; identical content is fine.
-            data = content.encode() if isinstance(content, str) else content
             if (folder / name).read_bytes() != data:
                 # No checkpoint ever referenced what a killed attempt of this node wrote.
                 if not self._written_by_killed_attempt(folder / name):
@@ -95,11 +92,8 @@ class FlowContext:
             node = get_config()["metadata"]["langgraph_node"]
         except (RuntimeError, KeyError):
             return False
-        conn = db.open_db(self.config.home / "factory.db")
-        try:
+        with db.connect(db.db_file(self.config.home)) as conn:
             previous = db.last_finished_step(conn, self.run_id, node)
-        finally:
-            conn.close()
         if previous is None or previous[0] != "killed":
             return False
         return path.stat().st_mtime >= previous[1]
