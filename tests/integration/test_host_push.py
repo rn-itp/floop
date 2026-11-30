@@ -8,6 +8,7 @@ import pytest
 from floop.config import Config
 from floop.context import FlowContext
 from floop.git import GitError, host_push, push_config
+from tests.git_https_server import https_git_server
 
 pytestmark = pytest.mark.integration
 
@@ -131,3 +132,21 @@ def test_no_global_helper_means_no_helper(setup):
     log = tmp / "log"
     git(project, "config", "credential.helper", f"!echo REPO >> {log}; true")
     assert fill(project, push_config(project), log) == []
+
+
+def test_a_push_over_https_reaches_the_remote(setup, monkeypatch):
+    ctx, project, tmp = setup
+    remotes = tmp / "remotes"
+    subprocess.run(["git", "init", "-q", "--bare", str(remotes / "x.git")], check=True)
+    with https_git_server(remotes, tmp) as (url, cert):
+        monkeypatch.setenv("GIT_SSL_CAINFO", str(cert))
+        git(project, "remote", "set-url", "origin", f"{url}/x.git")
+        done = host_push(ctx.host_tool, project, "origin", "b")
+    assert done.returncode == 0, done.stderr
+    heads = subprocess.run(
+        ["git", "-C", str(remotes / "x.git"), "branch", "--list"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert "b" in heads.split()
