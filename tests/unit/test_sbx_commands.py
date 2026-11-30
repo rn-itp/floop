@@ -267,6 +267,14 @@ def test_nested_git_folders_inside_a_repo_are_found_up_to_three_levels_down(tmp_
     ]
 
 
+def test_a_folder_whose_git_is_a_file_is_not_a_nested_repo(tmp_path):
+    (tmp_path / "linked").mkdir()
+    (tmp_path / "linked" / ".git").write_text("gitdir: /elsewhere\n")
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "file.txt").write_text("x")
+    assert nested_git_dirs(tmp_path) == []
+
+
 @pytest.mark.parametrize("skipped", [".worktrees", "node_modules", ".venv", "target", ".git"])
 def test_nested_git_walk_skips_big_or_generated_folders(tmp_path, skipped):
     git_dir(tmp_path / skipped / "x")

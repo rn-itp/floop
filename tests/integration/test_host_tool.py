@@ -13,6 +13,8 @@ from floop.config import Config, ProjectSettings
 from floop.context import FlowContext
 from floop.executor import ExecutorError, ExecutorTimeout
 
+from ..conftest import gone, wait_for
+
 pytestmark = pytest.mark.integration
 
 
@@ -127,11 +129,6 @@ def test_a_missing_tool_is_an_error(ctx, monkeypatch):
         context.host_tool(["git", "--version"], cwd=work)
 
 
-def gone(pid):
-    ps = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
-    return ps.returncode != 0 or ps.stdout.strip().startswith("Z")
-
-
 def test_a_sleep_kills_the_tool_and_marks_it_interrupted(ctx):
     context, work, db_path = ctx
     pidfile = work / "pid"
@@ -152,8 +149,7 @@ def test_a_sleep_kills_the_tool_and_marks_it_interrupted(ctx):
     stopping.stop_all()
     thread.join(10)
     assert isinstance(outcome["raised"], stopping.RunStopping)
-    time.sleep(0.2)
-    assert gone(int(pidfile.read_text()))
+    wait_for(lambda: gone(int(pidfile.read_text())), 5)
     assert rows(db_path)[0].status == "interrupted"
 
 
@@ -164,8 +160,7 @@ def test_a_timeout_kills_the_group_and_is_recorded(ctx):
         context.host_tool(
             ["sh", "-c", f"sleep 60 & echo $! > {pidfile}; wait"], cwd=work, timeout=0.5
         )
-    time.sleep(0.2)
-    assert gone(int(pidfile.read_text()))
+    wait_for(lambda: gone(int(pidfile.read_text())), 5)
     assert rows(db_path)[0].status == "timed out"
 
 

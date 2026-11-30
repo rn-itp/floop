@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from .test_cli_runs import run_id_of
+from .cli_support import run_id_of
 
 pytestmark = pytest.mark.e2e
 

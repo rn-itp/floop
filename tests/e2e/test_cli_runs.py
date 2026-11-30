@@ -14,29 +14,9 @@ import pytest
 from floop import db
 
 from ..conftest import REPO
+from .cli_support import run_id_of, status_of
 
 pytestmark = pytest.mark.e2e
-
-
-def run_id_of(result) -> str:
-    first = result.stdout.splitlines()[0]
-    assert first.startswith("run ")
-    return first.split()[1]
-
-
-def alias_of(result) -> str:
-    """The alias in the first line, `run <id> (<alias>)`."""
-    first = result.stdout.splitlines()[0]
-    assert first.endswith(")") and " (" in first
-    return first.split(" (", 1)[1][:-1]
-
-
-def status_of(ff, run_id) -> str:
-    for line in ff("status").stdout.splitlines():
-        parts = line.split()
-        if parts and parts[1] == run_id:
-            return parts[3]
-    raise AssertionError(f"{run_id} not in status output")
 
 
 def start_background(ff_home, *args):

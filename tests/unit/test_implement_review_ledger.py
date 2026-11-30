@@ -2,7 +2,7 @@
 # ABOUTME: responses, reviewer updates, and which status changes are allowed or ignored.
 import pytest
 
-from .implement_review import flow_module
+from ..flow_support import flow_module
 
 pytestmark = pytest.mark.unit
 

@@ -3,7 +3,11 @@
 import sys
 from datetime import datetime
 
+import pytest
+
 from floop.detach import drive_argv, header_line
+
+pytestmark = pytest.mark.unit
 
 BASE = [sys.executable, "-m", "floop.cli", "_drive", "r1"]
 

@@ -4,15 +4,11 @@ import subprocess
 
 import pytest
 
+from .cli_support import run_id_of
+
 pytestmark = pytest.mark.e2e
 
 PLAN = "# Plan\n\nCreate a file `hello.txt` in the repository root containing exactly: hello\n"
-
-
-def run_id_of(result) -> str:
-    first = result.stdout.splitlines()[0]
-    assert first.startswith("run ")
-    return first.split()[1]
 
 
 def git(repo, *args) -> str:

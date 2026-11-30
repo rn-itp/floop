@@ -3,6 +3,7 @@
 import sys
 from typing import Literal
 
+import pytest
 from pydantic import BaseModel
 
 from floop.gate_form import (
@@ -14,6 +15,8 @@ from floop.gate_form import (
     sleep_argv,
     wake_argv,
 )
+
+pytestmark = pytest.mark.unit
 
 
 class Check(BaseModel):

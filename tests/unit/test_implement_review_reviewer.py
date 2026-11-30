@@ -7,7 +7,7 @@ import pytest
 from floop.agents.profile import render_prompt
 from tests.conftest import REPO
 
-from .implement_review import flow_module
+from ..flow_support import flow_module
 
 pytestmark = pytest.mark.unit
 

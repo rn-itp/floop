@@ -2,8 +2,8 @@
 # ABOUTME: FLOOP_HOME with toy runs: the graph, a node's tabs and rounds, live logs, actions.
 import pytest
 
-from .test_cli_runs import run_id_of
-from .test_tui_overview import (
+from .cli_support import run_id_of
+from .tui_support import (
     drive,
     make_app,
     notifications,
