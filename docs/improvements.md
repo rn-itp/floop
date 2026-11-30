@@ -123,7 +123,7 @@ From the milestone reviews. Fix them when you work in the area.
   - A failed in-sandbox kill (the helper times out, or sbx is down) still closes the call row as
     `interrupted`, and a later claim does not try again. A "kill pending" flag could retry it.
   - A process started with a reset environment (`env -i`, a container; `sudo` is review item
-    S7) loses `FF_TAG` and escapes the kill. The kill could also walk the parent pids down from
+    S7) loses `FLOOP_TAG` and escapes the kill. The kill could also walk the parent pids down from
     the tagged processes.
   - Deterministic `run()` commands are not swept after a normal end (only agent calls are), so
     a background process that a test command leaves lives on in the sandbox. Sweeping always
