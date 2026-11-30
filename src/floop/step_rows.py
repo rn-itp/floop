@@ -1,10 +1,13 @@
 # ABOUTME: Turns a run's step rows into the rows `show` prints: a gate's "waiting" row and the
-# ABOUTME: re-run that answered it become one row with the human's wait. Pure, no database.
+# ABOUTME: re-run that answered it become one row with the human's wait; a node's executions.
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from floop.db import StepRow
+
+SEQ_ID_PREFIX = "seq:"
+"""The id of an execution whose step row has no task id (runs from before they were recorded)."""
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,22 @@ def format_duration(seconds: float) -> str:
     if hours:
         return f"{hours}h{minutes:02d}m"
     return f"{minutes}m{secs:02d}s"
+
+
+def execution_id(s: StepRow) -> str:
+    """The execution a step row belongs to: its task id, else `seq:<n>` (a row of its own)."""
+    return s.task_id if s.task_id is not None else f"{SEQ_ID_PREFIX}{s.seq}"
+
+
+def executions(node: str, steps: list[StepRow]) -> dict[str, list[StepRow]]:
+    """The node's executions in order of their first step row: execution id -> its rows. Rows
+    that share a task id (a failed attempt and its rerun, a gate's wait and its answer) are one
+    execution; a row without a task id is one of its own."""
+    found: dict[str, list[StepRow]] = {}
+    for s in sorted(steps, key=lambda s: s.seq):
+        if s.node == node:
+            found.setdefault(execution_id(s), []).append(s)
+    return found
 
 
 def _took(s: StepRow) -> str:

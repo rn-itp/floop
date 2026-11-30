@@ -49,6 +49,11 @@ def test_finds_commands_in_markup_inside_script_strings():
     assert html_command_lines(html) == ["floop respond <run> --set a=b"]
 
 
+def test_finds_the_tui_sleep_and_wake_commands():
+    html = "<pre>floop tui\nfloop sleep &lt;run&gt;   # one run\nfloop wake</pre>"
+    assert html_command_lines(html) == ["floop tui", "floop sleep <run>", "floop wake"]
+
+
 def test_ignores_words_that_are_not_commands():
     html = '<nav><a href="index.html">floop explainers</a></nav><p>floop --help</p>'
     assert html_command_lines(html) == []

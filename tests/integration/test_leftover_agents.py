@@ -9,15 +9,9 @@ import pytest
 
 from floop.agents.runner import kill_leftover_agent
 
+from ..conftest import gone, wait_for
+
 pytestmark = pytest.mark.integration
-
-
-def gone(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    return False
 
 
 def start_group(tmp_path, script_name: str):
@@ -37,13 +31,23 @@ def test_kills_a_leftover_claude_group(tmp_path):
     leader, child = start_group(tmp_path, "claude-agent.sh")
     assert kill_leftover_agent(leader.pid, started_at)
     leader.wait(timeout=5)
-    time.sleep(0.2)
-    assert gone(child)
+    wait_for(lambda: gone(child), 5)
 
 
 def test_leaves_other_processes_alone(tmp_path):
     started_at = time.time() - 1
     leader, child = start_group(tmp_path, "something-else.sh")
+    try:
+        assert not kill_leftover_agent(leader.pid, started_at)
+        assert leader.poll() is None and not gone(child)
+    finally:
+        os.killpg(leader.pid, signal.SIGKILL)
+        leader.wait()
+
+
+def test_a_claude_started_long_after_the_call_is_left_alone(tmp_path):
+    started_at = time.time() - 120
+    leader, child = start_group(tmp_path, "claude-later.sh")
     try:
         assert not kill_leftover_agent(leader.pid, started_at)
         assert leader.poll() is None and not gone(child)
@@ -76,5 +80,4 @@ def test_survivors_are_killed_when_claude_itself_is_gone(tmp_path):
     leader.wait()
     assert not gone(child)
     assert kill_leftover_agent(leader.pid, started_at)
-    time.sleep(0.2)
-    assert gone(child)
+    wait_for(lambda: gone(child), 5)

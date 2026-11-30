@@ -15,6 +15,8 @@ from floop.command_log import CommandLog
 from floop.config import Config
 from floop.executor import ExecutorError, ExecutorTimeout, LocalExecutor
 
+from ..conftest import gone, wait_for
+
 pytestmark = pytest.mark.integration
 
 
@@ -54,9 +56,7 @@ def test_run_timeout_kills_forked_grandchildren(tmp_path):
     # The grandchild holds the output pipe; if it survived, run() would have waited for it.
     assert time.monotonic() - started < 5
     grandchild = int(pidfile.read_text())
-    time.sleep(0.1)
-    with pytest.raises(ProcessLookupError):
-        os.kill(grandchild, 0)
+    wait_for(lambda: gone(grandchild), 5)
 
 
 def test_run_uses_the_default_timeout(tmp_path):
@@ -96,14 +96,6 @@ def wait_for_file(path, timeout=10.0):
     return int(path.read_text())
 
 
-def gone(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    return False
-
-
 def test_ctrl_c_kills_the_command_group(tmp_path):
     pidfile = tmp_path / "pid"
     command = f"sleep 30 & echo $! > {pidfile}; wait"
@@ -118,8 +110,7 @@ def test_ctrl_c_kills_the_command_group(tmp_path):
     grandchild = wait_for_file(pidfile)
     child.send_signal(signal.SIGINT)
     child.wait(timeout=10)
-    time.sleep(0.2)
-    assert gone(grandchild)
+    wait_for(lambda: gone(grandchild), 5)
 
 
 def test_timeout_with_an_escaped_process_holding_the_pipe(tmp_path):
@@ -171,10 +162,8 @@ def test_kill_stops_the_spawned_group(tmp_path):
         assert ex.kill_ref(proc) is None
         ex.kill(proc)
     proc.wait()
-    deadline = time.time() + 5
-    while _alive(child):
-        assert time.time() < deadline, "the forked sleep survived kill()"
-        time.sleep(0.05)
+    # The forked sleep must not survive kill().
+    wait_for(lambda: gone(child), 5)
 
 
 def test_stage_uses_the_folder_in_place(tmp_path):
@@ -192,11 +181,6 @@ def test_project_env_reaches_run_and_spawn_and_the_call_env_overrides_it(tmp_pat
         env={"PROJ_Q": "call"},
     ) as proc:
         assert proc.stdout.read() == "project call\n"
-
-
-def _alive(pid: int) -> bool:
-    ps = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
-    return ps.returncode == 0 and not ps.stdout.strip().startswith("Z")
 
 
 @pytest.fixture
@@ -260,9 +244,7 @@ def test_a_timed_out_command_is_recorded_and_its_grandchild_dies(logged):
     assert (row.status, row.exit_code) == ("timed out", None)
     assert row.ended_at is not None
     assert (run_dir / row.log).read_text() == "before\n"
-    time.sleep(0.1)
-    with pytest.raises(ProcessLookupError):
-        os.kill(int(pidfile.read_text()), 0)
+    wait_for(lambda: gone(int(pidfile.read_text())), 5)
 
 
 def test_a_command_that_cannot_start_is_recorded_as_interrupted(logged):

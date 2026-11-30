@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from .implement_review import flow_module
+from ..flow_support import flow_module
 
 pytestmark = pytest.mark.unit
 

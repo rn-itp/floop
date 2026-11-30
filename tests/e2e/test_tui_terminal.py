@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from .test_cli_runs import run_id_of
+from .cli_support import run_id_of
 
 pytestmark = pytest.mark.e2e
 
@@ -68,3 +68,44 @@ def test_ctrl_e_writes_the_note_in_the_editor(ff, ff_home, tmp_path):
         except ProcessLookupError:
             pass
         os.waitpid(pid, 0)
+
+
+def test_ctrl_e_with_a_missing_editor_keeps_the_tui_running(ff, ff_home):
+    run_id = run_id_of(ff("run", "toy", "--rounds", "1", "--alias", "no-editor"))
+    env = {
+        **os.environ,
+        "FLOOP_HOME": str(ff_home),
+        "VISUAL": "/no/such/editor",
+        "TERM": "xterm-256color",
+        "COLUMNS": "130",
+        "LINES": "34",
+    }
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execve(sys.executable, [sys.executable, "-m", "floop.cli", "tui"], env)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 34, 130, 0, 0))
+    exited = False
+    try:
+        read_for(fd, 4)  # the overview, cursor on the waiting run
+        os.write(fd, b"a")
+        read_for(fd, 3)  # the answer form
+        os.write(fd, b"\x05")  # ctrl+e
+        read_for(fd, 3)
+        exited = os.waitpid(pid, os.WNOHANG) != (0, 0)
+        assert not exited, "the TUI exited"
+        os.write(fd, b"\r")  # answer
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            read_for(fd, 0.5)
+            if "status   done" in ff("show", run_id).stdout:
+                break
+        assert "status   done" in ff("show", run_id).stdout
+    finally:
+        if not exited:
+            os.write(fd, b"q")
+            read_for(fd, 2)
+            try:
+                os.kill(pid, 9)
+            except ProcessLookupError:
+                pass
+            os.waitpid(pid, 0)

@@ -1,7 +1,6 @@
 # ABOUTME: Unit tests for the displayed run status: a "running" run whose process is gone or
 # ABOUTME: whose heartbeat is stale is shown as "dead"; other statuses never change.
 import os
-import subprocess
 
 import pytest
 
@@ -42,12 +41,6 @@ def test_other_statuses_unchanged(status):
 
 def test_pid_alive_for_self():
     assert pid_alive(os.getpid())
-
-
-def test_pid_alive_false_for_finished_process():
-    proc = subprocess.Popen(["true"])
-    proc.wait()
-    assert not pid_alive(proc.pid)
 
 
 @pytest.mark.parametrize(

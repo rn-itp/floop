@@ -13,6 +13,8 @@ from floop.config import Config, ProjectSettings
 from floop.context import FlowContext
 from floop.executor import ExecutorError, ExecutorTimeout
 
+from ..conftest import gone, wait_for
+
 pytestmark = pytest.mark.integration
 
 
@@ -93,16 +95,38 @@ def test_an_executable_in_cwd_is_not_run_even_with_dot_on_path(ctx, monkeypatch)
     assert done.stdout.startswith("git version") and not (work / "ran").exists()
 
 
+def fake_git(folder, marker):
+    folder.mkdir(parents=True)
+    fake = folder / "git"
+    fake.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    fake.chmod(0o755)
+
+
+def test_an_absolute_path_entry_inside_cwd_or_a_project_is_skipped(ctx, monkeypatch, tmp_path):
+    context, work, _ = ctx
+    project = tmp_path / "project"
+    fake_git(work / "bin", tmp_path / "ran-cwd")
+    fake_git(project / "node_modules" / ".bin", tmp_path / "ran-project")
+    config = Config(
+        home=context.config.home,
+        flow_paths=[],
+        opener=None,
+        host_tools=("git",),
+        projects={project: ProjectSettings()},
+    )
+    context = FlowContext("r1", context.run_dir, None, config=config)
+    path = f"{work / 'bin'}:{project / 'node_modules' / '.bin'}:{os.environ['PATH']}"
+    monkeypatch.setenv("PATH", path)
+    done = context.host_tool(["git", "--version"], cwd=work)
+    assert done.stdout.startswith("git version")
+    assert not (tmp_path / "ran-cwd").exists() and not (tmp_path / "ran-project").exists()
+
+
 def test_a_missing_tool_is_an_error(ctx, monkeypatch):
     context, work, _ = ctx
     monkeypatch.setenv("PATH", "/nonexistent")
     with pytest.raises(ExecutorError, match="not found"):
         context.host_tool(["git", "--version"], cwd=work)
-
-
-def gone(pid):
-    ps = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
-    return ps.returncode != 0 or ps.stdout.strip().startswith("Z")
 
 
 def test_a_sleep_kills_the_tool_and_marks_it_interrupted(ctx):
@@ -125,8 +149,7 @@ def test_a_sleep_kills_the_tool_and_marks_it_interrupted(ctx):
     stopping.stop_all()
     thread.join(10)
     assert isinstance(outcome["raised"], stopping.RunStopping)
-    time.sleep(0.2)
-    assert gone(int(pidfile.read_text()))
+    wait_for(lambda: gone(int(pidfile.read_text())), 5)
     assert rows(db_path)[0].status == "interrupted"
 
 
@@ -137,8 +160,7 @@ def test_a_timeout_kills_the_group_and_is_recorded(ctx):
         context.host_tool(
             ["sh", "-c", f"sleep 60 & echo $! > {pidfile}; wait"], cwd=work, timeout=0.5
         )
-    time.sleep(0.2)
-    assert gone(int(pidfile.read_text()))
+    wait_for(lambda: gone(int(pidfile.read_text())), 5)
     assert rows(db_path)[0].status == "timed out"
 
 

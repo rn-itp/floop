@@ -12,8 +12,7 @@ import pytest
 from floop import db
 
 from ..conftest import REPO, pid_alive, wait_for
-from .test_cli_detach import row_pid
-from .test_cli_runs import run_id_of, status_of
+from .cli_support import row_pid, run_id_of, status_of
 
 pytestmark = pytest.mark.e2e
 
@@ -150,6 +149,9 @@ def test_ctrl_c_kills_the_commands_of_parallel_branches_and_resume_reruns_them(
     run_id = proc.stdout.readline().split()[1]
     conn = db.open_db(ff_home / "factory.db")
     wait_for(lambda: len([c for c in db.list_commands(conn, run_id) if c.status == "running"]) == 2)
+    # A command row is "running" before its shell ran `touch`: wait until both are in their
+    # sleep, or the rerun after resume sleeps again.
+    wait_for(lambda: (workdir / "left").exists() and (workdir / "right").exists())
     started = time.time()
     proc.send_signal(signal.SIGINT)
     _, err = proc.communicate(timeout=30)

@@ -5,14 +5,9 @@ import shutil
 import pytest
 
 from ..conftest import REPO
+from .cli_support import run_id_of
 
 pytestmark = pytest.mark.e2e
-
-
-def run_id_of(result) -> str:
-    first = result.stdout.splitlines()[0]
-    assert first.startswith("run ")
-    return first.split()[1]
 
 
 def test_agent_call_is_listed_and_traced(ff, workdir):

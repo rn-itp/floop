@@ -1,62 +1,27 @@
 # ABOUTME: E2E tests for `floop tui`'s overview, driven by Textual's headless pilot on a real
 # ABOUTME: FLOOP_HOME with toy runs: tabs, counts, search, next waiting, answer, resume, delete.
-import asyncio
-import time
 
 import pytest
 
 from floop import db
-from floop.config import load_config
 from floop.tui.app import FloopApp
 
-from .test_cli_runs import run_id_of
+from .cli_support import run_id_of
+from .tui_support import (
+    drive,
+    make_app,
+    notifications,
+    rename_table,
+    stored_status,
+    wait_until,
+)
 
 pytestmark = pytest.mark.e2e
-
-SIZE = (130, 32)
-
-
-def make_app(ff_home) -> FloopApp:
-    return FloopApp(load_config(ff_home))
-
-
-def drive(app: FloopApp, steps) -> None:
-    """Run the app headless and hand the pilot to `steps` (an async function)."""
-
-    async def main():
-        async with app.run_test(size=SIZE) as pilot:
-            await pilot.pause()
-            await steps(pilot)
-
-    asyncio.run(main())
-
-
-async def wait_until(pilot, condition, timeout: float = 20, explain=None) -> None:
-    """Wait for `condition`; on timeout `explain()` (if given) says what was seen instead."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if condition():
-            return
-        await pilot.pause(0.2)
-    raise AssertionError(f"timed out: {explain() if explain else ''}")
-
-
-def notifications(app: FloopApp) -> list[str]:
-    return [n.message for n in app._notifications]
 
 
 def keys_in_table(app: FloopApp) -> list[str]:
     table = app.screen.query_one("#runs")
     return [row.key.value for row in table.ordered_rows]
-
-
-def stored_status(ff_home, run_id) -> str | None:
-    conn = db.open_db(ff_home / "factory.db")
-    try:
-        run = db.get_run(conn, run_id)
-        return run.status if run else None
-    finally:
-        conn.close()
 
 
 @pytest.fixture
@@ -284,5 +249,92 @@ def test_the_answer_hint_names_the_editor(ff_home, runs, monkeypatch):
         await wait_until(pilot, lambda: app.screen.id == "answer")
         hint = str(app.screen.query_one(".hint").content)
         assert "Editor (nano): ctrl+e" in hint
+
+    drive(app, steps)
+
+
+def use_sbx_without_binary(ff_home, monkeypatch) -> None:
+    """Give the home an sbx isolation profile and a PATH on which no `sbx` is found."""
+    with (ff_home / "config.toml").open("a") as f:
+        f.write('[isolation.boxed]\nexecutor = "sbx"\n')
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+
+
+def delete_message(app) -> str:
+    return str(app.screen.query_one("#message").content)
+
+
+def test_the_delete_popup_without_sbx_installed_removes_no_sandbox(ff_home, runs, monkeypatch):
+    use_sbx_without_binary(ff_home, monkeypatch)
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("d")
+        await wait_until(pilot, lambda: app.screen.id == "confirm")
+        await wait_until(
+            pilot,
+            lambda: "Sandboxes removed with it: none" in delete_message(app),
+            explain=lambda: delete_message(app),
+        )
+
+    drive(app, steps)
+
+
+def test_the_delete_popup_says_unknown_when_the_sandboxes_cannot_be_read(
+    ff_home, runs, monkeypatch
+):
+    use_sbx_without_binary(ff_home, monkeypatch)
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        rename_table(ff_home, "run_sandboxes", "run_sandboxes_away")
+        try:
+            await pilot.press("d")
+            await wait_until(pilot, lambda: app.screen.id == "confirm")
+            await wait_until(
+                pilot,
+                lambda: "Sandboxes removed with it: unknown (" in delete_message(app),
+                explain=lambda: delete_message(app),
+            )
+            assert "no such table" in delete_message(app)
+            await pilot.press("escape")
+        finally:
+            rename_table(ff_home, "run_sandboxes_away", "run_sandboxes")
+        # After the rename back: open_db would make an empty run_sandboxes table.
+        assert stored_status(ff_home, runs["waiting"]) == "waiting"
+
+    drive(app, steps)
+
+
+def test_a_database_error_shows_a_notice_and_the_overview_goes_on(ff, ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        rename_table(ff_home, "steps", "steps_away")
+        await wait_until(
+            pilot,
+            lambda: any("stale" in n for n in notifications(app)),
+            explain=lambda: notifications(app),
+        )
+        await pilot.pause(1.5)
+        assert sum("stale" in n for n in notifications(app)) == 1  # once, not every second
+        rename_table(ff_home, "steps_away", "steps")
+        later = run_id_of(ff("run", "toy", "--rounds", "1"))
+        await wait_until(pilot, lambda: later in keys_in_table(app))
+
+    drive(app, steps)
+
+
+def test_the_overview_is_not_read_while_a_run_screen_is_on_top(ff, ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: app.screen.id == "run")
+        later = run_id_of(ff("run", "toy", "--rounds", "1"))
+        await pilot.pause(1.5)
+        assert later not in [r.run_id for r in app.rows]
+        await pilot.press("escape")
+        await wait_until(pilot, lambda: later in [r.run_id for r in app.rows], timeout=0.5)
 
     drive(app, steps)

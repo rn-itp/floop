@@ -1,6 +1,8 @@
 # floop: improvements backlog
 
-Things deliberately left out of milestones 0–5. Roughly in the order we expect to want them.
+Things deliberately left out of the milestones so far. Roughly in the order we expect to want them.
+The "Known gaps" and "Tests" sections at the end hold smaller findings from the milestone
+reviews.
 
 ## Flows
 
@@ -24,6 +26,13 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
   with readable names (`stream(subgraphs=True)`, the item's name, not `node:<task id>`), and
   several open gates at once (`respond --gate`) if the inner loop has a gate. To design when the
   Trellis flow is planned.
+
+- **implement-review's `finish` does not report a kept worktree.** When `git worktree remove`
+  fails (the worktree has changes), `finish` stores `worktree_removed = False`, but nothing tells
+  the human. Show it in the last log line or in `show`.
+- **A host-wide `commit.gpgsign = true` can make the commit step hang or fail** (stdin is
+  closed). On `local` the host's git config applies. Pass `-c commit.gpgsign=false`, or report
+  it clearly.
 
 ## Factory
 
@@ -89,3 +98,53 @@ Things deliberately left out of milestones 0–5. Roughly in the order we expect
     needed" separately; notifications (above) fire only for "action needed".
   - Open: CI/forge credentials for the checks (see the deferred secrets work); whether `waiting`
     runs count against a future per-flow concurrency limit.
+
+## Known gaps
+
+From the milestone reviews. Fix them when you work in the area.
+
+- **`floop doctor`**: a command that checks the setup before a run. For example: a missing host
+  git identity (today a commit fails only after the agent did its work; `ensure_ready` cannot
+  refuse it, because some workspaces never commit), and `[project]` paths that do not exist.
+- **A `config.toml` that is not valid UTF-8 gives a traceback**, not exit 2. Catch
+  `UnicodeDecodeError` and `OSError` in `config.load_config` (and read with `encoding="utf-8"`).
+- **Bad flow arguments** (`run toy --rounds abc`) exit 2 (click usage error), but design §6 says
+  that 2 means a config error. Document it, or map it to 1.
+- **A killed step's duration in `show` counts until the resume**: `db.close_open_steps` sets
+  `ended_at` to the claim time. Leave `ended_at` empty, or use the last heartbeat.
+- **A rerun that fails after it overwrote an artifact blocks every later resume.** killed →
+  rerun overwrites the artifact → the rerun fails in the same node → each resume then gets
+  `ArtifactExistsError`, because the previous attempt is `failed`, not `killed`. Consider
+  allowing the overwrite after any unfinished attempt whose write no checkpoint references.
+- **A run killed during the compaction after a `compact="auto"` call reruns the whole call** on
+  resume (design §7 documents this). It costs a full agent call. The result could be rebuilt
+  from the finished call's transcript.
+- **In-sandbox kill gaps** (design §7 documents the limits):
+  - A failed in-sandbox kill (the helper times out, or sbx is down) still closes the call row as
+    `interrupted`, and a later claim does not try again. A "kill pending" flag could retry it.
+  - A process started with a reset environment (`env -i`, a container; `sudo` is review item
+    S7) loses `FLOOP_TAG` and escapes the kill. The kill could also walk the parent pids down from
+    the tagged processes.
+  - Deterministic `run()` commands are not swept after a normal end (only agent calls are), so
+    a background process that a test command leaves lives on in the sandbox. Sweeping always
+    costs one more `sbx exec` per command.
+- **`delete` and sandboxes:**
+  - `delete` lists sandboxes (`sbx ls`) before it deletes anything. If that fails (sbx daemon
+    down), a plain `delete <run>` is refused too. Better: warn "could not list sandboxes, none
+    removed", delete the runs, and fail only for `--sandboxes`.
+  - Small window: a run records its sandbox just after `ensure_ready`. A `delete --sandboxes`
+    between the two can remove a sandbox that a starting run just made ready.
+- **Filter drivers in the host's global git config.** `.git/config` is protected in read-write
+  sandboxes, but an agent-written `.gitattributes` can still name a filter driver from the
+  host's global config. This matters where host git runs on a tree an agent wrote (`local`,
+  host tools).
+
+## Tests
+
+Gaps the milestone reviews found.
+
+- No test shows a failed run that succeeds with `resume --force` after its flow is fixed.
+- No test shows that the runner kills an agent's background job after a normal call end in sbx
+  (needs a Haiku call in sbx). `Executor.kill` itself is tested.
+- No test shows Ctrl-C during an sbx spawn ending as `interrupted`. The local Ctrl-C path is
+  tested, and the sbx kill path through `kill()`.

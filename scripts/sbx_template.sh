@@ -19,8 +19,9 @@ case "$STACK" in
     ;;
 esac
 
+WARM="$(mktemp -d)"
 cleanup() { sbx rm -f "$BUILD" </dev/null >/dev/null 2>&1 || true; }
-trap cleanup EXIT
+trap 'cleanup; rm -rf "$WARM"' EXIT
 cleanup
 
 echo "==> creating $BUILD (no workspace)"
@@ -39,8 +40,12 @@ if [ "$STACK" = java ] || [ "$STACK" = java-node ]; then
     update-ca-certificates -f >/dev/null 2>&1
   ' </dev/null
 
-  echo "==> warming the Maven cache on demo/"
-  sbx cp "$ROOT/demo" "$BUILD:/home/agent/floop-warm" </dev/null
+  echo "==> warming the Maven cache on demo/ as committed"
+  # Agents can write the working tree's demo/; a poisoned pom.xml would end up in the cache
+  # every sandbox from this template shares. So the committed demo/ (HEAD) is used.
+  git -C "$ROOT" -c core.hooksPath=/dev/null -c core.fsmonitor=false archive HEAD demo \
+    | tar -x -C "$WARM"
+  sbx cp "$WARM/demo" "$BUILD:/home/agent/floop-warm" </dev/null
   sbx exec -u root "$BUILD" chown -R agent:agent /home/agent/floop-warm </dev/null
   sbx exec -w /home/agent/floop-warm "$BUILD" mvn -B -q test </dev/null >/dev/null 2>&1
   sbx exec "$BUILD" rm -rf /home/agent/floop-warm </dev/null

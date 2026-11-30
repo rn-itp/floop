@@ -309,13 +309,13 @@ result coming back.</p>
     <li class="host"><h3>Stage the config<span class="side s-host">host</span></h3>
       <p>A fresh copy of the config goes into the sandbox, to a random folder outside the project (<code>sbx cp</code>), so an agent can't edit what its next call reads.</p></li>
     <li class="vmside"><h3>Run Claude Code<span class="side s-vm">sandbox</span></h3>
-      <p><code>sbx exec -w &lt;worktree&gt; -e FF_TAG=… &lt;sandbox&gt; claude -p --output-format stream-json …</code>, with the prompt on stdin and its own process group.</p></li>
+      <p><code>sbx exec -w &lt;worktree&gt; -e FLOOP_TAG=… &lt;sandbox&gt; claude -p --output-format stream-json …</code>, with the prompt on stdin and its own process group.</p></li>
     <li class="host"><h3>Stream and record<span class="side s-host">host</span></h3>
       <p>Each event goes to <code>calls/NNN-review-r2.jsonl</code> as it arrives, and the latest tool use shows in <code>status</code>.</p></li>
     <li class="host"><h3>Validate the output<span class="side s-host">host</span></h3>
       <p>The structured result is checked against the flow's pydantic schema. On a mismatch the same session is asked once to fix it; a second mismatch fails the step.</p></li>
     <li class="vmside"><h3>Clean up<span class="side s-vm">sandbox</span></h3>
-      <p>Anything the agent left running (a server, a watcher) is killed by its <code>FF_TAG</code>, so it can't reach into the next call in the reused sandbox.</p></li>
+      <p>Anything the agent left running (a server, a watcher) is killed by its <code>FLOOP_TAG</code>, so it can't reach into the next call in the reused sandbox.</p></li>
   </ol>
 </section>
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from floop.config import Config
-from floop.discovery import FlowError, discover_flows, find_flow
+from floop.discovery import FlowError, find_flow, flow_dirs
 
 pytestmark = pytest.mark.integration
 
@@ -36,9 +36,9 @@ def config_for(*paths: Path) -> Config:
 
 def test_discovers_flow_with_dashed_name(tmp_path):
     make_flow(tmp_path, "my_flow")
-    flows = discover_flows(config_for(tmp_path))
-    assert list(flows) == ["my-flow"]
-    spec = flows["my-flow"]
+    config = config_for(tmp_path)
+    assert flow_dirs(config) == {"my-flow": tmp_path / "my_flow"}
+    spec = find_flow(config, "my-flow")
     assert spec.dir == tmp_path / "my_flow"
     assert spec.args_model.__name__ == "Args"
     assert callable(spec.build)
@@ -46,13 +46,13 @@ def test_discovers_flow_with_dashed_name(tmp_path):
 
 def test_skips_folder_without_flow_py(tmp_path):
     (tmp_path / "notes").mkdir()
-    assert discover_flows(config_for(tmp_path)) == {}
+    assert flow_dirs(config_for(tmp_path)) == {}
 
 
 def test_missing_args_raises(tmp_path):
     make_flow(tmp_path, "broken", "def build(ctx):\n    return None\n")
     with pytest.raises(FlowError, match="flow.py"):
-        discover_flows(config_for(tmp_path))
+        find_flow(config_for(tmp_path), "broken")
 
 
 def test_duplicate_names_raise_with_both_dirs(tmp_path):
@@ -60,7 +60,7 @@ def test_duplicate_names_raise_with_both_dirs(tmp_path):
     make_flow(a, "same")
     make_flow(b, "same")
     with pytest.raises(FlowError) as info:
-        discover_flows(config_for(a, b))
+        flow_dirs(config_for(a, b))
     assert str(a / "same") in str(info.value)
     assert str(b / "same") in str(info.value)
 
@@ -68,7 +68,7 @@ def test_duplicate_names_raise_with_both_dirs(tmp_path):
 def test_flow_can_import_sibling_module(tmp_path):
     d = make_flow(tmp_path, "sib", "from .helper import VALUE\n" + VALID_FLOW)
     (d / "helper.py").write_text("VALUE = 42\n")
-    assert discover_flows(config_for(tmp_path))["sib"].module.VALUE == 42
+    assert find_flow(config_for(tmp_path), "sib").module.VALUE == 42
 
 
 def test_find_flow_unknown_lists_known(tmp_path):
@@ -81,9 +81,9 @@ def test_flows_with_same_sibling_module_name_are_isolated(tmp_path):
     for name in ("a", "b"):
         d = make_flow(tmp_path, name, "from .helpers import NAME\n" + VALID_FLOW)
         (d / "helpers.py").write_text(f"NAME = {name!r}\n")
-    flows = discover_flows(config_for(tmp_path))
-    assert flows["a"].module.NAME == "a"
-    assert flows["b"].module.NAME == "b"
+    a, b = (find_flow(config_for(tmp_path), name) for name in ("a", "b"))
+    assert a.module.NAME == "a"
+    assert b.module.NAME == "b"
 
 
 def test_lazy_sibling_import_after_load(tmp_path):
@@ -93,13 +93,13 @@ def test_lazy_sibling_import_after_load(tmp_path):
         VALID_FLOW + "\n\ndef late():\n    from .helpers import NAME\n    return NAME\n",
     )
     (d / "helpers.py").write_text("NAME = 'late'\n")
-    assert discover_flows(config_for(tmp_path))["lazy"].module.late() == "late"
+    assert find_flow(config_for(tmp_path), "lazy").module.late() == "late"
 
 
 def test_syntax_error_is_flow_error(tmp_path):
     make_flow(tmp_path, "bad", "def oops(:\n")
     with pytest.raises(FlowError, match="flow.py"):
-        discover_flows(config_for(tmp_path))
+        find_flow(config_for(tmp_path), "bad")
 
 
 def test_find_flow_ignores_broken_other_flow(tmp_path):

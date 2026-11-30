@@ -97,8 +97,11 @@ this file when a decision changes; do not leave stale decisions in place.
 ### Frozen source
 
 - At run start the factory stores a hash of the flow folder (every file's relative path and bytes,
-  `__pycache__` and `*.pyc` ignored). On `resume` and `respond`, if the hash differs, it warns and
-  requires `--force` (no silent drift; but we can still fix a flow while a run is paused).
+  `__pycache__` and `*.pyc` ignored, and so are hidden files and folders below the flow folder:
+  `.DS_Store`, vim's `.flow.py.swp`, `.pytest_cache`). On `resume` and `respond`, if the hash
+  differs, it warns and requires `--force` (no silent drift; but we can still fix a flow while a
+  run is paused). A run started before hidden files were ignored, whose flow folder held one,
+  sees a changed hash once: `--force` continues it.
 
 ### State and artifacts
 
@@ -167,12 +170,12 @@ No background service in v1. Each command runs in the foreground and exits.
 | `floop show <run> --call N` | the trace of one agent call (from its stream-json file) |
 | `floop show <run> --node <name> [--round N]` | what one node execution wrote to the flow state (default: the last round): the node, its round out of how many, its steps' statuses and times, then that execution's commands (the same lines as `commands:`, joined on the task id), then every key it wrote with its full value as indented JSON. Round N is the node's Nth execution (its Nth distinct task id, in order of first step row). An unknown node: `error: run <id> has no step <name>`, exit 1; a round out of range names the rounds there are. `--node` with `--call` is exit 2. Runs from before task ids were recorded show nothing for it (spike 23) |
 | `floop respond <run> [--set k=v…] [--detach]` | answers the waiting gate, then continues the run in this terminal (`--detach`: the checks and the answer stay in the foreground, the continuing is a background process) |
-| `floop resume <run> [--force] [--detach]` | continues after a crash/kill/Ctrl-C, or an asleep run (one `wake`), from the last checkpoint |
+| `floop resume <run> [--force] [--detach]` | continues after a crash/kill/Ctrl-C, or an asleep run (one `wake`), from the last checkpoint (a run that failed before its first checkpoint, e.g. in `build`, starts from the beginning). `--force` also takes over a run whose process is still alive (see "Taking over a run" below) |
 | `floop sleep [<run>]` | stops every running run (or one) safely, e.g. before closing the lid; see "Sleep and wake" below |
 | `floop wake [<run>]` | continues every asleep run (or one), each in a background process (`resume --detach`) |
-| `floop delete <run>... [--force] [--dry-run] [--yes]`, `floop delete --older-than <age> [--include-failed] ...` | removes runs as if they never existed. Exactly one selector: run ids (any status; an unknown id is an error and nothing is deleted) or `--older-than` (`30d`, `12h`, `45m`: runs whose `updated_at` is older and whose displayed status is `done`, plus `failed`/`dead` with `--include-failed`; never `waiting` or `running`; none: `nothing to delete`). Prints the selected runs as the `status` table and `N run(s) to delete`; `--dry-run` stops there. Else asks `delete these N runs? [y/N]` (`delete this run? [y/N]` for one; `--yes` skips it; anything but y/yes is `aborted`, exit 1). Each run: the flow's `delete(ctx, state)` hook, the run folder, the run's rows in `runs`, `steps`, `calls` and `commands`, and its LangGraph checkpoint thread (`delete_thread`). A running run is refused (the whole command, before deleting anything) unless `--force`, which SIGTERMs (then SIGKILLs) its process. Open agent calls are always killed first, like a resume claim (a dead run's agent may still run in its sandbox). If a flow cannot be loaded: by id the whole command is refused unless `--force`; by age that run is skipped with a warning (`skipped <id>: ...`); with `--force` it is deleted without the hook and warns that its cleanup was skipped. A raising hook deletes nothing for that run; a failing run warns (`failed <id>: ...`) and the others continue. Ends `deleted N run(s)` (`, failed M`); exit 1 if any failed or were skipped. Afterwards (only if every run was deleted) the sandboxes those runs used that no remaining run uses are removed, one `sandbox <name> removed` line each (`sbx rm --force`, then the scratch folder; a failing `sbx rm` prints `error: sbx rm <name> failed: …`, exit 1, after trying the others). `--sandboxes` removes every unused sandbox without deleting a run (alone, or after the runs when given with them; ids with `--older-than` stay refused); `--dry-run` lists the sandboxes (`sandbox <name> to remove`) and the prompt names them. Which sandboxes a run uses is the `run_sandboxes (run_id, name)` table, written when the run first makes one ready (`Executor.sandbox`, `None` for local). Only sandboxes listed by `sbx ls --json`, named `floop-…`, whose scratch folder `<home>/sandboxes/<name>` exists in this home are ever removed (not other tools' sandboxes, nor another `FLOOP_HOME`'s); sandboxes from before the table have no rows and count as unused. Without sbx or an sbx profile nothing happens, silently. Files staged in sandboxes go with them |
+| `floop delete <run>... [--force] [--dry-run] [--yes]`, `floop delete --older-than <age> [--include-failed] ...` | removes runs as if they never existed. Exactly one selector: run ids (any status; an unknown id is an error and nothing is deleted) or `--older-than` (`30d`, `12h`, `45m`: runs whose `updated_at` is older and whose displayed status is `done`, plus `failed`/`dead` with `--include-failed`; never `waiting` or `running`; none: `nothing to delete`). Prints the selected runs as the `status` table and `N run(s) to delete`; `--dry-run` stops there. Else asks `delete these N runs? [y/N]` (`delete this run? [y/N]` for one; `--yes` skips it; anything but y/yes is `aborted`, exit 1). Each run: the flow's `delete(ctx, state)` hook, the run folder, the run's rows in `runs`, `steps`, `calls` and `commands`, and its LangGraph checkpoint thread (`delete_thread`). A running run is refused (the whole command, before deleting anything) unless `--force`, which SIGTERMs (then SIGKILLs) its process. Open agent calls are always killed first, like a resume claim (a dead run's agent may still run in its sandbox). If a flow cannot be loaded: by id the whole command is refused unless `--force`; by age that run is skipped with a warning (`skipped <id>: ...`); with `--force` it is deleted without the hook and warns that its cleanup was skipped. A raising hook deletes nothing for that run; a failing run warns (`failed <id>: ...`) and the others continue. Ends `deleted N run(s)` (`, failed M`); exit 1 if any failed or were skipped. Afterwards (only if every run was deleted) the sandboxes those runs used that no remaining run uses are removed, one `sandbox <name> removed` line each (`sbx rm --force`, then the scratch folder; a failing `sbx rm` prints `error: sbx rm <name> failed: …`, exit 1, after trying the others). `--sandboxes` removes every unused sandbox without deleting a run (alone, or after the runs when given with them; ids with `--older-than` stay refused); `--dry-run` lists the sandboxes (`sandbox <name> to remove`) and the prompt names them. Which sandboxes a run uses is the `run_sandboxes (run_id, name)` table, written when the run first makes one ready (`Executor.sandbox`, `None` for local). Only sandboxes listed by `sbx ls --json`, named `floop-…`, whose scratch folder `<home>/sandboxes/<name>` exists in this home are ever removed (not other tools' sandboxes, nor another `FLOOP_HOME`'s); sandboxes from before the table have no rows and count as unused. Without sbx or an sbx profile nothing happens, silently. Files staged in sandboxes go with them. The decisions (selector checks, the selection, the sandbox plan, the question) are pure functions in `src/floop/deletion.py`; the command only prints, asks and executes |
 | `floop tui` | the overview of every run in a terminal UI (Textual): see "The TUI" below. A missing or invalid `config.toml` is exit 2 before it starts |
-| `floop graph <flow> [--open]` | a plain edge list (`review -> implement \| human_check`, from `get_graph().edges`) + Mermaid text; `--open` writes a self-contained HTML page with **vendored** mermaid.js and opens it (`open` / `xdg-open` / `wslview`) |
+| `floop graph <flow> [--open]` | a plain edge list (`review -> implement \| human_check`, from `get_graph().edges`) + Mermaid text; `--open` writes a local HTML page that loads the **vendored** mermaid.js from its folder and opens it (`open` / `xdg-open` / `wslview`) |
 
 **`--detach`.** The background process is `sys.executable -m floop.cli _drive <run-id>` (hidden
 command; `--start` for a new run, `--answer <json>` for a respond, nothing for a resume). It calls
@@ -218,7 +221,7 @@ for the end of the day, instead of a laptop sleep that kills runs mid-step.
   <path>`), ending `all runs awake`. A run whose flow changed since it started is skipped
   (`warning: skipped <ref>: flow <flow> changed since the run started; resume it with: floop
   resume <ref> --force`), exit 1. `resume` continues an asleep run too.
-- A laptop that sleeps without `floop sleep` behaves as before: the run is dead; `resume` it.
+- A laptop that sleeps without `floop sleep` behaves as before: the run shows dead (its heartbeat is stale). If its process died, `resume` it; if the process is still alive (suspended, it beats again once it runs), `resume` refuses it without `--force`.
 - Limit: pure Python work in a parallel branch (no child process) is not interrupted; the stop
   waits for it.
 
@@ -227,20 +230,24 @@ only: it reads `factory.db` through one connection kept open while it runs, ever
 each action starts a floop command (`gate_form.respond_argv`/`resume_argv`/`delete_argv`:
 `respond <run> --detach --set …`, `resume <run> --detach`, `delete <run> --yes`) with
 `FLOOP_HOME` set to its home, in a thread, reporting how it ended as a notification. It never
-runs a flow, so closing it or a bug in it never touches a run.
+runs a flow, so closing it or a bug in it never touches a run. A failed database read (a
+`sqlite3.Error`) does not stop it: it says once that the data shown is stale and goes on reading;
+a missing opener (`g`) or editor (`ctrl+e`) is a notification too.
 - Overview tabs (`←`/`→`): **Needs attention** (waiting, running, failed, dead, asleep; that
   order, then oldest update first; no age filter) and **All runs** (filters flow, status, age
   `1d`/`7d`/`30d`/`all` on the update time, default `7d`; sort by updated, created, alias,
   flow, status, cost or time; search over alias, run id, flow and node). Search applies to both tabs, the filters to
   All runs only.
 - Columns ALIAS (a run without one: its id without the `<flow>-` prefix, dimmed) FLOW STATUS NODE
-  (the last step's node; for a running run with that step open, `node 1m12s`) CREATED UPDATED RND
+  (the last step's node; for a running run with that step open, `node 1m12`) CREATED UPDATED RND
   (the most executions, i.e. distinct task ids, of any one node) TIME (the steps' durations,
   `waiting` rows left out; an open step counts only while the run is running) COST (the calls'
   `cost_usd`, `-` without any).
 - Cells are updated in place, keyed by run id; the table is rebuilt only when its rows or their
-  order change, keeping the cursor on the same run.
+  order change, keeping the cursor on the same run. The overview is not read while another screen
+  (a run, a popup) is on top; it is read again as soon as it shows.
 - Title bar: waiting, running, failed (failed + dead) counts, plus asleep when there is one.
+  Status order and marks (`● ▶ ✗ ✓ z`) have one source: `overview.STATUS_ORDER`/`STATUS_MARKS`.
   Summary strip over the runs created in the period (Needs attention: 7 days; All runs: its age
   filter): runs by outcome, agent time (calls' durations), cost, gates answered (merged gate rows
   as in `show`), the slowest node on average and the run with the most rounds.
@@ -248,7 +255,8 @@ runs a flow, so closing it or a bug in it never touches a run.
   `gate_form.form_fields` makes `Literal` fields radio buttons (the default, else the first,
   selected) and the others text inputs (`ctrl+e`: `$VISUAL`, else `$EDITOR`, else `vi`, named in the form's hint; a priority key, as a text input binds `ctrl+e` itself; newlines shown as `⏎`).
   `r` only for failed or dead runs, `d` refuses a running run (use `floop delete --force`); the
-  delete popup names the sandboxes it removes (`deletion.sandboxes_for_delete`). Each confirms
+  delete popup names the sandboxes it removes (`deletion.sandboxes_for_delete`, found in a thread
+  as `sbx ls` can be slow: `checking…` until then, `unknown (<error>)` when sbx fails). Each confirms
   once (`enter`), `esc` cancels.
 - **The run screen** (`enter` on a row; `esc` back; `src/floop/tui/run_screen.py`, pure parts in
   `run_graph.py` and `run_detail.py`). Header: alias, flow, status, rounds, time, cost. Left, the
@@ -278,8 +286,13 @@ runs a flow, so closing it or a bug in it never touches a run.
   round), and no key shown that does nothing.
 - The panel is a `Log` (capped at 5000 lines) updated every second with only the lines that are
   new; it follows the end unless scrolled up. Logs and traces are read incrementally
-  (`run_detail.Tail`); `node_writes` is read again only when the run has more steps than at the
-  last read.
+  (`run_detail.Tail`), and a log or trace keeps only its last 5000 lines in memory. A tab's lines
+  are built again when the execution's data changes (the run's status, its steps, commands and
+  calls, the writes read), keeping what is already shown. `node_writes` is read in a thread, on
+  its own connection, and again only when the run has more steps than at the last read. The pure
+  rules (title, error, open gate, calls of an execution) are in `run_detail.py`; one
+  `step_rows.executions` counts executions everywhere (a row without a task id is one of its own,
+  `seq:<n>`).
 - `a`, `r` and `d` work on the screen's run as in the overview (after a delete the screen
   closes), `w` shows the next waiting run, `g` writes `<home>/graphs/<run>.html` with the flow's
   Mermaid graph and the selected node highlighted (`classDef current`) and opens it with the
@@ -332,14 +345,36 @@ runs a flow, so closing it or a bug in it never touches a run.
 - `run` flushes every log line, so piped output (`| tee`) shows progress as it happens.
 - Crash detection: a running process writes its pid and a heartbeat to SQLite (every 5 s).
   `status` marks a run **dead** if the pid is gone or the heartbeat is older than 30 s. Nothing is
-  deleted automatically.
+  deleted automatically. A failing database (e.g. locked for more than the 30 s busy timeout)
+  only skips a beat, with a `warning: heartbeat of run <id> failed: …` line on stderr.
 - `resume` refuses a run that is still running, waiting at a gate (use `respond`) or done.
 - Taking over a run is atomic: the claim is a compare-and-set on the (status, pid) the command
   checked. When two `respond` or `resume` commands race, the loser stops with an error and changes
   nothing. `respond` checks the flow hash before it imports the flow.
+- The claim (in the engine, so also for `resume --detach` and `wake`) refuses a `running` run
+  whose pid is alive, whatever its heartbeat: `error: run <id> is still running in pid <pid>
+  (its heartbeat may only be late, e.g. after the laptop slept); if pid <pid> is not floop, take
+  the run over with --force`. A dead heartbeat alone is not proof: a suspended process (a laptop
+  asleep) is alive and continues on wake. `--force` takes the run over anyway, for a pid that
+  another program got after a reboot, or a floop process you know is stuck.
+- Only the process that claimed the run last writes to it: its status, heartbeat, step rows
+  and the closing of open commands and calls carry `AND pid = <own pid>`. A process that finds
+  its run claimed by another one (a heartbeat or a step row that changes nothing) stops: it kills
+  its own commands and agents, as a sleep does, writes nothing more and exits 1 with `error: run
+  <id> was taken over by another process; stopped`. Its last finished node may still add a
+  LangGraph checkpoint before it notices (at most one heartbeat, 5 s, plus the 2 s a sleep
+  waits): the new owner's claim kills its agents at once, so this is rare.
+- factory.db has a schema version (`PRAGMA user_version`). `db.MIGRATIONS` lists the steps in
+  order (step i goes from version i to i + 1; only ever appended). Version 1 brings any file from
+  before versions to the current tables. Opening a database runs the missing steps in one `BEGIN
+  IMMEDIATE` transaction, so two processes opening an old file at once both succeed; a file of a
+  newer version is refused. A connection is opened per command or thread and closed after use
+  (`db.connect`).
 - `graph --open` writes `<home>/graphs/<flow>.html` and runs the opener: `opener` in
   `config.toml`, else `open` on macOS, `wslview` on WSL, `xdg-open` on other Linux. mermaid.js is
-  vendored in the package (`src/floop/vendor/`, version in its README) and inlined.
+  vendored in the package (`src/floop/vendor/`, version in its README) and copied once to
+  `<home>/graphs/mermaid.min.js` (again when its size differs); pages load it with a relative
+  `<script src="mermaid.min.js">`. Nothing is loaded from the network (a unit test checks the page).
 - The pid is that of the Python process running the flow (`os.getpid()`), not of a wrapper such as
   `uv run`: killing a wrapper leaves its child running (spike 16).
 
@@ -474,12 +509,15 @@ extra_args = []
   - a prompt, settings file or skill folder outside the flow folder (absolute or `..`): the host
     reads these and hands them to the agent, so a profile could otherwise leak any host file into
     a sandbox;
+  - a symbolic link anywhere inside a skill folder (the error names the profile, the skill
+    folder and the link): the copy for the call would follow it to any host file;
   - an MCP server without `command` or `url`, a missing prompt, settings file or `SKILL.md`, a
     settings file that is not a JSON object, two skill folders with the same name;
   - an `isolation` name that `config.toml` does not define.
 - Generated per-call files (MCP JSON, settings, skills) are copied to a fresh location **outside
   the project folder** before every call (`sbx cp` for sbx), so an agent cannot edit the config its
-  next call reads.
+  next call reads through the workspace. In a reused sandbox the agent can still change what its
+  next call runs (see the sbx limits in §8).
 
 ### Compaction
 
@@ -523,18 +561,24 @@ extra_args = []
   when only `claude` is killed. So when `resume` or `respond` claims a run, the engine marks the
   run's unfinished calls `interrupted` and kills each leftover's **process group**. If the pid is
   alive it must be our agent, not a reused pid: a group leader whose command names `claude` and
-  that started no earlier than the call (`ps -o etime=`). If the pid is gone, its group (the
+  that started between 2 s before and 30 s after the call's start (`ps -o etime=` has whole
+  seconds; the 30 s cover writing and, in sbx, copying the call's files), so a `claude` started
+  later (an interactive session after the crash) is left alone. If the pid is gone, its group (the
   agent's children) is killed anyway: a group id cannot be reused while the group exists.
 - Killing the host `sbx exec` process (TERM or KILL) does **not** stop the command inside the
-  sandbox. So the executor tags every `sbx exec` (`-e FF_TAG=<uuid>`) and kills, inside the
+  sandbox. So the executor tags every `sbx exec` (`-e FLOOP_TAG=<uuid>`) and kills, inside the
   sandbox and as root, every process whose environment carries the tag (children inherit it).
   The tag goes on the `calls` row (`kill_ref`), so the engine's claim kills a leftover agent
   inside the sandbox too. After every agent call (also a normal end) the call's tagged processes
   are killed, so nothing the agent started in the background lives on in the reused sandbox.
   Limits: a process started with a reset environment (`sudo`, `env -i`, a container) loses the
-  tag and escapes the kill; and the kill helper (30 s timeout, never raises) can fail, which
-  leaves the agent running until the sandbox stops. The agent is root in its sandbox, so the
-  sandbox boundary, not the kill, is what contains it.
+  tag and escapes the kill (checked: the stock template's sudoers has `env_reset` and does not
+  keep the tag, spike 27); and the kill helper (30 s timeout, never raises) can fail, which
+  leaves the agent running until the sandbox stops (the failure is printed on stderr: `floop:
+  could not kill …`). Killing every non-infrastructure process instead is not done: parallel
+  calls and commands share a sandbox, and the escape it would close is not the only one (see the
+  sbx limits in §8). The agent is root in its sandbox, so the sandbox boundary, not the kill, is
+  what contains it.
 - Ctrl-C during a call kills the agent's process group (it is not in the terminal's foreground
   group, so it never sees the SIGINT itself) and marks the call `interrupted`. `floop sleep`
   does the same from the run's own process, then compacts the session (§6 "Sleep and wake").
@@ -587,7 +631,20 @@ class Executor(Protocol):
   below (`cwd` outside it is an error). Flows pass it: `ctx.executor(isolation, workspace)`,
   `ctx.agent.run(..., workspace=)` (default: `cwd`). implement-review uses the project, because
   a worktree needs the project's `.git`. A workspace that is `$HOME` or above it (`/`,
-  `/Users`), or that contains the factory home, is refused.
+  `/Users`), that contains the factory home, or that is inside it (other runs' artifacts and
+  call configs), is refused.
+- **floop's own code is never writable by agents.** That code is each `flow_paths` entry, the
+  floop package folder (`Path(floop.__file__).parent`) and `sys.prefix` (the Python environment
+  floop runs in): the host imports and runs it unsandboxed (`list`, `tui`, `resume`), and the
+  flow hash does not cover all of it. A read-write sbx sandbox whose workspace contains any of
+  them mounts it read-only at the same path (outermost paths only, after the protected `.git`
+  paths, before `mounts_readonly`); they are part of the sandbox name, like `mounts_readonly`.
+  This is what dogfooding needs: the floop repo is a read-write project that holds `flows/`,
+  `src/floop` (installed `--editable`) and `.venv`, while agents work in
+  `<project>/.worktrees/<run>`, which is none of these. `local` cannot make anything read-only,
+  so it refuses such a workspace (`ExecutorError`: use an sbx isolation profile), like it
+  refuses `hidden`. Tests are not affected: their workspaces are temp folders. A workspace that
+  *is* such a path or is inside one is refused too (`local`, and sbx read-write).
 - `run` captures output (tests, git) and also streams it: stdout and stderr are read in two
   threads, line by line, into the log file of the command (below) as they arrive, so a 15-minute
   test run can be followed with `tail -f`. `Completed` still returns both complete and separate.
@@ -615,37 +672,57 @@ class Executor(Protocol):
   pipe); the step fails with `<cmd> timed out after N min` and the run can be resumed. `spawn`
   (agent calls) has no timeout.
 - `local`: plain subprocess with the host env. No isolation. For debugging the factory.
-- `sbx`: `sbx exec -w <cwd> -e FF_TAG=<uuid> [-e K=V] [-i] <name> argv…`. Docker Sandboxes
+- `sbx`: `sbx exec -w <cwd> -e FLOOP_TAG=<uuid> [-e K=V] [-i] <name> -- argv…`. Docker Sandboxes
   microVM (Debian, user `agent` with passwordless sudo, inside the VM only); mounts the
   workspace; the global sbx network policy applies. Exit codes pass through; sbx's own failures
   are 125 (no such sandbox, could not run) and 127 (command not found), and 125 is reported as an
   executor error. `sbx exec` starts a stopped sandbox by itself (about 1.4 s; 0.1 s when
-  running), so `ensure_ready` only creates a missing sandbox (spike 12).
+  running), so `ensure_ready` only creates a missing sandbox (spike 12). sbx does not read flags
+  after the sandbox name; the `--` makes that explicit (spike 27).
 - Sandbox name: `floop-<workspace folder name>-<hash>-<isolation name>`, the hash over workspace
-  path, isolation name, mount, template, `mounts_readonly` and `hidden`: profiles whose readable
+  path, isolation name, mount, template, `mounts_readonly`, `hidden` and the floop code it
+  mounts read-only (above): profiles whose readable
   names collide never share a sandbox, and a changed template, read-only mount or hidden path gets a fresh one (the old one is removed by `floop delete`, see its section). `ensure_ready`
   checks the global `anthropic` secret, then runs `sbx create --skills off [-t <template>]
   claude <workspace>` if the sandbox is missing (`--skills off`: otherwise sbx mounts its shared
   skills store into the agent's `~/.claude/skills`). An existing sandbox must have exactly the
   mounts we would create (`sbx ls --json`), otherwise the run fails telling you to `sbx rm` it.
   A sandbox made before `.git` protection (below) has other mounts and must be `sbx rm`'d once.
-  Read-write sandboxes also mount `<workspace>/.git/hooks` and `<workspace>/.git/config`
-  read-only (`protected_git_paths`; only when `.git` is a folder, a missing `hooks` is created
-  first; spike 22). Why: the host user's own git would otherwise run what an agent wrote there
+  Read-write sandboxes also mount `<workspace>/.git` again, read-write, at its own path
+  (`pinned_git_dir`), then `<workspace>/.git/hooks` and `<workspace>/.git/config` read-only
+  (`protected_git_paths`; only when `.git` is a folder, a missing `hooks` is created first;
+  spikes 22, 27). Why: the host user's own git would otherwise run what an agent wrote there
   (hooks, `core.fsmonitor`, `core.hooksPath`, aliases, filter drivers) at their next `git
-  checkout` or `git commit`. Normal git work in the sandbox is unaffected. Not covered: other
-  files under `.git` (`info/attributes`, `worktrees/<name>/config.worktree`, refs) stay
-  writable. Attributes can only name filter drivers, which must be defined in the (protected)
-  config; `config.worktree` is only read when `extensions.worktreeConfig` is set in it. A
-  workspace whose `.git` is a file (linked worktree, submodule) gets no extra mounts: its git
-  folder is outside the workspace and not mounted.
+  checkout` or `git commit`. The `.git` mount is needed because a mount point cannot be renamed:
+  without it, an agent could `mv .git` away (protected mounts and all) and put a `.git` with its
+  own hooks and config in its place (spike 27; it holds for root, also after unmounting). Normal
+  git work in the sandbox is unaffected. **`.git/commondir`**: in a main repository it
+  redirects git to another folder's config and hooks (git 2.54, spike 27), and `.git` must stay
+  writable. A read-only mask over the missing file is not possible: sbx creates an empty file on
+  the host for it, and an empty `commondir` breaks every git command. So `ensure_ready` refuses
+  a workspace whose `.git/commondir` exists (`check_no_commondir`, `ExecutorError`), on every
+  call, also for a sandbox that is ready: the call after a planting agent fails, before floop's
+  own host git (`host_git_config`) runs. Host code that runs git in the main checkout should
+  call `check_no_commondir` first. Not covered: the user's own git at the terminal between an
+  agent call and the next check; other files under `.git` (`info/attributes`, `info/exclude`,
+  `worktrees/<name>/*`, `modules/<name>/*` of submodules, refs) stay writable. Attributes can
+  only name filter drivers, which must be defined in the (protected) config; `config.worktree`
+  is only read when `extensions.worktreeConfig` is set in it. Git run on the host inside a
+  linked worktree (`.worktrees/<run>`) is never safe: its `.git` file, and the `commondir` and
+  `gitdir` it leads to, are all agent-writable. A workspace whose `.git` is a file (linked
+  worktree, submodule) gets no extra mounts: its git folder is outside the workspace and not
+  mounted. A sandbox made before a change of these mounts has other mounts and must be
+  `sbx rm`'d once.
   Ready sandboxes are cached per process.
 - **A parent folder of repos** (Acme, Trellis: a folder holding several repos, not a repo
   itself) gets a **read-only** sandbox only, for the agents that read across repos. A writing
   agent works in one repo, in that repo's own sandbox (its template, its `.git` protection). So a
-  read-write sandbox on a workspace without its own `.git` but with a direct child whose `.git`
-  is a folder is refused (`ExecutorError`: a folder of repos gets a read-only sandbox; give each
-  repo its own project): the child repos' `.git` would not be protected. Three generic settings
+  read-write sandbox on a workspace that holds other repos is refused (`ExecutorError` naming
+  them: give each repo its own project; a folder of repos gets a read-only sandbox): their
+  `.git` would not be protected. Other repos are `.git` folders (not files, not symlinks) up to
+  three folders below the workspace (`nested_git_dirs`: a folder of repos, a vendored repo),
+  without looking into `.git`, `.worktrees`, `node_modules`, `.venv` or `target`, and without
+  following symlinks. The check runs when the sandbox is first made ready in a process. Three generic settings
   of the `[project."<path>"]` table (below) give a repo sandbox what it needs from outside:
   `mounts_readonly`, `add_dirs`, `hidden`.
 - Commits happen in the sandbox, so on its first use in each floop process
@@ -659,7 +736,9 @@ class Executor(Protocol):
   image (Debian, git, Python 3, `uv`; a sandbox in about 25 s), which is all a Python project
   needs. `just sbx-template java` builds `floop-java:latest`: the stock image + JDK 25 +
   Maven + Java's CA store (without `update-ca-certificates -f` Maven cannot download through the
-  sbx proxy) + a Maven cache warmed on `demo/`; a sandbox from it takes about 10 s (installing
+  sbx proxy) + a Maven cache warmed on the committed `demo/` (`git archive HEAD demo`: agents can
+  write the working tree, and every sandbox from the template shares the cache); a sandbox from
+  it takes about 10 s (installing
   JDK + Maven per sandbox took 3:45). Other stacks get their own `sbx-template <stack>` when a
   project needs one. Rebuild a template to update it. A template is a sandbox setting, so it is
   chosen in `config.toml`, never by the repo.
@@ -667,6 +746,17 @@ class Executor(Protocol):
   `/home/agent/floop-call/<run>-<call>-<random>/`, a fresh folder per call. The random part matters:
   the agent is root in its sandbox and could otherwise create the folder ahead of time, and
   `sbx cp` would copy into it, next to a planted `settings.json`.
+- **Limit of a reused sandbox (sbx limits).** A sandbox is reused across calls and runs of its
+  (workspace, isolation profile), and its file system outside the mounts persists. The agent is
+  root there (passwordless `sudo`), and even without `sudo` it owns the `claude` it is started
+  with (`/home/agent/.local/bin/claude` and the version folder it links to belong to `agent`;
+  spike 27). So an agent can change what a later call in the same sandbox runs: replace
+  `claude`, or leave a process that escaped the tag kill. A fresh staged config does not
+  prevent that. What it cannot change: anything on the host outside its mounts, the read-only
+  mounts, or the host-side settings of the next call. Treat calls that share a sandbox as one
+  trust domain; a role that must not be influenced by another role's agent needs another
+  isolation profile (another sandbox). Removing the sandbox (`sbx rm`, `floop delete`) resets
+  it.
 - sbx login: one global `anthropic` service secret (`sbx secret`) serves all sandboxes. Inside, the
   token is a placeholder that the sbx proxy swaps for the real one, so agents cannot read it. No
   `/login` per sandbox; `ensure_ready` checks that the secret exists (spike 10).
@@ -678,7 +768,10 @@ class Executor(Protocol):
 - **Everything that executes project code goes through the executor**: agent calls, tests, and git
   commands (an agent can write `.git/hooks/*` or `core.fsmonitor`; host git would run them). When
   the host must run git itself, it uses `git -c core.hooksPath=/dev/null -c core.fsmonitor=false`.
-  `floop.git.run_git(executor, cwd, *args)` always adds both, also inside an executor.
+  These settings live in one place, `floop.git.GIT_SAFETY` (as flags: `SAFE_GIT`); `run_git`,
+  `host_git_config` and host tools use it. `floop.git.run_git(executor, cwd, *args)` always adds
+  both, also inside an executor. The shell scripts (`demo_reset.sh`, `sbx_template.sh`) repeat
+  the two flags.
 - Deterministic steps get their executor with `ctx.executor("<isolation name>", workspace)`, mapped by
   `config.toml` exactly like agent profiles; a flow never picks an executor itself.
 - Claude Code's own sandbox (Seatbelt on macOS, bubblewrap on Linux) is an **adapter option**, not
@@ -693,13 +786,39 @@ the host. It is not for project code: builds, tests and scripts of the repo go t
 - **Allowed** only when `argv[0]` is exactly one of `host_tools` in `config.toml` (default: none),
   otherwise `ExecutorError` ("`curl` is not a host tool; host_tools in config.toml lists: ..."),
   before anything runs. `host_tools` holds bare names (no `/`).
-- **Resolved** with `shutil.which` over `PATH` with relative entries (`.`, empty) dropped, so a file
-  an agent wrote into a worktree is never the tool. The absolute path runs.
+- **Resolved** with `shutil.which` over `PATH` with relative entries (`.`, empty) dropped, and
+  also entries inside any `[project]` path of `config.toml` or inside `cwd` (unless `cwd` is
+  `$HOME` or above; direnv or mise add `<repo>/bin` or `node_modules/.bin`), so a file an agent
+  wrote into a project is never the tool.
+  The absolute path runs.
 - **Environment:** the host's (logins, `SSH_AUTH_SOCK`), plus the caller's `env`, plus git safety
   that nothing overrides (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`/`VALUE_n`: `core.hooksPath=/dev/null`,
   `core.fsmonitor=false`), so a git that `gh` or `git` starts runs no repo hook or fsmonitor. The
-  project's `[project] env` is not added. `git push` runs as
-  `ctx.host_tool([*SAFE_GIT, "push", ...], cwd=worktree)`; all other git stays on the executor.
+  project's `[project] env` is not added.
+- **`git push`** goes through `floop.git.host_push(ctx.host_tool, project, *args)` (for example
+  `host_push(ctx.host_tool, project, "-u", "origin", branch)`); all other git stays on the
+  executor. Never `ctx.host_tool(["git", "push", ...], cwd=worktree)`: a worktree's `.git` file
+  and the `commondir` it leads to are agent-writable and decide which config git reads, and
+  that config can set the ssh program, a credential helper, `url.*.insteadOf` or an `ext::`
+  remote, all run on the host with your logins. `host_push`:
+  - runs `git --git-dir=<project>/.git push <args>` with cwd `<project>`, so no worktree is read;
+    the remote name resolves in `<project>/.git/config`, which read-write sandboxes mount
+    read-only;
+  - refuses (`GitError`, before anything runs) when `<project>/.git` is not a folder (or is a
+    link) or `<project>/.git/commondir` exists;
+  - adds `-c` flags (`PUSH_SAFETY`): `protocol.allow=never` with only `https` and `ssh` allowed,
+    and `file`, `ext` and `fd` named `never` too (a `protocol.<name>.allow` in a config file
+    beats `-c protocol.allow=never`, tested with git 2.54), `core.sshCommand=ssh`,
+    `core.askPass=` (empty: no repo-chosen password program);
+  - credential helpers: `-c credential.helper=` empties the helper list of every scope (system,
+    global, repo, and the `credential.<url>.helper` ones too, tested), then each
+    `credential.helper` / `credential.<url>.helper` entry of the user's **global** config
+    (`git config --global --includes`, in order, resets included) is added back with `-c`. So
+    `gh auth setup-git` (which writes `credential.https://github.com.helper`) keeps working, and
+    the repo's helpers never run. A helper set only in the system config (Xcode's
+    `osxkeychain`) is not used: set it in `~/.gitconfig`. `GIT_CONFIG_NOSYSTEM` is not needed:
+    the system config is not agent-writable, and the reset already drops its helpers.
+  - `git` must be in `host_tools`; the push is recorded like any host tool.
 - **cwd:** any existing absolute folder; not bound to a workspace.
 - **Run** by `run_captured`: own process group, streamed output, killed by Ctrl-C, a sleep or the
   `timeout` (default `command_timeout_min`; `ExecutorTimeout`). A non-zero exit is returned.
@@ -765,13 +884,13 @@ the host. It is not for project code: builds, tests and scripts of the repo go t
   `[project."<path>"]` table (absolute or `~` path) has `template`, `env` and the three keys above; it applies to the
   workspace that is the same folder (symlinks and, on macOS, letter case do not matter). Two
   tables for one folder are a config error. `env` is a table of string to string: keys are valid
-  variable names and not `FF_*` (the factory's own, e.g. `FF_TAG`); anything else is a config
+  variable names and not `FLOOP_*` (the factory's own, e.g. `FLOOP_TAG`); anything else is a config
   error. Like every security-relevant setting it comes only from config.toml. Every command an
   executor runs for the workspace (agent calls, tests, git) gets it; the factory knows nothing
   about the variables, and a relative value is resolved by the program that reads it, against the
   command's cwd (e.g. `UV_PROJECT_ENVIRONMENT = ".venv-sbx"` keeps the sandbox's Linux venv apart
   from the host's). Precedence, lowest first: host environment (local only), the project's `env`,
-  the `env` the caller passes to `run`/`spawn`, and for sbx `FF_TAG`. The sandbox name does not
+  the `env` the caller passes to `run`/`spawn`, and for sbx `FLOOP_TAG`. The sandbox name does not
   depend on `env`. `env` never holds secrets: it is plain text in config.toml and its values
   are on the `sbx exec` command line, visible in `ps`. Secrets for project commands are not
   properly handled yet. Network rules per profile are not there yet (improvements.md); every sandbox
@@ -816,7 +935,8 @@ the host. It is not for project code: builds, tests and scripts of the repo go t
   config.toml
   factory.db                     # runs, steps, calls (1 row per agent call), commands (1 row
                                  # per executor command), LangGraph checkpoints
-  graphs/<flow>.html             # written by `graph --open`
+  graphs/<flow>.html             # written by `graph --open` (the TUI's `g`: graphs/<run>.html)
+  graphs/mermaid.min.js          # the vendored mermaid.js the pages load, written once
   sandboxes/<sandbox>/           # empty primary workspace of a readonly sbx sandbox (the project
                                  # is mounted read-only next to it); the only home folder mounted
   runs/<run-id>/
@@ -856,7 +976,9 @@ human check: approve → done | reject + note → implement | abort → stop
 - `--project` must be the top level of a git repository; `--project` and `--plan` are stored as
   absolute paths. `--key` may only hold letters, digits, `.`, `_` and `-`; `--max-rounds` ≥ 1.
 - Branch `floop/<KEY>-<run id without the flow name>`, created from `--base` (an existing branch of
-  that name is an error). Setup adds the worktree folder to the project's `.git/info/exclude` if
+  that name is an error). Setup adds the worktree folder to the project's `.git/info/exclude`
+  (appended through the executor, since `.git/info` is agent-writable; a symlinked exclude file
+  is refused) if
   it is not ignored, and reuses an existing worktree when it reruns, but only if that folder is
   really the worktree on the expected branch (a plain folder would make git fall back to the main
   checkout).

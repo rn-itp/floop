@@ -112,7 +112,7 @@ Every key:
 | `[project."<path>"]` | `template` (sbx image), `env` (variables for the project's commands), `mounts_readonly`, `add_dirs` and `hidden` (see "A folder of repos"). |
 
 `env` never holds secrets: it is plain text in a file, and every command of the project sees it
-(`FF_*` names are refused, they are the factory's). Secrets for project commands are not properly
+(`FLOOP_*` names are refused, they are the factory's). Secrets for project commands are not properly
 handled yet.
 
 Security settings (`min_executor`, `host_tools`, the isolation profiles, `allow_any_shell_on_local`, the

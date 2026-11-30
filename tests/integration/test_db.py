@@ -1,6 +1,8 @@
 # ABOUTME: Integration tests for the factory database (runs and steps tables) on a real SQLite
 # ABOUTME: file: round trips, ordering, step sequence numbers and persistence across reopen.
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -93,6 +95,24 @@ def test_close_open_steps(tmp_path):
     db.close_open_steps(conn, "r", "killed")
     assert [s.status for s in db.list_steps(conn, "r")] == ["done", "killed"]
     assert all(s.ended_at is not None for s in db.list_steps(conn, "r"))
+
+
+def test_a_process_that_lost_the_run_changes_neither_the_run_nor_its_steps(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    db.create_run(conn, make_run("r", 1.0))
+    assert db.claim_run(conn, "r", pid=100, expected_status="running", expected_pid=None)
+    seq = db.step_started(conn, "r", "start", pid=100)
+    assert db.heartbeat(conn, "r", pid=100)
+    assert db.claim_run(conn, "r", pid=200, expected_status="running", expected_pid=100)
+    before = (db.get_run(conn, "r"), db.list_steps(conn, "r"))
+    assert not db.heartbeat(conn, "r", pid=100)
+    assert not db.set_status(conn, "r", "failed", error="lost", pid=100)
+    db.step_ended(conn, "r", seq, "failed", pid=100)
+    assert db.step_started(conn, "r", "next", pid=100) is None
+    assert (db.get_run(conn, "r"), db.list_steps(conn, "r")) == before
+    assert db.set_status(conn, "r", "done", pid=200)
+    db.step_ended(conn, "r", seq, "done", pid=200)
+    assert db.list_steps(conn, "r")[0].status == "done"
 
 
 def test_claim_is_compare_and_set(tmp_path):
@@ -430,3 +450,86 @@ def test_ending_a_call_or_command_leaves_one_already_closed_as_it_is(tmp_path):
     db.command_ended(conn, "r", command, "done", -9)
     assert db.get_call(conn, "r", call).status == "interrupted"
     assert db.list_commands(conn, "r")[0].status == "interrupted"
+
+
+# The first shape factory.db ever had (before any column or table was added).
+OLDEST_SCHEMA = """
+CREATE TABLE runs (id TEXT PRIMARY KEY, flow TEXT NOT NULL, flow_dir TEXT NOT NULL,
+    flow_hash TEXT NOT NULL, args_json TEXT NOT NULL, status TEXT NOT NULL, pid INTEGER,
+    heartbeat_at REAL, created_at REAL NOT NULL, updated_at REAL NOT NULL, error TEXT);
+CREATE TABLE steps (run_id TEXT NOT NULL REFERENCES runs(id), seq INTEGER NOT NULL,
+    node TEXT NOT NULL, started_at REAL NOT NULL, ended_at REAL, status TEXT NOT NULL,
+    PRIMARY KEY (run_id, seq));
+INSERT INTO runs VALUES ('old', 'toy', '/f', 'h', '{}', 'done', NULL, NULL, 1.0, 1.0, NULL);
+INSERT INTO steps VALUES ('old', 1, 'start', 1.0, 2.0, 'done');
+"""
+
+
+def columns(conn: sqlite3.Connection) -> dict[str, set[str]]:
+    tables = [
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+    ]
+    return {t: {r[1] for r in conn.execute(f"PRAGMA table_info({t})")} for t in tables}
+
+
+def oldest_db(path: Path) -> None:
+    old = sqlite3.connect(path)
+    old.executescript(OLDEST_SCHEMA)
+    old.close()
+
+
+def test_the_oldest_database_is_migrated_to_the_current_schema_and_version(tmp_path):
+    oldest_db(tmp_path / "old.db")
+    with db.connect(tmp_path / "old.db") as migrated, db.connect(tmp_path / "new.db") as fresh:
+        assert columns(migrated) == columns(fresh)
+        for conn in (migrated, fresh):
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+        assert db.get_run(migrated, "old").status == "done"
+        assert [s.node for s in db.list_steps(migrated, "old")] == ["start"]
+
+
+def test_a_database_from_a_newer_floop_is_refused(tmp_path):
+    path = tmp_path / "factory.db"
+    with db.connect(path) as conn:
+        conn.execute(f"PRAGMA user_version = {db.SCHEMA_VERSION + 1}")
+    with pytest.raises(db.SchemaTooNewError):
+        db.open_db(path)
+
+
+def test_connect_closes_the_connection(tmp_path):
+    with db.connect(tmp_path / "factory.db") as conn:
+        db.create_run(conn, make_run("r", 1.0))
+    with pytest.raises(sqlite3.ProgrammingError):
+        conn.execute("SELECT 1")
+
+
+# Opens the database given as argv[1] at the time given as argv[2].
+OPEN_AT_ONCE = """
+import sys, time
+from pathlib import Path
+from floop import db
+time.sleep(max(0.0, float(sys.argv[2]) - time.time()))
+with db.connect(Path(sys.argv[1])) as conn:
+    db.list_runs(conn)
+"""
+
+
+@pytest.mark.parametrize("shape", ["oldest", "none"])
+def test_processes_opening_an_old_or_missing_database_at_once_all_succeed(tmp_path, shape):
+    path = tmp_path / "factory.db"
+    if shape == "oldest":
+        oldest_db(path)
+    start = time.time() + 1.5
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", OPEN_AT_ONCE, str(path), str(start)],
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(8)
+    ]
+    results = [p.communicate(timeout=60)[1] for p in procs]
+    assert [p.returncode for p in procs] == [0] * len(procs), results
+    assert results == [""] * len(procs)
+    with db.connect(path) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION

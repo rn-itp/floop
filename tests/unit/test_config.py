@@ -289,8 +289,8 @@ def test_project_env_parsed_and_missing_is_empty(tmp_path):
         ("{ A = 1 }", "env A must be a string"),
         ('{ "A-B" = "x" }', "A-B"),
         ('{ "1A" = "x" }', "1A"),
-        ('{ FF_TAG = "x" }', "FF_TAG"),
-        ('{ FF_OTHER = "x" }', "FF_OTHER"),
+        ('{ FLOOP_TAG = "x" }', "FLOOP_TAG"),
+        ('{ FLOOP_OTHER = "x" }', "FLOOP_OTHER"),
     ],
 )
 def test_bad_project_env_refused_naming_the_key(tmp_path, env, match):

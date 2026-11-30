@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<!-- ABOUTME: Visual explainer of day-to-day floop use: the run lifecycle, annotated status
-     ABOUTME: and show output, a plan's anatomy, what to answer at a gate, and recovering runs. -->
+<!-- ABOUTME: Visual explainer of day-to-day floop use: the run lifecycle, annotated status and show
+     ABOUTME: output, the TUI's keys, a plan's anatomy, gate answers, recovery, sleep and wake. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -138,7 +138,7 @@ the commands you'll use and how to read what they print.</p>
   <a class="stage you" href="#plan"><div class="n">1</div><h3>Write a plan</h3><p>behaviour, tests per tier, docs</p></a>
   <a class="stage you" href="#run"><div class="n">2</div><h3>Start a run</h3><p><code>run implement-review …</code></p></a>
   <a class="stage machine" href="#status"><div class="n">3</div><h3>It works</h3><p>rounds of implement → test → review</p></a>
-  <a class="stage you" href="#status"><div class="n">4</div><h3>Follow it</h3><p><code>status</code>, <code>show</code></p></a>
+  <a class="stage you" href="#status"><div class="n">4</div><h3>Follow it</h3><p><code>status</code>, <code>show</code>, <code>tui</code></p></a>
   <a class="stage you" href="#gate"><div class="n">5</div><h3>Answer the gate</h3><p><code>respond</code></p></a>
   <a class="stage you" href="#after"><div class="n">6</div><h3>Merge</h3><p>the branch is yours</p></a>
 </section>
@@ -256,6 +256,20 @@ test, git or sandbox-setup command, written as it prints; <code>show</code> list
 <code>commands:</code>) and <code>artifacts/</code> (<code>review-rN.md</code>,
 <code>diff-rN.patch</code>, <code>test-rN.txt</code>).</p>
 
+<p class="sub" style="margin-top: 28px"><code>floop tui</code> shows all of this in one screen,
+refreshed every second. <b>Needs attention</b> lists the runs that are waiting, running, failed,
+dead or asleep; <b>All runs</b> lists everything. One key does what a command does. The TUI only
+reads the database and starts floop commands: closing it never touches a run.</p>
+<section class="card" style="padding: 16px 18px">
+  <div class="term" style="border-radius: 10px"><pre><span class="g">$</span> floop tui
+<span class="y">enter</span>  open a run: its graph, and per node the gate, the agent's trace, commands, state and files
+<span class="y">a</span>      answer the gate of a waiting run, in a form built from the gate
+<span class="y">r</span>      resume a failed or dead run, or wake an asleep one
+<span class="y">d</span>      delete a run (the popup names the sandboxes that go with it)
+<span class="y">Z  W</span>   put every running run to sleep, wake every asleep one
+<span class="y">w</span>      jump to the next waiting run      <span class="y">?</span>  all keys      <span class="y">q</span>  quit</pre></div>
+</section>
+
 <h2 id="gate">4 · Answer the gate</h2>
 <p class="sub">Read <code>review-rN.md</code> and the diff in the worktree first. Then: what do you see?</p>
 <section class="card helper">
@@ -290,6 +304,13 @@ continue.</p>
     <div class="sym">status: <code>dead</code></div>
     <div class="cmd">floop resume &lt;run&gt;</div>
     <p>Continues from the last checkpoint. If it stopped mid agent call, that call's session continues instead of starting over. Add <code>--detach</code> to continue in the background (also on <code>run</code> and <code>respond</code>).</p>
+  </div>
+  <div class="card case">
+    <h3>You stop for the day</h3>
+    <div class="sym">runs are still working, and you want to close the lid</div>
+    <div class="cmd">floop sleep        <span class="m"># every running run; or: floop sleep &lt;run&gt;</span>
+floop wake         <span class="m"># the next morning: every asleep run</span></div>
+    <p><code>sleep</code> stops each run safely and ends with "safe to close the lid". Status: <code>asleep</code>. An agent call that was cut off continues its session on wake; a command (tests, a build) runs again. A laptop that sleeps without <code>floop sleep</code> leaves the runs <code>dead</code>: <code>resume</code> them.</p>
   </div>
   <div class="card case">
     <h3>A step failed</h3>

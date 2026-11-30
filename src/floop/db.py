@@ -3,10 +3,17 @@
 import json
 import sqlite3
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-SCHEMA = """
+# How long a connection waits for another process that holds the database.
+DB_TIMEOUT_S = 30.0
+DB_NAME = "factory.db"
+
+# The tables as of schema version 1. Never edit them: a later change is a new migration step.
+_V1_TABLES = """
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY,
     flow TEXT NOT NULL,
@@ -71,11 +78,11 @@ CREATE TABLE IF NOT EXISTS commands (
     exit_code INTEGER,
     log TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (run_id, seq)
-);
+)
 """
-# Columns added after a table first shipped: (table, column, type). open_db adds them to older
-# factory.db files.
-ADDED_COLUMNS = [
+# Columns a file from before schema versions may lack: (table, column, type), in the order they
+# were added. Version 1 adds the missing ones.
+_V1_ADDED_COLUMNS = [
     ("calls", "last_event_at", "REAL"),
     ("calls", "last_event", "TEXT"),
     ("calls", "kind", "TEXT NOT NULL DEFAULT 'call'"),
@@ -89,9 +96,28 @@ ADDED_COLUMNS = [
     ("calls", "workspace", "TEXT"),
     ("commands", "where_run", "TEXT NOT NULL DEFAULT 'local'"),
 ]
-# Created after ADDED_COLUMNS, as an older runs table has no alias column until then. SQLite
-# allows many NULLs in a unique index: runs from before aliases simply have none.
-INDEXES = ["CREATE UNIQUE INDEX IF NOT EXISTS runs_alias ON runs (alias)"]
+
+
+def _to_v1(conn: sqlite3.Connection) -> None:
+    """From a new file, or any shape factory.db had before schema versions (user_version 0)."""
+    for statement in _V1_TABLES.split(";"):
+        conn.execute(statement)
+    for table, column, kind in _V1_ADDED_COLUMNS:
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    # SQLite allows many NULLs in a unique index: runs from before aliases simply have none.
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS runs_alias ON runs (alias)")
+
+
+# The schema migrations in order: step i takes a database from user_version i to i + 1. Only
+# ever append a step; never change one that shipped.
+MIGRATIONS = [_to_v1]
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+class SchemaTooNewError(Exception):
+    """factory.db was written by a newer floop."""
 
 
 class AliasTakenError(Exception):
@@ -164,23 +190,74 @@ class CallRow:
     """The host folder the executor mounted; with cwd, what a later compaction needs."""
 
 
-def open_db(path: Path) -> sqlite3.Connection:
+def db_file(home: Path) -> Path:
+    """The factory database of the floop home `home`."""
+    return home / DB_NAME
+
+
+def open_db(path: Path, timeout: float = DB_TIMEOUT_S) -> sqlite3.Connection:
+    """A connection in autocommit mode, usable from any thread, on a database migrated to
+    SCHEMA_VERSION. It waits up to `timeout` seconds for another process's lock. The caller
+    closes it; `connect` does that for a block."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=30)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.executescript(SCHEMA)
-    for table, column, kind in ADDED_COLUMNS:
-        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
-        if column not in existing:
-            try:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
-            except sqlite3.OperationalError as exc:
-                # Another process added it between our check and the ALTER.
-                if "duplicate column" not in str(exc):
-                    raise
-    for statement in INDEXES:
-        conn.execute(statement)
+    conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=timeout)
+    try:
+        _use_wal(conn)
+        migrate(conn)
+    except BaseException:
+        conn.close()
+        raise
     return conn
+
+
+def _use_wal(conn: sqlite3.Connection) -> None:
+    """Switch the file to WAL (it stays so). The switch fails at once, without waiting, while
+    another process makes the same switch: it is retried until DB_TIMEOUT_S."""
+    deadline = time.monotonic() + DB_TIMEOUT_S
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
+@contextmanager
+def connect(path: Path, timeout: float = DB_TIMEOUT_S) -> Iterator[sqlite3.Connection]:
+    """open_db for the duration of a block; the connection is closed after it."""
+    conn = open_db(path, timeout)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Run the migration steps the database still needs, in one write transaction: a second
+    process opening the same old file waits, then finds it migrated."""
+    if _schema_version(conn) == SCHEMA_VERSION:
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        version = _schema_version(conn)
+        if version > SCHEMA_VERSION:
+            raise SchemaTooNewError(
+                f"factory.db has schema version {version}; this floop knows up to "
+                f"{SCHEMA_VERSION}. Update floop."
+            )
+        for step in MIGRATIONS[version:]:
+            step(conn)
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+
+
+def _schema_version(conn: sqlite3.Connection) -> int:
+    return conn.execute("PRAGMA user_version").fetchone()[0]
 
 
 _RUN_COLUMNS = (
@@ -249,14 +326,26 @@ def list_runs(conn: sqlite3.Connection) -> list[RunRow]:
     return [_run_from_row(r) for r in rows]
 
 
+# A write made by the process `pid` that drives the run (None: by anyone) does nothing once
+# another process claimed the run: (pid, pid) are its parameters.
+_OWNS_RUN = "(? IS NULL OR pid = ?)"
+_RUN_OWNED_BY = "(? IS NULL OR EXISTS (SELECT 1 FROM runs WHERE id = ? AND pid = ?))"
+
+
 def set_status(
-    conn: sqlite3.Connection, run_id: str, status: str, error: str | None = None
-) -> None:
-    conn.execute(
+    conn: sqlite3.Connection,
+    run_id: str,
+    status: str,
+    error: str | None = None,
+    pid: int | None = None,
+) -> bool:
+    """False if the run is gone or the process `pid` no longer drives it."""
+    cursor = conn.execute(
         "UPDATE runs SET status = ?, error = ?, updated_at = ?, sleep_requested_at = NULL "
-        "WHERE id = ?",
-        (status, error, time.time(), run_id),
+        f"WHERE id = ? AND {_OWNS_RUN}",
+        (status, error, time.time(), run_id, pid, pid),
     )
+    return cursor.rowcount == 1
 
 
 def claim_run(
@@ -291,29 +380,47 @@ def sleep_requested(conn: sqlite3.Connection, run_id: str) -> bool:
     return row is not None and row[0] is not None
 
 
-def heartbeat(conn: sqlite3.Connection, run_id: str) -> None:
-    conn.execute("UPDATE runs SET heartbeat_at = ? WHERE id = ?", (time.time(), run_id))
+def drives_run(conn: sqlite3.Connection, run_id: str, pid: int) -> bool:
+    """True if the process `pid` is the one that claimed the run last."""
+    row = conn.execute("SELECT pid FROM runs WHERE id = ?", (run_id,)).fetchone()
+    return row is not None and row[0] == pid
+
+
+def heartbeat(conn: sqlite3.Connection, run_id: str, pid: int | None = None) -> bool:
+    """False if the run is gone or the process `pid` no longer drives it."""
+    cursor = conn.execute(
+        f"UPDATE runs SET heartbeat_at = ? WHERE id = ? AND {_OWNS_RUN}",
+        (time.time(), run_id, pid, pid),
+    )
+    return cursor.rowcount == 1
 
 
 def step_started(
-    conn: sqlite3.Connection, run_id: str, node: str, task_id: str | None = None
-) -> int:
-    (last,) = conn.execute(
-        "SELECT COALESCE(MAX(seq), 0) FROM steps WHERE run_id = ?", (run_id,)
-    ).fetchone()
-    seq = last + 1
-    conn.execute(
+    conn: sqlite3.Connection,
+    run_id: str,
+    node: str,
+    task_id: str | None = None,
+    pid: int | None = None,
+) -> int | None:
+    """The new step's seq within the run; None (and no row) if the process `pid` no longer
+    drives the run."""
+    row = conn.execute(
         "INSERT INTO steps (run_id, seq, node, started_at, status, task_id) "
-        "VALUES (?, ?, ?, ?, 'running', ?)",
-        (run_id, seq, node, time.time(), task_id),
-    )
-    return seq
+        "SELECT ?, next, ?, ?, 'running', ? FROM "
+        "(SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM steps WHERE run_id = ?) "
+        f"WHERE {_RUN_OWNED_BY} RETURNING seq",
+        (run_id, node, time.time(), task_id, run_id, pid, run_id, pid),
+    ).fetchone()
+    return None if row is None else row[0]
 
 
-def step_ended(conn: sqlite3.Connection, run_id: str, seq: int, status: str) -> None:
+def step_ended(
+    conn: sqlite3.Connection, run_id: str, seq: int, status: str, pid: int | None = None
+) -> None:
     conn.execute(
-        "UPDATE steps SET ended_at = ?, status = ? WHERE run_id = ? AND seq = ?",
-        (time.time(), status, run_id, seq),
+        "UPDATE steps SET ended_at = ?, status = ? WHERE run_id = ? AND seq = ? AND "
+        f"{_RUN_OWNED_BY}",
+        (time.time(), status, run_id, seq, pid, run_id, pid),
     )
 
 
@@ -458,16 +565,18 @@ def call_activity(conn: sqlite3.Connection, run_id: str, seq: int, at: float, la
     )
 
 
-def close_open_calls(conn: sqlite3.Connection, run_id: str) -> list[CallRow]:
+def close_open_calls(
+    conn: sqlite3.Connection, run_id: str, pid: int | None = None
+) -> list[CallRow]:
     """Mark the run's unfinished calls `interrupted` (their process died with the run); returns
-    them as they were, so the caller can kill leftover processes."""
-    open_calls = [c for c in list_calls(conn, run_id) if c.status == "running"]
-    conn.execute(
+    them (now interrupted), so the caller can kill leftover processes. None are closed if the
+    process `pid` no longer drives the run."""
+    rows = conn.execute(
         "UPDATE calls SET status = 'interrupted', ended_at = ? WHERE run_id = ? AND "
-        "status = 'running'",
-        (time.time(), run_id),
-    )
-    return open_calls
+        f"status = 'running' AND {_RUN_OWNED_BY} RETURNING {_CALL_COLUMNS}",
+        (time.time(), run_id, pid, run_id, pid),
+    ).fetchall()
+    return sorted((_call_from_row(r) for r in rows), key=lambda c: c.seq)
 
 
 def calls_for(
@@ -570,12 +679,13 @@ def command_ended(
     )
 
 
-def close_open_commands(conn: sqlite3.Connection, run_id: str) -> None:
-    """Mark the run's unfinished commands `interrupted` (their process died with the run)."""
+def close_open_commands(conn: sqlite3.Connection, run_id: str, pid: int | None = None) -> None:
+    """Mark the run's unfinished commands `interrupted` (their process died with the run);
+    nothing if the process `pid` no longer drives the run."""
     conn.execute(
         "UPDATE commands SET ended_at = ?, status = 'interrupted' WHERE run_id = ? AND "
-        "status = 'running'",
-        (time.time(), run_id),
+        f"status = 'running' AND {_RUN_OWNED_BY}",
+        (time.time(), run_id, pid, run_id, pid),
     )
 
 

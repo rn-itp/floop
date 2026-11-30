@@ -8,14 +8,19 @@ from typing import Any
 LOG_NAME = "run.log"
 
 
-def drive_argv(run_id: str, start: bool = False, answer: dict[str, Any] | None = None) -> list[str]:
+def drive_argv(
+    run_id: str, start: bool = False, answer: dict[str, Any] | None = None, force: bool = False
+) -> list[str]:
     """The command that drives a run in the background: `--start` for a new run, `--answer` (the
-    validated answer as JSON) for a respond, neither for a resume."""
+    validated answer as JSON) for a respond, neither for a resume (`--force` to take over a run
+    whose process is alive)."""
     argv = [sys.executable, "-m", "floop.cli", "_drive", run_id]
     if start:
         argv.append("--start")
     if answer is not None:
         argv += ["--answer", json.dumps(answer)]
+    if force:
+        argv.append("--force")
     return argv
 
 

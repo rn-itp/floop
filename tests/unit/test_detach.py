@@ -3,7 +3,11 @@
 import sys
 from datetime import datetime
 
+import pytest
+
 from floop.detach import drive_argv, header_line
+
+pytestmark = pytest.mark.unit
 
 BASE = [sys.executable, "-m", "floop.cli", "_drive", "r1"]
 
@@ -22,6 +26,10 @@ def test_respond_argv_carries_the_answer_as_json():
 
 def test_resume_argv_has_no_flags():
     assert drive_argv("r1") == BASE
+
+
+def test_a_forced_resume_passes_force():
+    assert drive_argv("r1", force=True) == [*BASE, "--force"]
 
 
 def test_header_line():

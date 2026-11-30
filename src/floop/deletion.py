@@ -6,7 +6,7 @@ import signal
 import sqlite3
 import subprocess
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -16,7 +16,7 @@ from floop import db, engine, sbx
 from floop.config import Config
 from floop.context import FlowContext
 from floop.discovery import FlowSpec, load_flow
-from floop.run_status import StatusRow, pid_alive
+from floop.run_status import pid_alive
 
 KILL_GRACE_S = 5.0
 # How long to wait for another process that holds factory.db.
@@ -39,6 +39,32 @@ def sandboxes_to_remove(
     ]
 
 
+@dataclass(frozen=True)
+class SandboxPlan:
+    """The sandboxes a delete removes, and its `candidates`: the deleted runs' rows (run_id,
+    name), or None when every unused sandbox goes (`--sandboxes`). After the runs are gone the
+    plan is checked again with `sandboxes_to_remove(owned, remaining_rows, candidates)`."""
+
+    to_remove: list[str]
+    candidates: list[tuple[str, str]] | None
+
+
+def plan_sandboxes(
+    owned: Iterable[str],
+    rows: Iterable[tuple[str, str]],
+    run_ids: Iterable[str],
+    every_unused: bool,
+) -> SandboxPlan:
+    """The owned sandboxes to remove when the runs `run_ids` are deleted (rows are every run's
+    (run_id, name)): those the runs used that no other run uses, or with `every_unused` all that
+    no other run uses."""
+    ids = set(run_ids)
+    rows = list(rows)
+    candidates = None if every_unused else [r for r in rows if r[0] in ids]
+    remaining = [r for r in rows if r[0] not in ids]
+    return SandboxPlan(sandboxes_to_remove(owned, remaining, candidates), candidates)
+
+
 def uses_sbx(config: Config) -> bool:
     return any(p.executor == "sbx" for p in config.isolation.values())
 
@@ -53,13 +79,8 @@ def sandboxes_for_delete(
 ) -> list[str]:
     """The owned sandboxes `floop delete <run_ids>` (without --sandboxes) removes: those the runs
     used that no other run uses. Empty, and sbx never called, when no profile uses sbx."""
-    ids = set(run_ids)
     rows = db.list_run_sandboxes(conn)
-    return sandboxes_to_remove(
-        owned_sandboxes(config),
-        [r for r in rows if r[0] not in ids],
-        [r for r in rows if r[0] in ids],
-    )
+    return plan_sandboxes(owned_sandboxes(config), rows, run_ids, every_unused=False).to_remove
 
 
 def remove_sandboxes(config: Config, names: Sequence[str]) -> tuple[list[str], list[str]]:
@@ -96,26 +117,45 @@ def parse_age(text: str) -> float:
     return int(number) * _UNIT_S[unit]
 
 
+def check_selectors(
+    run_ids: Sequence[str], older_than: str | None, include_failed: bool, sandboxes: bool
+) -> float | None:
+    """The age in seconds of `--older-than` (None without it). ValueError for a bad combination
+    of selectors or a bad age: a usage error."""
+    if include_failed and older_than is None:
+        raise ValueError("--include-failed needs --older-than")
+    if run_ids and older_than is not None:
+        raise ValueError("give run ids or --older-than, not both")
+    if not run_ids and older_than is None and not sandboxes:
+        raise ValueError("give run ids, --older-than or --sandboxes")
+    return None if older_than is None else parse_age(older_than)
+
+
 def select_older_than(
-    rows: list[StatusRow], now: float, age_s: float, include_failed: bool
-) -> list[StatusRow]:
-    """Runs last updated before `now - age_s` that are done (or also failed or dead)."""
+    runs: Iterable[db.RunRow],
+    status_of: Callable[[db.RunRow], str],
+    now: float,
+    age_s: float,
+    include_failed: bool,
+) -> list[db.RunRow]:
+    """Runs last updated before `now - age_s` whose displayed status is done (or also failed or
+    dead)."""
     statuses = ("done", "failed", "dead") if include_failed else ("done",)
-    return [r for r in rows if r.status in statuses and r.updated_at < now - age_s]
+    return [r for r in runs if status_of(r) in statuses and r.updated_at < now - age_s]
 
 
 def pick_by_id(
-    runs: Mapping[str, db.RunRow],
-    run_ids: Sequence[str],
+    found: Sequence[tuple[str, db.RunRow | None]],
     status_of: Callable[[db.RunRow], str],
     force: bool,
 ) -> list[db.RunRow]:
-    """The named runs, each once, in the order given. Refuses all of them if one is unknown, or
-    if one is running and `force` is not set."""
-    unknown = [i for i in run_ids if i not in runs]
+    """The named runs (`found`: each ref given and its run, None if unknown), each once, in the
+    order given. Refuses all of them if one is unknown, or if one is running and `force` is not
+    set."""
+    unknown = [ref for ref, run in found if run is None]
     if unknown:
         raise DeleteRefused("; ".join(f"no run {i}" for i in unknown))
-    picked = [runs[i] for i in dict.fromkeys(run_ids)]
+    picked = list({run.id: run for _, run in found if run is not None}.values())
     running = [r for r in picked if needs_force(status_of(r)) and not force]
     if running:
         raise DeleteRefused(
@@ -189,6 +229,17 @@ def delete_runs(
     return deleted, failures
 
 
+def confirm_question(runs: int, sandboxes: int) -> str:
+    """The question before deleting `runs` runs and removing `sandboxes` sandboxes."""
+    if runs and sandboxes:
+        what = f"{runs} run(s) and {sandboxes} sandbox(es)"
+    elif runs:
+        what = "this run" if runs == 1 else f"these {runs} runs"
+    else:
+        what = "this sandbox" if sandboxes == 1 else f"these {sandboxes} sandboxes"
+    return f"{'delete' if runs else 'remove'} {what}? [y/N]"
+
+
 def is_yes(answer: str) -> bool:
     return answer.strip().lower() in ("y", "yes")
 
@@ -232,9 +283,12 @@ def latest_state(config: Config, run_id: str) -> dict[str, Any]:
     return {} if found is None else dict(found.checkpoint["channel_values"])
 
 
-def delete_run(config: Config, spec: FlowSpec | None, run: db.RunRow) -> None:
+def delete_run(
+    config: Config, spec: FlowSpec | None, run: db.RunRow, db_timeout_s: float = DB_TIMEOUT_S
+) -> None:
     """Run the flow's cleanup hook (if any), then remove everything the factory holds for the
-    run. A raising hook propagates and nothing is deleted."""
+    run. A raising hook propagates and nothing is deleted. `db_timeout_s`: how long to wait for
+    another process that holds factory.db."""
     if spec is not None and spec.delete is not None:
         ctx = FlowContext(
             run_id=run.id,
@@ -243,7 +297,7 @@ def delete_run(config: Config, spec: FlowSpec | None, run: db.RunRow) -> None:
             config=config,
         )
         spec.delete(ctx, latest_state(config, run.id))
-    conn = sqlite3.connect(engine.db_path(config), timeout=DB_TIMEOUT_S, isolation_level=None)
+    conn = sqlite3.connect(engine.db_path(config), timeout=db_timeout_s, isolation_level=None)
     try:
         SqliteSaver(conn).delete_thread(run.id)
         db.delete_run(conn, run.id)

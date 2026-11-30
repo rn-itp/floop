@@ -24,10 +24,9 @@ def clean_state():
 def test_stop_all_runs_every_tracked_kill_and_refuses_new_ones():
     killed = []
     with stopping.tracked(lambda: killed.append("a")), stopping.tracked(lambda: killed.append("b")):
-        assert not stopping.stopping()
+        stopping.check()
         stopping.stop_all()
         assert sorted(killed) == ["a", "b"]
-        assert stopping.stopping()
         with pytest.raises(stopping.RunStopping):
             stopping.check()
     with pytest.raises(stopping.RunStopping), stopping.tracked(lambda: None):

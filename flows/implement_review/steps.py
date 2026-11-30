@@ -38,12 +38,18 @@ def _exclude(ex: Executor, project: Path, worktree: Path) -> None:
     rel = worktree.relative_to(project).parts[0]
     if run_git(ex, project, "check-ignore", "-q", f"{rel}/", check=False).returncode == 0:
         return
-    exclude = (
-        project / run_git(ex, project, "rev-parse", "--git-path", "info/exclude").stdout.strip()
-    )
-    exclude.parent.mkdir(parents=True, exist_ok=True)
-    with exclude.open("a") as f:
-        f.write(f"\n/{rel}/\n")
+    exclude = run_git(ex, project, "rev-parse", "--git-path", "info/exclude").stdout.strip()
+    # The append runs in the executor: `.git/info` is writable by agents, and in a sandbox a
+    # planted link can only lead to a file the sandbox sees, never to a host file.
+    done = ex.run(["sh", "-c", _APPEND_EXCLUDE, "sh", exclude, rel], cwd=project)
+    if done.returncode != 0:
+        raise WorktreeError(f"cannot add /{rel}/ to {exclude}: {done.stderr.strip()}")
+
+
+_APPEND_EXCLUDE = """
+test ! -L "$1" || { echo "$1 is a symbolic link" >&2; exit 1; }
+mkdir -p "$(dirname "$1")" && printf '\\n/%s/\\n' "$2" >> "$1"
+"""
 
 
 def run_tests(

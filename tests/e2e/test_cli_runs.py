@@ -14,29 +14,9 @@ import pytest
 from floop import db
 
 from ..conftest import REPO
+from .cli_support import run_id_of, status_of
 
 pytestmark = pytest.mark.e2e
-
-
-def run_id_of(result) -> str:
-    first = result.stdout.splitlines()[0]
-    assert first.startswith("run ")
-    return first.split()[1]
-
-
-def alias_of(result) -> str:
-    """The alias in the first line, `run <id> (<alias>)`."""
-    first = result.stdout.splitlines()[0]
-    assert first.endswith(")") and " (" in first
-    return first.split(" (", 1)[1][:-1]
-
-
-def status_of(ff, run_id) -> str:
-    for line in ff("status").stdout.splitlines():
-        parts = line.split()
-        if parts and parts[1] == run_id:
-            return parts[3]
-    raise AssertionError(f"{run_id} not in status output")
 
 
 def start_background(ff_home, *args):
@@ -140,6 +120,47 @@ def test_resume_on_live_run_refused(ff, ff_home):
     finally:
         proc.kill()
         proc.wait()
+
+
+@pytest.mark.parametrize("detach", [False, True])
+def test_a_suspended_run_is_taken_over_only_with_force_and_then_stops(ff, ff_home, detach):
+    """A suspended process (as in a laptop's sleep) is alive with a stale heartbeat: `status`
+    shows the run dead, but resume needs --force. Woken up, the old process stops without
+    touching the run."""
+    env = {**os.environ, "FLOOP_HOME": str(ff_home)}
+    old = subprocess.Popen(
+        [sys.executable, "-m", "floop.cli", "run", "toy", "--sleep", "2"],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        run_id = wait_for_steps(ff_home, nodes_started=2)
+        old.send_signal(signal.SIGSTOP)
+        with db.connect(ff_home / "factory.db") as conn:
+            conn.execute("UPDATE runs SET heartbeat_at = 0 WHERE id = ?", (run_id,))
+        assert status_of(ff, run_id) == "dead"
+        refused = ff("resume", run_id, check=False)
+        assert refused.returncode == 1
+        assert f"still running in pid {old.pid}" in refused.stderr
+        assert "--force" in refused.stderr
+        if detach:
+            ff("resume", run_id, "--force", "--detach")
+            deadline = time.monotonic() + 30
+            while status_of(ff, run_id) != "waiting":
+                assert time.monotonic() < deadline
+                time.sleep(0.2)
+        else:
+            assert "Toy flow at round 2." in ff("resume", run_id, "--force").stdout
+        old.send_signal(signal.SIGCONT)
+        _, stderr = old.communicate(timeout=30)
+        assert old.returncode == 1
+        assert f"error: run {run_id} was taken over by another process; stopped" in stderr
+        assert status_of(ff, run_id) == "waiting"
+    finally:
+        old.kill()
+        old.communicate()
 
 
 def test_resume_on_waiting_run_points_to_respond(ff):

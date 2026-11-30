@@ -2,9 +2,11 @@
 # ABOUTME: isolation profile), the workspace mounted at the same path. Kills reach inside it.
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -16,14 +18,18 @@ from floop.executor import (
     Completed,
     ExecutorError,
     check_cwd,
+    check_no_commondir,
+    code_in_workspace,
+    floop_code,
     kill_process_group,
     open_stdin,
     run_captured,
 )
+from floop.git import SAFE_GIT
 
 AGENT_HOME = Path("/home/agent")
 STAGE_ROOT = AGENT_HOME / "floop-call"
-TAG_VAR = "FF_TAG"
+TAG_VAR = "FLOOP_TAG"
 # `sbx exec` exits 125 when it could not run the command (no such sandbox, sbx failure).
 SBX_FAILED = 125
 SBX_TIMEOUT_S = 300
@@ -51,6 +57,7 @@ def sandbox_name(
     template: str | None,
     mounts_readonly: Sequence[Path] = (),
     hidden: Sequence[Path] = (),
+    floop_code: Sequence[Path] = (),
 ) -> str:
     """One sandbox per (workspace, isolation profile): readable, and stable for a path. The
     hash covers everything the sandbox is made from, so two profiles whose readable parts
@@ -61,6 +68,8 @@ def sandbox_name(
         parts += ["readonly-mounts", *map(str, mounts_readonly)]
     if hidden:
         parts += ["hidden", *map(str, hidden)]
+    if floop_code:
+        parts += ["floop-code", *map(str, floop_code)]
     made_from = "\0".join(parts)
     digest = hashlib.sha256(made_from.encode()).hexdigest()[:8]
     return f"floop-{_slug(workspace.name) or 'ws'}-{digest}-{_slug(isolation) or 'profile'}"
@@ -79,6 +88,15 @@ def protected_git_paths(workspace: Path) -> list[Path]:
     return [hooks, git_dir / "config"]
 
 
+def pinned_git_dir(workspace: Path) -> list[Path]:
+    """`.git`, when it is a folder, mounted again (read-write) at its own path in a read-write
+    sandbox: a mount point cannot be renamed or replaced, also not by root (spike 27).
+    Otherwise an agent could move `.git` away, protected mounts and all, and put one with its
+    own hooks and config in its place."""
+    git_dir = workspace / ".git"
+    return [git_dir] if git_dir.is_dir() and not git_dir.is_symlink() else []
+
+
 def create_argv(
     name: str,
     workspace: Path,
@@ -88,8 +106,10 @@ def create_argv(
     protected: Sequence[Path] = (),
     extra: Sequence[Path] = (),
     masks: Sequence[tuple[Path, Path]] = (),
+    pinned: Sequence[Path] = (),
 ) -> list[str]:
-    """`masks` are (mask, hidden path) pairs: the mask is mounted read-only over the path."""
+    """`masks` are (mask, hidden path) pairs: the mask is mounted read-only over the path.
+    `pinned` folders inside the workspace are mounted again, read-write, before `protected`."""
     # --skills off: otherwise sbx mounts its shared skills store into the agent's ~/.claude.
     argv = ["sbx", "create", "--no-input", "--no-progress", "--skills", "off", "--name", name]
     if template is not None:
@@ -100,7 +120,13 @@ def create_argv(
     if profile.mount == "readonly":
         # The primary workspace cannot be read-only: an empty scratch folder takes its place.
         return [*argv, str(scratch), f"{workspace}:ro", *tail]
-    return [*argv, str(workspace), *(f"{path}:ro" for path in protected), *tail]
+    return [
+        *argv,
+        str(workspace),
+        *map(str, pinned),
+        *(f"{path}:ro" for path in protected),
+        *tail,
+    ]
 
 
 def expected_mounts(
@@ -110,31 +136,49 @@ def expected_mounts(
     protected: Sequence[Path] = (),
     extra: Sequence[Path] = (),
     masks: Sequence[tuple[Path, Path]] = (),
+    pinned: Sequence[Path] = (),
 ) -> list[str]:
     """The `mounts` that `sbx ls --json` reports for a sandbox made by create_argv."""
     tail = [*(f"{p}:{p}:ro" for p in extra), *(f"{mask}:{path}:ro" for mask, path in masks)]
     if profile.mount == "readonly":
         return [f"{scratch}:{scratch}", f"{workspace}:{workspace}:ro", *tail]
-    return [f"{workspace}:{workspace}", *(f"{path}:{path}:ro" for path in protected), *tail]
+    return [
+        f"{workspace}:{workspace}",
+        *(f"{path}:{path}" for path in pinned),
+        *(f"{path}:{path}:ro" for path in protected),
+        *tail,
+    ]
 
 
-def is_folder_of_repos(workspace: Path) -> bool:
-    """A folder without its own `.git` with a direct child whose `.git` is a folder: a parent of
-    several repos. Writable, it would leave those repos' hooks and config unprotected."""
-    if (workspace / ".git").exists() or (workspace / ".git").is_symlink():
-        return False
-    try:
-        children = list(workspace.iterdir())
-    except OSError:
-        return False
-    for child in children:
-        git_dir = child / ".git"
-        try:
-            if child.is_dir() and git_dir.is_dir() and not git_dir.is_symlink():
-                return True
-        except OSError:
+NESTED_GIT_DEPTH = 3
+# Not searched for nested repos: big, generated, or (.worktrees) linked worktrees, whose `.git`
+# is a file.
+NESTED_GIT_SKIP = frozenset({".git", ".worktrees", "node_modules", ".venv", "target"})
+
+
+def nested_git_dirs(workspace: Path, depth: int = NESTED_GIT_DEPTH) -> list[Path]:
+    """`.git` folders of other repos in the workspace, at most `depth` folders down (a folder
+    of repos, a vendored repo). Writable, their hooks and config would be unprotected.
+    Symlinks are not followed: what they point to is not mounted."""
+    found = []
+    for entry in _sorted_entries(workspace):
+        if entry.name in NESTED_GIT_SKIP or not entry.is_dir(follow_symlinks=False):
             continue
-    return False
+        child = Path(entry.path)
+        git_dir = child / ".git"
+        if git_dir.is_dir() and not git_dir.is_symlink():
+            found.append(git_dir)
+        if depth > 1:
+            found += nested_git_dirs(child, depth - 1)
+    return found
+
+
+def _sorted_entries(folder: Path) -> list[os.DirEntry[str]]:
+    try:
+        with os.scandir(folder) as entries:
+            return sorted(entries, key=lambda e: e.name)
+    except OSError:
+        return []
 
 
 def mask_for(home: Path, path: Path) -> Path:
@@ -172,7 +216,8 @@ def exec_argv(
         out += ["-e", f"{key}={value}"]
     if interactive:
         out.append("-i")
-    return [*out, name, *argv]
+    # `--`: nothing in argv is read as an sbx flag.
+    return [*out, name, "--", *argv]
 
 
 def kill_tagged(sandbox: str, tag: str) -> bool:
@@ -186,6 +231,7 @@ def kill_tagged(sandbox: str, tag: str) -> bool:
                 "-u",
                 "root",
                 sandbox,
+                "--",
                 "sh",
                 "-c",
                 _KILL_TAGGED,
@@ -201,6 +247,17 @@ def kill_tagged(sandbox: str, tag: str) -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
     return done.returncode == 0
+
+
+def kill_tagged_or_warn(sandbox: str, tag: str) -> None:
+    """kill_tagged, saying on stderr when it failed: what the command started may then run on
+    in the sandbox until the sandbox stops. Never raises."""
+    if not kill_tagged(sandbox, tag):
+        print(
+            f"floop: could not kill what a command started in sandbox {sandbox} (tag {tag}); "
+            "it may run until the sandbox stops",
+            file=sys.stderr,
+        )
 
 
 def _sbx(*args: str) -> subprocess.CompletedProcess[str]:
@@ -238,6 +295,12 @@ class SbxExecutor:
         self.add_dirs = tuple(p.resolve() for p in settings.add_dirs)
         self.hidden = [_real(p if p.is_absolute() else self.workspace / p) for p in settings.hidden]
         self.home = config.home.resolve()
+        # Mounted read-only like mounts_readonly, so agents cannot change what the host runs.
+        self.floop_code = (
+            code_in_workspace(self.workspace, floop_code(config))
+            if profile.mount == "readwrite"
+            else []
+        )
         self.name = sandbox_name(
             self.workspace,
             isolation,
@@ -245,6 +308,7 @@ class SbxExecutor:
             self.template,
             self.mounts_readonly,
             self.hidden,
+            self.floop_code,
         )
         self.sandbox = self.name
         self.scratch = config.home.resolve() / "sandboxes" / self.name
@@ -252,8 +316,11 @@ class SbxExecutor:
         self._tags: dict[int, str] = {}
 
     def ensure_ready(self) -> None:
+        # Every call, also for a ready sandbox: the previous call's agent could have written it.
+        check_no_commondir(self.workspace)
         writable = self.profile.mount == "readwrite"
         protected = protected_git_paths(self.workspace) if writable else []
+        pinned = pinned_git_dir(self.workspace) if writable else []
         for path in [*self.mounts_readonly, *self.hidden]:
             if not path.exists():
                 raise ExecutorError(
@@ -261,14 +328,22 @@ class SbxExecutor:
                 )
         masks = [(mask_for(self.home, path), path) for path in self.hidden]
         expected = expected_mounts(
-            self.workspace, self.profile, self.scratch, protected, self.mounts_readonly, masks
+            self.workspace,
+            self.profile,
+            self.scratch,
+            protected,
+            [*self.floop_code, *self.mounts_readonly],
+            masks,
+            pinned,
         )
         if (self.name, tuple(expected)) in _READY:
             return
-        if writable and is_folder_of_repos(self.workspace):
+        nested = nested_git_dirs(self.workspace) if writable else []
+        if nested:
             raise ExecutorError(
-                f"{self.workspace} is a folder of repos: a folder of repos gets a read-only "
-                "sandbox; give each repo its own project"
+                f"{self.workspace} holds other git repos ({', '.join(map(str, nested))}), whose "
+                "hooks and config a read-write sandbox cannot protect: give each repo its own "
+                "project (a folder of repos gets a read-only sandbox)"
             )
         _check_login()
         found = _find(self.name)
@@ -282,8 +357,9 @@ class SbxExecutor:
                     self.scratch,
                     self.template,
                     protected,
-                    self.mounts_readonly,
+                    [*self.floop_code, *self.mounts_readonly],
                     masks,
+                    pinned,
                 )
             )
             # Another run may have created it in the meantime.
@@ -351,7 +427,7 @@ class SbxExecutor:
             stdin,
             limit,
             argv[0],
-            kill_more=lambda: kill_tagged(self.name, tag),
+            kill_more=lambda: kill_tagged_or_warn(self.name, tag),
             record=record,
         )
         if done.returncode == SBX_FAILED:
@@ -394,7 +470,7 @@ class SbxExecutor:
 
     def kill(self, proc: subprocess.Popen[str]) -> None:
         kill_process_group(proc.pid)
-        kill_tagged(self.name, self._tags[proc.pid])
+        kill_tagged_or_warn(self.name, self._tags[proc.pid])
 
     def kill_ref(self, proc: subprocess.Popen[str]) -> dict[str, Any] | None:
         return {"executor": "sbx", "sandbox": self.name, "tag": self._tags[proc.pid]}
@@ -422,19 +498,7 @@ def host_git_config(folder: Path, key: str) -> str | None:
     """A value from the user's own git config (not the repo's, which an agent can write),
     with includes resolved for `folder`, so `includeIf "gitdir:…"` identities apply."""
     done = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(folder),
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-            "config",
-            "--global",
-            "--includes",
-            key,
-        ],
+        [*SAFE_GIT, "-C", str(folder), "config", "--global", "--includes", key],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

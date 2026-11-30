@@ -9,9 +9,9 @@ from floop.sbx import (
     create_argv,
     exec_argv,
     expected_mounts,
-    is_folder_of_repos,
     mask_for,
     merged_env,
+    nested_git_dirs,
     sandbox_name,
 )
 
@@ -57,6 +57,15 @@ def test_sandbox_name_only_uses_allowed_characters():
     assert name[0].isalpha()
 
 
+def test_sandbox_name_changes_with_the_floop_code_it_mounts_read_only():
+    base = sandbox_name(WS, "p", RW, None)
+    flows = sandbox_name(WS, "p", RW, None, floop_code=[WS / "flows"])
+    assert len({base, flows, sandbox_name(WS, "p", RW, None, floop_code=[WS / ".venv"])}) == 3
+    # The same path as a mounts_readonly entry is another sandbox.
+    assert sandbox_name(WS, "p", RW, None, [WS / "flows"]) != flows
+    assert sandbox_name(WS, "p", RW, None, floop_code=()) == base
+
+
 def test_create_readwrite_mounts_the_workspace_with_skills_off():
     argv = create_argv("floop-a", WS, IsolationProfile(executor="sbx"), SCRATCH, None)
     assert argv == [
@@ -95,8 +104,9 @@ def test_exec_argv_tags_the_command_and_passes_cwd_and_env():
         "-e",
         "A=1",
         "-e",
-        "FF_TAG=tag-1",
+        "FLOOP_TAG=tag-1",
         "floop-a",
+        "--",
         "mvn",
         "test",
     ]
@@ -108,8 +118,8 @@ def test_exec_argv_interactive_keeps_stdin_open():
 
 
 def test_merged_env_call_wins_over_project_and_the_tag_over_both():
-    merged = merged_env({"A": "project", "B": "project"}, {"B": "call", "FF_TAG": "x"}, "tag-1")
-    assert merged == {"A": "project", "B": "call", "FF_TAG": "tag-1"}
+    merged = merged_env({"A": "project", "B": "project"}, {"B": "call", "FLOOP_TAG": "x"}, "tag-1")
+    assert merged == {"A": "project", "B": "call", "FLOOP_TAG": "tag-1"}
 
 
 def test_exec_argv_passes_project_env_under_the_call_env():
@@ -123,7 +133,7 @@ def test_exec_argv_passes_project_env_under_the_call_env():
         project_env={"A": "p", "B": "p"},
     )
     envs = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
-    assert envs == ["A=p", "B=call", "FF_TAG=t"]
+    assert envs == ["A=p", "B=call", "FLOOP_TAG=t"]
 
 
 HOOKS = WS / ".git" / "hooks"
@@ -137,6 +147,31 @@ def test_create_readwrite_mounts_protected_git_paths_read_only_after_the_workspa
     assert create_argv("floop-a", WS, profile, SCRATCH, None, []) == create_argv(
         "floop-a", WS, profile, SCRATCH, None
     )
+
+
+GIT = WS / ".git"
+
+
+def test_create_readwrite_pins_the_git_folder_before_its_protected_paths():
+    profile = IsolationProfile(executor="sbx")
+    argv = create_argv("floop-a", WS, profile, SCRATCH, None, [HOOKS, CONFIG], pinned=[GIT])
+    assert argv[-4:] == [str(WS), str(GIT), f"{HOOKS}:ro", f"{CONFIG}:ro"]
+    assert expected_mounts(WS, profile, SCRATCH, [HOOKS, CONFIG], pinned=[GIT]) == [
+        f"{WS}:{WS}",
+        f"{GIT}:{GIT}",
+        f"{HOOKS}:{HOOKS}:ro",
+        f"{CONFIG}:{CONFIG}:ro",
+    ]
+
+
+def test_create_readonly_ignores_the_pinned_git_folder():
+    profile = IsolationProfile(executor="sbx", mount="readonly")
+    argv = create_argv("floop-a", WS, profile, SCRATCH, None, pinned=[GIT])
+    assert argv[-2:] == [str(SCRATCH), f"{WS}:ro"]
+    assert expected_mounts(WS, profile, SCRATCH, pinned=[GIT]) == [
+        f"{SCRATCH}:{SCRATCH}",
+        f"{WS}:{WS}:ro",
+    ]
 
 
 def test_create_readonly_ignores_protected_git_paths():
@@ -208,31 +243,55 @@ def test_sandbox_name_changes_with_mounts_readonly_or_hidden_only():
     assert sandbox_name(WS, "p", RW, None, (), ()) == base
 
 
-def test_folder_of_repos(tmp_path):
-    import subprocess
+def git_dir(folder: Path) -> None:
+    (folder / ".git" / "hooks").mkdir(parents=True)
 
+
+def test_nested_git_folders_of_a_folder_of_repos(tmp_path):
     parent = tmp_path / "parent"
     (parent / "plain").mkdir(parents=True)
-    assert not is_folder_of_repos(parent)
-    subprocess.run(["git", "init", "-q", str(parent / "repo")], check=True)
-    assert is_folder_of_repos(parent)
-    # A repo of its own: its children are not the concern.
-    subprocess.run(["git", "init", "-q", str(parent)], check=True)
-    assert not is_folder_of_repos(parent)
+    assert nested_git_dirs(parent) == []
+    git_dir(parent / "repo")
+    assert nested_git_dirs(parent) == [parent / "repo" / ".git"]
 
 
-def test_a_child_whose_git_is_a_file_is_not_a_folder_of_repos(tmp_path):
+def test_nested_git_folders_inside_a_repo_are_found_up_to_three_levels_down(tmp_path):
+    git_dir(tmp_path)
+    git_dir(tmp_path / "vendor" / "lib")
+    git_dir(tmp_path / "a" / "b" / "c")
+    git_dir(tmp_path / "a" / "b" / "c" / "d")
+    # The workspace's own .git is not nested; below three levels is not looked at.
+    assert nested_git_dirs(tmp_path) == [
+        tmp_path / "a" / "b" / "c" / ".git",
+        tmp_path / "vendor" / "lib" / ".git",
+    ]
+
+
+def test_a_folder_whose_git_is_a_file_is_not_a_nested_repo(tmp_path):
     (tmp_path / "linked").mkdir()
     (tmp_path / "linked" / ".git").write_text("gitdir: /elsewhere\n")
     (tmp_path / "plain").mkdir()
     (tmp_path / "file.txt").write_text("x")
-    assert not is_folder_of_repos(tmp_path)
+    assert nested_git_dirs(tmp_path) == []
 
 
-def test_a_workspace_with_a_git_file_is_not_a_folder_of_repos(tmp_path):
-    (tmp_path / ".git").write_text("gitdir: /elsewhere\n")
-    (tmp_path / "repo" / ".git").mkdir(parents=True)
-    assert not is_folder_of_repos(tmp_path)
+@pytest.mark.parametrize("skipped", [".worktrees", "node_modules", ".venv", "target", ".git"])
+def test_nested_git_walk_skips_big_or_generated_folders(tmp_path, skipped):
+    git_dir(tmp_path / skipped / "x")
+    assert nested_git_dirs(tmp_path) == []
+
+
+def test_a_git_file_or_a_symlink_is_not_a_nested_git_folder(tmp_path):
+    workspace = tmp_path / "ws"
+    (workspace / "linked").mkdir(parents=True)
+    (workspace / "linked" / ".git").write_text("gitdir: /elsewhere\n")
+    git_dir(tmp_path / "outside")
+    # A link is not followed: what it points to is outside the workspace, so not mounted.
+    (workspace / "via-link").symlink_to(tmp_path / "outside")
+    (workspace / "repo-link").mkdir()
+    (workspace / "repo-link" / ".git").symlink_to(tmp_path / "outside" / ".git")
+    (workspace / "file.txt").write_text("x")
+    assert nested_git_dirs(workspace) == []
 
 
 def test_masks_are_an_empty_file_or_folder_under_the_floop_home(tmp_path):
