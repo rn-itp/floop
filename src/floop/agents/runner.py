@@ -5,9 +5,9 @@ import os
 import signal
 import sqlite3
 import subprocess
-import threading
 import time
 import uuid
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -184,8 +184,6 @@ class AgentRunner:
         self.run_id = run_id
         self.run_dir = run_dir
         self.flow_dir = flow_dir
-        # One connection per thread: LangGraph runs parallel nodes in worker threads.
-        self._local = threading.local()
 
     def run(
         self,
@@ -211,7 +209,8 @@ class AgentRunner:
         schema = None if output_schema is None else output_schema.model_json_schema()
         # This node's previous attempt was cut off mid-call (kill -9, Ctrl-C): continue that
         # session instead of starting the task over. A call that never got going starts over.
-        earlier = db.calls_for(self._db(), self.run_id, node, round, role, "call")
+        with self._db() as conn:
+            earlier = db.calls_for(conn, self.run_id, node, round, role, "call")
         unfinished = session_to_continue(earlier)
         if unfinished is not None:
             session, prompt = Session.resume(unfinished), INTERRUPTED_PROMPT
@@ -265,7 +264,8 @@ class AgentRunner:
         session if its context is at least config compact_before_gate_above_tokens. Returns
         the session id to resume next."""
         node = _current_node()
-        tokens = db.session_context_tokens(self._db(), self.run_id, session_id)
+        with self._db() as conn:
+            tokens = db.session_context_tokens(conn, self.run_id, session_id)
         if tokens is None or tokens < self.config.compact_before_gate_above_tokens:
             return session_id
         profile, executor = self._prepare(role, workspace or cwd)
@@ -284,7 +284,8 @@ class AgentRunner:
         if transcript.exists():
             tokens = context_tokens(summarize(parse(transcript.read_text().splitlines())))
         if tokens is None:
-            tokens = db.session_context_tokens(self._db(), self.run_id, call.session_id)
+            with self._db() as conn:
+                tokens = db.session_context_tokens(conn, self.run_id, call.session_id)
         if tokens is None or tokens < self.config.compact_before_gate_above_tokens:
             return
         profile, executor = self._prepare(call.role, Path(call.workspace))
@@ -301,7 +302,8 @@ class AgentRunner:
             profile = profile.model_copy(update={"model": self.config.model_override})
         executor.ensure_ready()
         if executor.sandbox is not None:
-            db.record_sandbox(self._db(), self.run_id, executor.sandbox)
+            with self._db() as conn:
+                db.record_sandbox(conn, self.run_id, executor.sandbox)
         return profile, executor
 
     def _compact(
@@ -330,12 +332,20 @@ class AgentRunner:
             raise AgentError(f"/compact of session {session_id} did not compact it")
         return call.session_id
 
-    def _compact_or_keep(self, *args) -> str:
+    def _compact_or_keep(
+        self,
+        executor: Executor,
+        profile: Profile,
+        node: str,
+        round: int | None,
+        role: str,
+        cwd: Path,
+        session_id: str,
+    ) -> str:
         """Compaction is an optimisation: when it fails, keep the uncompacted session (the
         compaction row records the failure) instead of failing the node and losing its work."""
-        session_id = args[-1]
         try:
-            return self._compact(*args)
+            return self._compact(executor, profile, node, round, role, cwd, session_id)
         except AgentError:
             return session_id
 
@@ -352,111 +362,111 @@ class AgentRunner:
         schema: dict[str, Any] | None,
         kind: str = "call",
     ) -> _CallOutcome:
-        conn = self._db()
-        resumed = session.id is not None
-        session_id = session.id if resumed else str(uuid.uuid4())
-        # The row exists before the process starts, so no call ever runs unrecorded.
-        seq = db.call_started(
-            conn,
-            self.run_id,
-            node,
-            round,
-            role,
-            session_id,
-            resumed,
-            kind,
-            _current_task_id(),
-            cwd=str(cwd),
-            workspace=None if executor.workspace is None else str(executor.workspace),
-        )
-        stem = call_stem(seq, node, round)
-        calls = self.run_dir / CALLS_DIR
-        transcript = calls / f"{stem}.jsonl"
-        stderr_path = calls / f"{stem}.stderr"
-        exit_code = None
-        try:
-            calls.mkdir(parents=True, exist_ok=True)
-            prompt_path = calls / f"{stem}.prompt.md"
-            prompt_path.write_text(prompt)
-            config_dir = calls / f"{stem}.config"
-            files = write_call_config(profile, self.flow_dir, executor.agent_home, config_dir)
-            # A fresh copy per call, outside the workspace: the agent cannot edit what its
-            # next call reads.
-            staged = executor.stage(config_dir, f"{self.run_id}-{stem}")
-            argv = claude_argv(
-                profile, files.moved_to(staged), session_id, resumed, schema, executor.add_dirs
+        with self._db() as conn:
+            resumed = session.id is not None
+            session_id = session.id if resumed else str(uuid.uuid4())
+            # The row exists before the process starts, so no call ever runs unrecorded.
+            seq = db.call_started(
+                conn,
+                self.run_id,
+                node,
+                round,
+                role,
+                session_id,
+                resumed,
+                kind,
+                _current_task_id(),
+                cwd=str(cwd),
+                workspace=None if executor.workspace is None else str(executor.workspace),
             )
-            with executor.spawn(argv, cwd, stderr_path, stdin_path=prompt_path) as proc:
-                lines = []
-                try:
-                    db.call_pid(conn, self.run_id, seq, proc.pid, executor.kill_ref(proc))
-                    # A sleep kills the agent from another thread; this one then raises
-                    # RunStopping (a KeyboardInterrupt: the call is `interrupted`).
-                    with stopping.tracked(lambda: executor.kill(proc)):
-                        with transcript.open("w") as out:
-                            for line in proc.stdout:
-                                out.write(line)
-                                out.flush()
-                                lines.append(line)
-                                # Events come per message block, not per token, so each label
-                                # is written as it arrives (status shows it while a tool runs).
-                                for event in parse([line]):
-                                    label = activity_label(event)
-                                    if label is not None:
-                                        _record_activity(conn, self.run_id, seq, label)
-                        stopping.check()
-                except BaseException:
-                    # Don't leave the agent running (Popen's exit would wait for it), also on
-                    # Ctrl-C: the agent's own process group never sees the terminal's SIGINT.
-                    executor.kill(proc)
-                    raise
-            # What the agent left running in the background (a server, a watcher) must not
-            # outlive its call: in a reused sandbox it would reach into the next calls.
-            executor.kill(proc)
-            exit_code = proc.returncode
-            summary = summarize(parse(lines))
-            if exit_code != 0:
-                raise AgentError(f"claude exited {exit_code}: {_tail(stderr_path)}")
-            final_session = check_result(summary, session_id, new=not resumed)
-        except KeyboardInterrupt:
-            # Resumable: the next attempt of this node continues the session.
-            db.call_ended(
-                conn, self.run_id, seq, "interrupted", exit_code, None, None, None, None, None
-            )
-            raise
-        except Exception as exc:
-            db.call_ended(
-                conn, self.run_id, seq, "failed", exit_code, None, None, None, None, str(exc)
-            )
-            if isinstance(exc, AgentError):
+            stem = call_stem(seq, node, round)
+            calls = self.run_dir / CALLS_DIR
+            transcript = calls / f"{stem}.jsonl"
+            stderr_path = calls / f"{stem}.stderr"
+            exit_code = None
+            try:
+                calls.mkdir(parents=True, exist_ok=True)
+                prompt_path = calls / f"{stem}.prompt.md"
+                prompt_path.write_text(prompt)
+                config_dir = calls / f"{stem}.config"
+                files = write_call_config(profile, self.flow_dir, executor.agent_home, config_dir)
+                # A fresh copy per call, outside the workspace: the agent cannot edit what its
+                # next call reads.
+                staged = executor.stage(config_dir, f"{self.run_id}-{stem}")
+                argv = claude_argv(
+                    profile, files.moved_to(staged), session_id, resumed, schema, executor.add_dirs
+                )
+                with executor.spawn(argv, cwd, stderr_path, stdin_path=prompt_path) as proc:
+                    lines = []
+                    try:
+                        db.call_pid(conn, self.run_id, seq, proc.pid, executor.kill_ref(proc))
+                        # A sleep kills the agent from another thread; this one then raises
+                        # RunStopping (a KeyboardInterrupt: the call is `interrupted`).
+                        with stopping.tracked(lambda: executor.kill(proc)):
+                            with transcript.open("w") as out:
+                                for line in proc.stdout:
+                                    out.write(line)
+                                    out.flush()
+                                    lines.append(line)
+                                    # Events come per message block, not per token, so each label
+                                    # is written as it arrives (status shows it while a tool runs).
+                                    for event in parse([line]):
+                                        label = activity_label(event)
+                                        if label is not None:
+                                            _record_activity(conn, self.run_id, seq, label)
+                            stopping.check()
+                    except BaseException:
+                        # Don't leave the agent running (Popen's exit would wait for it), also on
+                        # Ctrl-C: the agent's own process group never sees the terminal's SIGINT.
+                        executor.kill(proc)
+                        raise
+                # What the agent left running in the background (a server, a watcher) must not
+                # outlive its call: in a reused sandbox it would reach into the next calls.
+                executor.kill(proc)
+                exit_code = proc.returncode
+                summary = summarize(parse(lines))
+                if exit_code != 0:
+                    raise AgentError(f"claude exited {exit_code}: {_tail(stderr_path)}")
+                final_session = check_result(summary, session_id, new=not resumed)
+            except KeyboardInterrupt:
+                # Resumable: the next attempt of this node continues the session.
+                db.call_ended(
+                    conn, self.run_id, seq, "interrupted", exit_code, None, None, None, None, None
+                )
                 raise
-            raise AgentError(f"agent call {stem} failed: {exc}") from exc
-        result = summary.result
-        db.call_ended(
-            conn,
-            self.run_id,
-            seq,
-            "done",
-            exit_code,
-            final_session,
-            result.get("total_cost_usd"),
-            result.get("num_turns"),
-            result.get("permission_denials") or [],
-            None,
-            context_tokens=context_tokens(summary),
-        )
-        return _CallOutcome(
-            result=result,
-            session_id=final_session,
-            transcript=f"{CALLS_DIR}/{transcript.name}",
-            context_tokens=context_tokens(summary),
-            compacted=summary.compacted,
-        )
+            except Exception as exc:
+                db.call_ended(
+                    conn, self.run_id, seq, "failed", exit_code, None, None, None, None, str(exc)
+                )
+                if isinstance(exc, AgentError):
+                    raise
+                raise AgentError(f"agent call {stem} failed: {exc}") from exc
+            result = summary.result
+            db.call_ended(
+                conn,
+                self.run_id,
+                seq,
+                "done",
+                exit_code,
+                final_session,
+                result.get("total_cost_usd"),
+                result.get("num_turns"),
+                result.get("permission_denials") or [],
+                None,
+                context_tokens=context_tokens(summary),
+            )
+            return _CallOutcome(
+                result=result,
+                session_id=final_session,
+                transcript=f"{CALLS_DIR}/{transcript.name}",
+                context_tokens=context_tokens(summary),
+                compacted=summary.compacted,
+            )
 
-    def _db(self):
-        if not hasattr(self._local, "conn"):
-            self._local.conn = db.open_db(self.config.home / "factory.db")
-        return self._local.conn
+    def _db(self) -> AbstractContextManager[sqlite3.Connection]:
+        """A connection for one use (any thread: LangGraph runs parallel nodes in worker
+        threads), closed after the block."""
+        return db.connect(db.db_file(self.config.home))
 
 
 def kill_leftover_agent(pid: int, started_at: float) -> bool:

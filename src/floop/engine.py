@@ -12,6 +12,7 @@ import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Literal, TextIO
 
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -26,6 +27,7 @@ from floop.discovery import FlowError, FlowSpec, load_flow
 from floop.executor import kill_leftover
 from floop.flow_hash import flow_hash
 from floop.gate import resolve_schema
+from floop.run_status import pid_alive
 
 HEARTBEAT_INTERVAL_S = 5.0
 # How often the run's process looks for a sleep request (`floop sleep`).
@@ -38,7 +40,11 @@ RECURSION_LIMIT = 10_000
 
 
 class RunClaimedError(Exception):
-    """Another process took the run over between the check and the claim."""
+    """Another process took the run over between the check and the claim, or still drives it."""
+
+
+class RunTakenOverError(RunClaimedError):
+    """Another process claimed the run while this one drove it; this one stopped."""
 
 
 @dataclass
@@ -49,7 +55,7 @@ class Outcome:
 
 
 def db_path(config: Config):
-    return config.home / "factory.db"
+    return db.db_file(config.home)
 
 
 def run_dir(config: Config, run_id: str):
@@ -101,28 +107,27 @@ def create_run(
     driving the run. Returns the run id and its alias."""
     check_agents(config, spec.dir)
     alias = requested_alias(spec, args, name)
-    conn = db.open_db(db_path(config))
     run_id = new_run_id(spec.name)
     now = time.time()
-    db.create_run(
-        conn,
-        db.RunRow(
-            id=run_id,
-            flow=spec.name,
-            flow_dir=spec.dir,
-            flow_hash=flow_hash(spec.dir),
-            args_json=args.model_dump_json(),
-            status="running",
-            pid=None,
-            heartbeat_at=None,
-            created_at=now,
-            updated_at=now,
-            error=None,
-            alias=alias,
-        ),
-    )
+    with db.connect(db_path(config)) as conn:
+        db.create_run(
+            conn,
+            db.RunRow(
+                id=run_id,
+                flow=spec.name,
+                flow_dir=spec.dir,
+                flow_hash=flow_hash(spec.dir),
+                args_json=args.model_dump_json(),
+                status="running",
+                pid=None,
+                heartbeat_at=None,
+                created_at=now,
+                updated_at=now,
+                error=None,
+                alias=alias,
+            ),
+        )
     run_dir(config, run_id).mkdir(parents=True)
-    conn.close()
     _line(out, run_line(run_id, alias))
     return run_id, alias
 
@@ -134,19 +139,25 @@ def continue_run(
     resume_value: dict[str, Any] | None = None,
     expected: tuple[str, int | None] | None = None,
     fresh: bool = False,
+    force: bool = False,
 ) -> Outcome:
     """Drive an existing run on; with `fresh` it is a new run and starts from the graph's
     beginning. `expected` is the (status, pid) the caller checked; the claim
-    fails with RunClaimedError if the run changed since, so two processes never drive one run."""
-    conn = db.open_db(db_path(config))
-    run = db.get_run(conn, run_id)
-    if run is None:
-        raise KeyError(run_id)
-    spec = load_flow(run.flow, run.flow_dir)
-    args = spec.args_model.model_validate(json.loads(run.args_json))
-    graph_input = {} if fresh else None if resume_value is None else Command(resume=resume_value)
-    claim = expected if expected is not None else (run.status, run.pid)
-    return _drive(config, conn, spec, args, run_id, graph_input, out, claim)
+    fails with RunClaimedError if the run changed since, so two processes never drive one run.
+    A running run whose process is alive is refused too (RunClaimedError), whatever its
+    heartbeat, unless `force`: that pid may be another program's now. A process that finds its
+    run claimed by another one stops with RunTakenOverError."""
+    with db.connect(db_path(config)) as conn:
+        run = db.get_run(conn, run_id)
+        if run is None:
+            raise KeyError(run_id)
+        spec = load_flow(run.flow, run.flow_dir)
+        args = spec.args_model.model_validate(json.loads(run.args_json))
+        graph_input = (
+            {} if fresh else None if resume_value is None else Command(resume=resume_value)
+        )
+        claim = expected if expected is not None else (run.status, run.pid)
+        return _drive(config, conn, spec, args, run_id, graph_input, out, claim, force)
 
 
 def build_graph(config: Config, spec: FlowSpec, args: BaseModel | None, run_id: str | None):
@@ -158,8 +169,12 @@ def build_graph(config: Config, spec: FlowSpec, args: BaseModel | None, run_id: 
         agent=AgentRunner(config, run_id, folder, spec.dir) if run_id else None,
         config=config if run_id else None,
     )
-    saver_conn = sqlite3.connect(db_path(config), check_same_thread=False, timeout=30)
-    return spec.build(ctx).compile(checkpointer=SqliteSaver(saver_conn)), saver_conn
+    saver_conn = sqlite3.connect(db_path(config), check_same_thread=False, timeout=db.DB_TIMEOUT_S)
+    try:
+        return spec.build(ctx).compile(checkpointer=SqliteSaver(saver_conn)), saver_conn
+    except BaseException:
+        saver_conn.close()
+        raise
 
 
 def waiting_gate(config: Config, run: db.RunRow) -> tuple[dict[str, Any], type[BaseModel]]:
@@ -182,11 +197,8 @@ def run_and_gate(config: Config, run: db.RunRow) -> tuple[db.RunRow, dict[str, A
     payload = _open_gate(config, spec, run.id)
     if payload is not None:
         return run, payload
-    conn = db.open_db(db_path(config))
-    try:
+    with db.connect(db_path(config)) as conn:
         current = db.get_run(conn, run.id)
-    finally:
-        conn.close()
     if current is None:
         raise FlowError(f"run {run.id} was deleted")
     if current.status == "waiting":
@@ -205,9 +217,10 @@ def _open_gate(config: Config, spec: FlowSpec, run_id: str) -> dict[str, Any] | 
     return payloads[0] if payloads else None
 
 
-def kill_open_calls(conn: sqlite3.Connection, run_id: str) -> None:
-    """Agent calls of a crashed or killed process: their process group may still be working."""
-    for call in db.close_open_calls(conn, run_id):
+def kill_open_calls(conn: sqlite3.Connection, run_id: str, pid: int | None = None) -> None:
+    """Agent calls of a crashed or killed process: their process group may still be working.
+    None are killed if the process `pid` no longer drives the run."""
+    for call in db.close_open_calls(conn, run_id, pid):
         if call.pid is not None:
             kill_leftover_agent(call.pid, call.started_at)
         # Inside a sandbox the agent outlives its host `sbx exec` process.
@@ -223,8 +236,16 @@ def _drive(
     graph_input: Any,
     out: TextIO,
     expected: tuple[str, int | None],
+    force: bool = False,
 ) -> Outcome:
-    if not db.claim_run(conn, run_id, os.getpid(), *expected):
+    status, pid = expected
+    if status == "running" and pid is not None and not force and pid_alive(pid):
+        raise RunClaimedError(
+            f"run {run_id} is still running in pid {pid} (its heartbeat may only be late, e.g. "
+            f"after the laptop slept); if pid {pid} is not floop, take the run over with --force"
+        )
+    owner = os.getpid()
+    if not db.claim_run(conn, run_id, owner, *expected):
         raise RunClaimedError(f"run {run_id} was taken over by another process")
     claimed_at = time.time()
     db.close_open_steps(conn, run_id, "killed")
@@ -233,7 +254,23 @@ def _drive(
     sleep = _SleepSwitch(threading.get_ident())
     ctrl_c = _CtrlCStopsAll()
     stop = threading.Event()
-    beat = threading.Thread(target=_watch, args=(config, run_id, stop, sleep.fire), daemon=True)
+    lost = threading.Event()
+
+    def on_lost() -> None:
+        lost.set()
+        sleep.fire()
+
+    def taken_over() -> RunTakenOverError:
+        """Stop this process's commands and agents: the run is no longer its own."""
+        lost.set()
+        stopping.stop_all()
+        return RunTakenOverError(f"run {run_id} was taken over by another process; stopped")
+
+    beat = threading.Thread(
+        target=_watch,
+        args=(db_path(config), run_id, owner, stop, sleep.fire, on_lost),
+        daemon=True,
+    )
     beat.start()
     graph_config = {"configurable": {"thread_id": run_id}, "recursion_limit": RECURSION_LIMIT}
     open_steps: dict[str, tuple[int, float]] = {}
@@ -241,61 +278,71 @@ def _drive(
     graph = None
     try:
         graph, saver_conn = build_graph(config, spec, args, run_id)
-        ctrl_c.__enter__()
+        if graph_input is None and graph.checkpointer.get_tuple(graph_config) is None:
+            # Failed before its first checkpoint (e.g. in build): it starts from the beginning.
+            graph_input = {}
+        ctrl_c.install()
         sleep.armed(True)
         for event in graph.stream(graph_input, graph_config, stream_mode="tasks"):
             if "input" in event:
-                open_steps[event["id"]] = (
-                    db.step_started(conn, run_id, event["name"], event["id"]),
-                    time.time(),
-                )
+                seq = db.step_started(conn, run_id, event["name"], event["id"], owner)
+                if seq is None:
+                    raise taken_over()
+                open_steps[event["id"]] = (seq, time.time())
                 continue
             seq, started = open_steps.pop(event["id"])
             if event["interrupts"]:
-                db.step_ended(conn, run_id, seq, "waiting")
+                db.step_ended(conn, run_id, seq, "waiting", owner)
             elif isinstance(event["error"], KeyboardInterrupt):
                 # A sleep killed its process (RunStopping): it reruns on wake like a killed step.
-                db.step_ended(conn, run_id, seq, "killed")
+                db.step_ended(conn, run_id, seq, "killed", owner)
             elif event["error"] is not None:
-                db.step_ended(conn, run_id, seq, "failed")
+                db.step_ended(conn, run_id, seq, "failed", owner)
             else:
-                db.step_ended(conn, run_id, seq, "done")
+                db.step_ended(conn, run_id, seq, "done", owner)
                 _line(out, f"{event['name']:<20} {time.time() - started:6.1f}s")
-        if sleep.catch():
+        if sleep.catch() and not lost.is_set():
             # Stopped as the graph ended on its own: nothing is left to stop.
             stopping.reset()
         snapshot = graph.get_state(graph_config)
         interrupts = [i.value for task in snapshot.tasks for i in task.interrupts]
-        if interrupts:
-            db.set_status(conn, run_id, "waiting")
-            return Outcome("waiting", gate=interrupts[0])
-        db.set_status(conn, run_id, "done")
-        return Outcome("done")
+        outcome = Outcome("waiting", gate=interrupts[0]) if interrupts else Outcome("done")
+        if lost.is_set() or not db.set_status(conn, run_id, outcome.status, pid=owner):
+            raise taken_over()
+        return outcome
     except KeyboardInterrupt:
-        if sleep.catch():
+        slept = sleep.catch()
+        if lost.is_set():
+            raise taken_over() from None
+        if slept:
             return _fall_asleep(
-                config, conn, spec, graph, graph_config, run_id, open_steps, claimed_at
+                config, conn, spec, graph, graph_config, run_id, open_steps, claimed_at, owner
             )
         # Ctrl-C counts as a kill: the open steps may rewrite their artifacts on resume.
         for seq, _ in open_steps.values():
-            db.step_ended(conn, run_id, seq, "killed")
-        db.close_open_commands(conn, run_id)
+            db.step_ended(conn, run_id, seq, "killed", owner)
+        db.close_open_commands(conn, run_id, owner)
         error = f"interrupted (Ctrl-C); continue with: floop resume {run_id}"
-        db.set_status(conn, run_id, "failed", error=error)
+        if not db.set_status(conn, run_id, "failed", error=error, pid=owner):
+            raise taken_over() from None
         return Outcome("failed", error=error)
     except Exception as exc:
-        if sleep.catch() and graph is not None:
+        slept = sleep.catch()
+        if lost.is_set():
+            raise taken_over() from None
+        if slept and graph is not None:
             # Whatever a killed process made a node raise, the run is going to sleep.
             return _fall_asleep(
-                config, conn, spec, graph, graph_config, run_id, open_steps, claimed_at
+                config, conn, spec, graph, graph_config, run_id, open_steps, claimed_at, owner
             )
         for seq, _ in open_steps.values():
-            db.step_ended(conn, run_id, seq, "failed")
+            db.step_ended(conn, run_id, seq, "failed", owner)
         traceback.print_exc(file=sys.stderr)
-        db.set_status(conn, run_id, "failed", error=str(exc))
+        if not db.set_status(conn, run_id, "failed", error=str(exc), pid=owner):
+            raise taken_over() from None
         return Outcome("failed", error=str(exc))
     finally:
-        ctrl_c.__exit__()
+        ctrl_c.restore()
         stopping.reset()
         stop.set()
         beat.join()
@@ -313,11 +360,11 @@ class _CtrlCStopsAll:
         self._previous = None
         self._stopper: threading.Thread | None = None
 
-    def __enter__(self) -> None:
+    def install(self) -> None:
         if threading.current_thread() is threading.main_thread():
             self._previous = signal.signal(signal.SIGINT, self._stop_all)
 
-    def __exit__(self) -> None:
+    def restore(self) -> None:
         if self._previous is not None:
             signal.signal(signal.SIGINT, self._previous)
             self._previous = None
@@ -387,26 +434,31 @@ def _fall_asleep(
     run_id: str,
     open_steps: dict[str, tuple[int, float]],
     claimed_at: float,
+    owner: int,
 ) -> Outcome:
     """After a sleep stopped the run: its open steps were killed (they rerun on wake), the
     sessions of the agent calls it stopped are compacted, as before a gate. The status comes
-    from the checkpoint: a run that reached its gate or its end meanwhile is waiting or done."""
+    from the checkpoint: a run that reached its gate or its end meanwhile is waiting or done.
+    RunTakenOverError if another process claimed the run meanwhile."""
     for seq, _ in open_steps.values():
-        db.step_ended(conn, run_id, seq, "killed")
-    db.close_open_commands(conn, run_id)
-    kill_open_calls(conn, run_id)
+        db.step_ended(conn, run_id, seq, "killed", owner)
+    db.close_open_commands(conn, run_id, owner)
+    kill_open_calls(conn, run_id, owner)
     stopping.reset()
+    lost = RunTakenOverError(f"run {run_id} was taken over by another process; stopped")
+    if not db.drives_run(conn, run_id, owner):
+        # The sessions are the new owner's to continue now.
+        raise lost
     _compact_stopped_calls(config, conn, spec, run_id, claimed_at)
     snapshot = graph.get_state(graph_config)
     interrupts = [i.value for task in snapshot.tasks for i in task.interrupts]
     if interrupts:
-        db.set_status(conn, run_id, "waiting")
-        return Outcome("waiting", gate=interrupts[0])
-    if not snapshot.next:
-        db.set_status(conn, run_id, "done")
-        return Outcome("done")
-    db.set_status(conn, run_id, "asleep")
-    return Outcome("asleep")
+        outcome = Outcome("waiting", gate=interrupts[0])
+    else:
+        outcome = Outcome("asleep" if snapshot.next else "done")
+    if not db.set_status(conn, run_id, outcome.status, pid=owner):
+        raise lost
+    return outcome
 
 
 def _compact_stopped_calls(
@@ -440,20 +492,32 @@ def _line(out: TextIO, text: str) -> None:
 
 
 def _watch(
-    config: Config, run_id: str, stop: threading.Event, on_sleep: Callable[[], bool]
+    path: Path,
+    run_id: str,
+    pid: int,
+    stop: threading.Event,
+    on_sleep: Callable[[], bool],
+    on_lost: Callable[[], None],
+    poll_s: float = SLEEP_POLL_S,
+    beat_every_s: float = HEARTBEAT_INTERVAL_S,
+    db_timeout_s: float = db.DB_TIMEOUT_S,
 ) -> None:
-    """The run's heartbeat (every HEARTBEAT_INTERVAL_S), and a look for a sleep request every
-    SLEEP_POLL_S. It keeps beating after a sleep stopped the run: its compaction can take a
-    minute, and a stale heartbeat would show the run dead."""
-    conn = db.open_db(db_path(config))
+    """The heartbeat of the run the process `pid` drives (every `beat_every_s`), and a look for
+    a sleep request every `poll_s`. It keeps beating after a sleep stopped the run: its
+    compaction can take a minute, and a stale heartbeat would show the run dead. A failing
+    database (locked longer than `db_timeout_s`) only skips a beat. It calls on_lost and ends
+    when another process claimed the run."""
     beat_at = time.monotonic()
     slept = False
-    try:
-        while not stop.wait(SLEEP_POLL_S):
-            if time.monotonic() - beat_at >= HEARTBEAT_INTERVAL_S:
-                db.heartbeat(conn, run_id)
-                beat_at = time.monotonic()
-            if not slept and db.sleep_requested(conn, run_id):
-                slept = on_sleep()
-    finally:
-        conn.close()
+    with db.connect(path, db_timeout_s) as conn:
+        while not stop.wait(poll_s):
+            try:
+                if time.monotonic() - beat_at >= beat_every_s:
+                    if not db.heartbeat(conn, run_id, pid):
+                        on_lost()
+                        return
+                    beat_at = time.monotonic()
+                if not slept and db.sleep_requested(conn, run_id):
+                    slept = on_sleep()
+            except sqlite3.Error as exc:
+                print(f"warning: heartbeat of run {run_id} failed: {exc}", file=sys.stderr)

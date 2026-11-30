@@ -167,7 +167,7 @@ No background service in v1. Each command runs in the foreground and exits.
 | `floop show <run> --call N` | the trace of one agent call (from its stream-json file) |
 | `floop show <run> --node <name> [--round N]` | what one node execution wrote to the flow state (default: the last round): the node, its round out of how many, its steps' statuses and times, then that execution's commands (the same lines as `commands:`, joined on the task id), then every key it wrote with its full value as indented JSON. Round N is the node's Nth execution (its Nth distinct task id, in order of first step row). An unknown node: `error: run <id> has no step <name>`, exit 1; a round out of range names the rounds there are. `--node` with `--call` is exit 2. Runs from before task ids were recorded show nothing for it (spike 23) |
 | `floop respond <run> [--set k=v…] [--detach]` | answers the waiting gate, then continues the run in this terminal (`--detach`: the checks and the answer stay in the foreground, the continuing is a background process) |
-| `floop resume <run> [--force] [--detach]` | continues after a crash/kill/Ctrl-C, or an asleep run (one `wake`), from the last checkpoint |
+| `floop resume <run> [--force] [--detach]` | continues after a crash/kill/Ctrl-C, or an asleep run (one `wake`), from the last checkpoint (a run that failed before its first checkpoint, e.g. in `build`, starts from the beginning). `--force` also takes over a run whose process is still alive (see "Taking over a run" below) |
 | `floop sleep [<run>]` | stops every running run (or one) safely, e.g. before closing the lid; see "Sleep and wake" below |
 | `floop wake [<run>]` | continues every asleep run (or one), each in a background process (`resume --detach`) |
 | `floop delete <run>... [--force] [--dry-run] [--yes]`, `floop delete --older-than <age> [--include-failed] ...` | removes runs as if they never existed. Exactly one selector: run ids (any status; an unknown id is an error and nothing is deleted) or `--older-than` (`30d`, `12h`, `45m`: runs whose `updated_at` is older and whose displayed status is `done`, plus `failed`/`dead` with `--include-failed`; never `waiting` or `running`; none: `nothing to delete`). Prints the selected runs as the `status` table and `N run(s) to delete`; `--dry-run` stops there. Else asks `delete these N runs? [y/N]` (`delete this run? [y/N]` for one; `--yes` skips it; anything but y/yes is `aborted`, exit 1). Each run: the flow's `delete(ctx, state)` hook, the run folder, the run's rows in `runs`, `steps`, `calls` and `commands`, and its LangGraph checkpoint thread (`delete_thread`). A running run is refused (the whole command, before deleting anything) unless `--force`, which SIGTERMs (then SIGKILLs) its process. Open agent calls are always killed first, like a resume claim (a dead run's agent may still run in its sandbox). If a flow cannot be loaded: by id the whole command is refused unless `--force`; by age that run is skipped with a warning (`skipped <id>: ...`); with `--force` it is deleted without the hook and warns that its cleanup was skipped. A raising hook deletes nothing for that run; a failing run warns (`failed <id>: ...`) and the others continue. Ends `deleted N run(s)` (`, failed M`); exit 1 if any failed or were skipped. Afterwards (only if every run was deleted) the sandboxes those runs used that no remaining run uses are removed, one `sandbox <name> removed` line each (`sbx rm --force`, then the scratch folder; a failing `sbx rm` prints `error: sbx rm <name> failed: …`, exit 1, after trying the others). `--sandboxes` removes every unused sandbox without deleting a run (alone, or after the runs when given with them; ids with `--older-than` stay refused); `--dry-run` lists the sandboxes (`sandbox <name> to remove`) and the prompt names them. Which sandboxes a run uses is the `run_sandboxes (run_id, name)` table, written when the run first makes one ready (`Executor.sandbox`, `None` for local). Only sandboxes listed by `sbx ls --json`, named `floop-…`, whose scratch folder `<home>/sandboxes/<name>` exists in this home are ever removed (not other tools' sandboxes, nor another `FLOOP_HOME`'s); sandboxes from before the table have no rows and count as unused. Without sbx or an sbx profile nothing happens, silently. Files staged in sandboxes go with them |
@@ -218,7 +218,7 @@ for the end of the day, instead of a laptop sleep that kills runs mid-step.
   <path>`), ending `all runs awake`. A run whose flow changed since it started is skipped
   (`warning: skipped <ref>: flow <flow> changed since the run started; resume it with: floop
   resume <ref> --force`), exit 1. `resume` continues an asleep run too.
-- A laptop that sleeps without `floop sleep` behaves as before: the run is dead; `resume` it.
+- A laptop that sleeps without `floop sleep` behaves as before: the run shows dead (its heartbeat is stale). If its process died, `resume` it; if the process is still alive (suspended, it beats again once it runs), `resume` refuses it without `--force`.
 - Limit: pure Python work in a parallel branch (no child process) is not interrupted; the stop
   waits for it.
 
@@ -332,11 +332,31 @@ runs a flow, so closing it or a bug in it never touches a run.
 - `run` flushes every log line, so piped output (`| tee`) shows progress as it happens.
 - Crash detection: a running process writes its pid and a heartbeat to SQLite (every 5 s).
   `status` marks a run **dead** if the pid is gone or the heartbeat is older than 30 s. Nothing is
-  deleted automatically.
+  deleted automatically. A failing database (e.g. locked for more than the 30 s busy timeout)
+  only skips a beat, with a `warning: heartbeat of run <id> failed: …` line on stderr.
 - `resume` refuses a run that is still running, waiting at a gate (use `respond`) or done.
 - Taking over a run is atomic: the claim is a compare-and-set on the (status, pid) the command
   checked. When two `respond` or `resume` commands race, the loser stops with an error and changes
   nothing. `respond` checks the flow hash before it imports the flow.
+- The claim (in the engine, so also for `resume --detach` and `wake`) refuses a `running` run
+  whose pid is alive, whatever its heartbeat: `error: run <id> is still running in pid <pid>
+  (its heartbeat may only be late, e.g. after the laptop slept); if pid <pid> is not floop, take
+  the run over with --force`. A dead heartbeat alone is not proof: a suspended process (a laptop
+  asleep) is alive and continues on wake. `--force` takes the run over anyway, for a pid that
+  another program got after a reboot, or a floop process you know is stuck.
+- Only the process that claimed the run last writes to it: its status, heartbeat, step rows
+  and the closing of open commands and calls carry `AND pid = <own pid>`. A process that finds
+  its run claimed by another one (a heartbeat or a step row that changes nothing) stops: it kills
+  its own commands and agents, as a sleep does, writes nothing more and exits 1 with `error: run
+  <id> was taken over by another process; stopped`. Its last finished node may still add a
+  LangGraph checkpoint before it notices (at most one heartbeat, 5 s, plus the 2 s a sleep
+  waits): the new owner's claim kills its agents at once, so this is rare.
+- factory.db has a schema version (`PRAGMA user_version`). `db.MIGRATIONS` lists the steps in
+  order (step i goes from version i to i + 1; only ever appended). Version 1 brings any file from
+  before versions to the current tables. Opening a database runs the missing steps in one `BEGIN
+  IMMEDIATE` transaction, so two processes opening an old file at once both succeed; a file of a
+  newer version is refused. A connection is opened per command or thread and closed after use
+  (`db.connect`).
 - `graph --open` writes `<home>/graphs/<flow>.html` and runs the opener: `opener` in
   `config.toml`, else `open` on macOS, `wslview` on WSL, `xdg-open` on other Linux. mermaid.js is
   vendored in the package (`src/floop/vendor/`, version in its README) and inlined.

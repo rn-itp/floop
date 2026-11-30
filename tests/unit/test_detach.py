@@ -24,6 +24,10 @@ def test_resume_argv_has_no_flags():
     assert drive_argv("r1") == BASE
 
 
+def test_a_forced_resume_passes_force():
+    assert drive_argv("r1", force=True) == [*BASE, "--force"]
+
+
 def test_header_line():
     now = datetime(2026, 11, 17, 13, 9, 50)
     assert header_line("respond", 42, now) == "--- 2026-11-17T13:09:50 respond (pid 42)"

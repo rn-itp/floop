@@ -58,7 +58,7 @@ class CommandLog:
     parallel branches record at the same time."""
 
     def __init__(self, config: Config, run_id: str, run_dir: Path) -> None:
-        self.db_path = config.home / "factory.db"
+        self.db_path = db.db_file(config.home)
         self.run_id = run_id
         self.run_dir = run_dir
 

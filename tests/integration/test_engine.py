@@ -1,8 +1,12 @@
 # ABOUTME: Integration tests for the engine: the real toy flow on real LangGraph + SqliteSaver in a
 # ABOUTME: temp factory home; gates, reject loops, failures, steps and heartbeats.
+import gc
 import io
+import os
 import shutil
 import signal
+import sqlite3
+import subprocess
 import threading
 import time
 from contextlib import redirect_stderr
@@ -14,7 +18,16 @@ from floop.agents.profile import ProfileError
 from floop.agents.runner import check_agents
 from floop.config import load_config
 from floop.discovery import FlowError, find_flow, load_flow
-from floop.engine import continue_run, run_and_gate, start_run, waiting_gate
+from floop.engine import (
+    RunClaimedError,
+    _watch,
+    build_graph,
+    continue_run,
+    create_run,
+    run_and_gate,
+    start_run,
+    waiting_gate,
+)
 from floop.node_state import node_rounds, node_writes
 
 from ..conftest import REPO
@@ -130,6 +143,12 @@ def test_build_failure_marks_failed(config, tmp_path, capsys):
     assert (outcome.status, outcome.error) == ("failed", "cannot build")
     assert db.get_run(db.open_db(config.home / "factory.db"), run_id).status == "failed"
     assert "RuntimeError: cannot build" in capsys.readouterr().err
+    before = open_connections()
+    # The exception's traceback keeps build_graph's frame, and what it did not close, alive.
+    with pytest.raises(RuntimeError, match="cannot build") as failed:
+        build_graph(config, spec, None, run_id)
+    assert open_connections() == before
+    del failed
 
 
 def test_unknown_isolation_refuses_to_start(config, tmp_path):
@@ -553,3 +572,198 @@ def test_resume_reruns_every_branch_that_was_stopped(config, tmp_path, stop):
     assert time.monotonic() - started < 15
     assert continue_run(config, run_id, io.StringIO()).status == "done"
     check_both_branches_reran(config, run_id)
+
+
+FAILS_WHILE_MARKED = """
+from pathlib import Path
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel
+
+
+class Args(BaseModel):
+    marker: str
+    where: str
+
+
+class State(TypedDict, total=False):
+    out: str
+
+
+def build(ctx):
+    marked = ctx.args is not None and Path(ctx.args.marker).exists()
+    if marked and ctx.args.where == "build":
+        raise RuntimeError("cannot build")
+
+    def first(state):
+        if Path(ctx.args.marker).exists() and ctx.args.where == "node":
+            raise RuntimeError("first node failed")
+        return {"out": "ok"}
+
+    graph = StateGraph(State)
+    graph.add_node("first", first)
+    graph.add_edge(START, "first")
+    graph.add_edge("first", END)
+    return graph
+"""
+
+
+@pytest.mark.parametrize("where", ["build", "node"])
+def test_a_run_that_failed_before_its_first_checkpoint_resumes(config, tmp_path, where, capsys):
+    folder = tmp_path / "marked"
+    folder.mkdir()
+    (folder / "flow.py").write_text(FAILS_WHILE_MARKED)
+    marker = tmp_path / "marker"
+    marker.touch()
+    spec = load_flow("marked", folder)
+    args = spec.args_model(marker=str(marker), where=where)
+    run_id, outcome = start_run(config, spec, args, io.StringIO())
+    assert outcome.status == "failed"
+    marker.unlink()
+    assert continue_run(config, run_id, io.StringIO()).status == "done"
+    assert steps_of(config, run_id)[-1] == ("first", "done")
+    assert "RuntimeError" in capsys.readouterr().err
+
+
+def open_connections() -> int:
+    """How many SQLite connections of this process are still open."""
+    count = 0
+    for obj in gc.get_objects():
+        if isinstance(obj, sqlite3.Connection):
+            try:
+                _ = obj.total_changes
+            except sqlite3.ProgrammingError:  # closed
+                continue
+            count += 1
+    return count
+
+
+def test_a_taken_alias_leaves_no_connection_open(config):
+    spec = find_flow(config, "toy")
+    start_run(config, spec, spec.args_model(), io.StringIO(), name="same")
+    before = open_connections()
+    # The exception's traceback keeps create_run's frame, and what it did not close, alive.
+    with pytest.raises(db.AliasTakenError) as taken:
+        create_run(config, spec, spec.args_model(), io.StringIO(), name="same")
+    assert open_connections() == before
+    del taken
+
+
+def test_a_refused_claim_leaves_no_connection_open(config):
+    run_id, _ = start_toy(config)
+    before = open_connections()
+    with pytest.raises(RunClaimedError) as refused:
+        continue_run(config, run_id, io.StringIO(), expected=("running", 999_999))
+    assert open_connections() == before
+    del refused
+
+
+def running_with_pid(config, pid):
+    """A toy run at its gate, then shown as running in the process `pid` (as after a crash or a
+    wake without `floop sleep`: its heartbeat is old)."""
+    run_id, _ = start_toy(config)
+    with db.connect(config.home / "factory.db") as conn:
+        seen = db.get_run(conn, run_id)
+        assert db.claim_run(conn, run_id, pid, expected_status="waiting", expected_pid=seen.pid)
+        conn.execute("UPDATE runs SET heartbeat_at = 0 WHERE id = ?", (run_id,))
+    return run_id
+
+
+def test_a_run_whose_process_is_alive_is_not_taken_over(config):
+    alive = subprocess.Popen(["sleep", "30"])
+    try:
+        run_id = running_with_pid(config, alive.pid)
+        with pytest.raises(RunClaimedError, match=f"pid {alive.pid}.*--force"):
+            continue_run(config, run_id, io.StringIO(), expected=("running", alive.pid))
+        with db.connect(config.home / "factory.db") as conn:
+            assert db.get_run(conn, run_id).pid == alive.pid
+        outcome = continue_run(
+            config, run_id, io.StringIO(), expected=("running", alive.pid), force=True
+        )
+        assert outcome.status == "waiting"
+    finally:
+        alive.kill()
+        alive.wait()
+
+
+def test_a_run_whose_process_is_gone_is_taken_over(config):
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    run_id = running_with_pid(config, gone.pid)
+    assert continue_run(config, run_id, io.StringIO()).status == "waiting"
+
+
+def test_a_run_taken_over_by_another_process_stops_and_writes_nothing(config):
+    """The heartbeat finds that another process claimed the run: this one stops (here in the
+    middle of a 30 s step) and leaves the run, and its steps, to the new owner."""
+    taken = {}
+
+    def take_over():
+        with db.connect(config.home / "factory.db") as conn:
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                run = next(iter(db.list_runs(conn)), None)
+                if run and [s.node for s in db.list_steps(conn, run.id)] == ["start", "step"]:
+                    assert db.claim_run(conn, run.id, 999_999, "running", os.getpid())
+                    taken["steps"] = db.list_steps(conn, run.id)
+                    return
+                time.sleep(0.05)
+
+    threading.Thread(target=take_over, daemon=True).start()
+    started = time.monotonic()
+    with pytest.raises(RunClaimedError, match="taken over"):
+        start_toy(config, sleep=30)
+    assert time.monotonic() - started < 15
+    with db.connect(config.home / "factory.db") as conn:
+        (run,) = db.list_runs(conn)
+        assert (run.status, run.pid, run.error) == ("running", 999_999, None)
+        assert db.list_steps(conn, run.id) == taken["steps"]
+
+
+def test_the_heartbeat_survives_a_locked_database(config, capsys):
+    path = config.home / "factory.db"
+    with db.connect(path) as conn:
+        db.create_run(
+            conn,
+            db.RunRow(
+                id="r",
+                flow="toy",
+                flow_dir=REPO / "flows" / "toy",
+                flow_hash="h",
+                args_json="{}",
+                status="running",
+                pid=os.getpid(),
+                heartbeat_at=0.0,
+                created_at=1.0,
+                updated_at=1.0,
+                error=None,
+            ),
+        )
+    stop, lost = threading.Event(), threading.Event()
+    watch = threading.Thread(
+        target=_watch,
+        args=(path, "r", os.getpid(), stop, lambda: False, lost.set),
+        kwargs={"poll_s": 0.02, "beat_every_s": 0.05, "db_timeout_s": 0.05},
+    )
+    watch.start()
+    try:
+        with db.connect(path) as locker:
+            locker.execute("BEGIN EXCLUSIVE")
+            time.sleep(0.5)
+            locker.execute("COMMIT")
+        unlocked = time.time()
+        with db.connect(path) as conn:
+            wait_until(lambda: db.get_run(conn, "r").heartbeat_at > unlocked)
+        assert watch.is_alive() and not lost.is_set()
+    finally:
+        stop.set()
+        watch.join()
+    assert "warning: heartbeat of run r failed: database is locked" in capsys.readouterr().err
+
+
+def wait_until(condition, timeout: float = 10) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.02)

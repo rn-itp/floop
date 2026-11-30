@@ -487,9 +487,11 @@ def resume(
         _fail(f"run {run.id} is already done")
     _check_hash(run, force)
     if detached:
-        _detach(config, run.id, run.alias)
+        _detach(config, run.id, run.alias, force=force)
     with _clean_errors():
-        outcome = engine.continue_run(config, run.id, sys.stdout, expected=(run.status, run.pid))
+        outcome = engine.continue_run(
+            config, run.id, sys.stdout, expected=(run.status, run.pid), force=force
+        )
     _report(config, run.id, outcome, run.alias)
 
 
@@ -581,6 +583,7 @@ def drive(
     run_id: str,
     start: Annotated[bool, typer.Option("--start")] = False,
     answer: Annotated[str | None, typer.Option("--answer")] = None,
+    force: Annotated[bool, typer.Option("--force")] = False,
 ) -> None:
     """Drive a run in this process; started by `--detach`, which already checked everything."""
     config = _config()
@@ -599,7 +602,7 @@ def drive(
             )
         else:
             outcome = engine.continue_run(
-                config, run.id, sys.stdout, expected=(run.status, run.pid)
+                config, run.id, sys.stdout, expected=(run.status, run.pid), force=force
             )
     _report(config, run.id, outcome, run.alias)
 
