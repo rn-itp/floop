@@ -190,6 +190,7 @@ On a run's screen
 ←/→          the node's tabs: gate, trace, commands, state, files
 [ / ]        round of the node
 enter        expand the commands' output
+t            the left pane: graph / timeline (its lines pick node and round)
 g            the graph in the browser, the node highlighted
 w            the next waiting run's screen
 esc          back to the overview

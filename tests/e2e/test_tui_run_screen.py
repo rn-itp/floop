@@ -339,3 +339,49 @@ def test_a_database_error_on_the_run_screen_shows_a_notice(ff_home, waiting):
             rename_table(ff_home, "commands_away", "commands")
 
     drive(app, steps)
+
+
+def timeline_texts(app) -> list[str]:
+    return [str(o.prompt) for o in app.screen.query_one("#timeline").options]
+
+
+def test_t_flips_the_left_pane_to_the_timeline_with_the_next_line(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        assert app.screen.query_one("#graph").display
+        assert not app.screen.query_one("#timeline").display
+        await pilot.press("t")
+        assert app.screen.query_one("#timeline").display
+        assert not app.screen.query_one("#graph").display
+        texts = timeline_texts(app)
+        assert [t.split()[0] for t in texts[:2]] == ["start", "step"]
+        assert texts[-1].strip().startswith("next: ")
+        assert "t graph" in keys_text(app, "#run-keys")
+        await pilot.press("t")
+        assert app.screen.query_one("#graph").display
+
+    drive(app, steps)
+
+
+def test_a_timeline_line_selects_its_node_and_round(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        await pilot.press("t")
+        widget = app.screen.query_one("#timeline")
+        first_step = next(i for i, o in enumerate(widget.options) if o.id == "step#1")
+        widget.highlighted = first_step
+        await pilot.pause()
+        assert app.screen.node == "step"
+        assert "round 1" in text_of(app, "#title")
+        later = next(i for i, o in enumerate(widget.options) if o.id == "step#2")
+        widget.highlighted = later
+        await pilot.pause()
+        assert "round 2" in text_of(app, "#title")
+        await pilot.press("t")
+        assert selected_node(app) == "step"
+
+    drive(app, steps)

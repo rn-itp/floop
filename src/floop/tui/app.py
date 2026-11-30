@@ -153,8 +153,8 @@ class FloopApp(App):
     #header { width: 1fr; text-style: bold; padding: 0 1; }
     #header-keys { width: auto; color: $text-muted; padding: 0 1; }
     #run-body { height: 1fr; }
-    #graph { width: 42; height: 1fr; border: round $primary-darken-2; }
-    #graph:focus { border: round $primary; }
+    #graph, #timeline { width: 42; height: 1fr; border: round $primary-darken-2; }
+    #graph:focus, #timeline:focus { border: round $primary; }
     #panel { width: 1fr; height: 1fr; border: round $primary-darken-2; padding: 0 1; }
     #tabs { height: 1; }
     #title { height: 1; margin-bottom: 1; color: $text-muted; }

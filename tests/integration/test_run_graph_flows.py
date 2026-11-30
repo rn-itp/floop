@@ -45,15 +45,16 @@ def test_implement_review_loop_spans_implement_to_the_looping_nodes():
     _, lines = lines_of("implement_review")
     texts = [line.text for line in lines]
     assert texts[:2] == ["setup", "implement"]
-    assert lines[1].prefix == "┌▶"
+    assert lines[1].prefix == "┌▶  "
     assert texts.index("verify") < texts.index("update_ledger") < texts.index("compact")
     assert texts.index("human_check") < texts.index("finish")
     for source in ("update_ledger", "human_check"):
         loop = lines[texts.index(source) + 1]
         assert (loop.kind, loop.text) == ("loop", f"↺ {source} → implement")
     between = lines[2 : texts.index("↺ human_check → implement")]
-    assert all(line.prefix in ("│ ", "├─") for line in between)
-    assert lines[texts.index("finish")].prefix == "  "
+    assert all(line.prefix[:2] in ("│ ", "├─") for line in between)
+    assert lines[texts.index("finish")].prefix == "    "
+    assert lines[texts.index("verify")].prefix == "│ ? "  # a conditional target
 
 
 def test_toy_branches_parallel_nodes_are_siblings():
