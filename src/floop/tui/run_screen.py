@@ -359,6 +359,8 @@ class RunScreen(Screen):
         if self.pane == "timeline":
             if event.option.id:
                 node, _, number = event.option.id.rpartition("#")
+                if event.option.id == self.timeline_key_of_selection():
+                    return  # a rebuild re-highlights the same line: keep the expanded state
                 self.node, self.round = node, int(number) - 1
                 self.expanded = False
                 self.render_panel()

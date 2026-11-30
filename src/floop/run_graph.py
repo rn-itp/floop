@@ -203,28 +203,37 @@ def layout(nodes: list[str], edges: list[GraphEdge]) -> list[GraphLine]:
                 cells.append("  ")
         return "".join(cells)
 
-    def loop_columns(index: int) -> str:
+    def loop_columns(index: int, own: _Loop, later: list[_Loop]) -> str:
+        """The columns of one back-edge line of loop `own`; `later` are the loops whose back-edge
+        lines at this node come after it. Only `own`'s column gets the corner."""
         cells = []
         for column in range(width):
             mine = [lp for lp in loops if lp.column == column]
-            if any(index in lp.sources for lp in mine):
-                goes_on = any(lp.start <= index < lp.end for lp in mine)
+            if own.column == column:
+                goes_on = own.start <= index < own.end or any(lp.column == column for lp in later)
                 cells.append(LOOP_GOES_ON if goes_on else LOOP_END)
-            elif any(lp.start <= index < lp.end for lp in mine):
+            elif any(lp.start <= index < lp.end for lp in mine) or any(
+                lp.column == column for lp in later
+            ):
                 cells.append(LOOP_BAR)
             else:
                 cells.append("  ")
         return "".join(cells)
 
+    by_start = {lp.start: lp for lp in loops}
     lines: list[GraphLine] = []
     for index, node in enumerate(order):
         sibling = siblings.get(node, "  ") if siblings else ""
         lines.append(GraphLine("node", node, node, node_columns(index) + sibling))
-        for e in loop_edges:
-            if position[e.source] != index:
-                continue
+        here = [e for e in loop_edges if position[e.source] == index]
+        here.sort(key=lambda e: -by_start[position[e.target]].column)  # inner loops first
+        for i, e in enumerate(here):
+            own = by_start[position[e.target]]
+            later = [by_start[position[x.target]] for x in here[i + 1 :]]
             text = f"↺ {e.label or f'{e.source} → {e.target}'}"
-            lines.append(GraphLine("loop", None, text, loop_columns(index) + " " * sibling_width))
+            lines.append(
+                GraphLine("loop", None, text, loop_columns(index, own, later) + " " * sibling_width)
+            )
     return lines
 
 

@@ -216,6 +216,51 @@ def test_two_chains_from_one_node_stay_together():
     assert marks["cv"] == "  "
 
 
+def test_outer_loop_line_does_not_draw_the_inner_corner():
+    nodes = ["__start__", "a", "b", "c", "d"]
+    edges = [
+        edge("__start__", "a"),
+        edge("a", "b"),
+        edge("b", "c"),
+        edge("c", "d", True),
+        edge("c", "b", True),
+        edge("c", "a", True),
+        edge("d", "a", True),
+    ]
+    assert rows(layout(nodes, edges)) == [
+        ("┌▶  ", "a"),
+        ("│ ┌▶", "b"),
+        ("│ │ ", "c"),
+        ("│ └─", "↺ c → b"),
+        ("├─  ", "↺ c → a"),
+        ("│   ", "d"),
+        ("└─  ", "↺ d → a"),
+    ]
+
+
+def test_siblings_keep_the_edge_order():
+    nodes = ["__start__", "next_loop", "commons_a", "commons_b", "admin_a", "admin_b", "end_it"]
+    edges = [
+        edge("__start__", "next_loop"),
+        edge("next_loop", "admin_a"),
+        edge("next_loop", "commons_a"),
+        edge("admin_a", "admin_b"),
+        edge("commons_a", "commons_b"),
+        edge("admin_b", "end_it"),
+        edge("commons_b", "end_it"),
+        edge("end_it", "next_loop", True),
+    ]
+    lines = layout(nodes, edges)
+    assert [line.text for line in lines if line.kind == "node"] == [
+        "next_loop", "admin_a", "admin_b", "commons_a", "commons_b", "end_it",
+    ]  # fmt: skip
+    marks = {line.text: line.prefix[-2:] for line in lines}
+    assert (marks["admin_a"], marks["commons_a"]) == ("┌ ", "└ ")
+    assert next_lines([step(1, "next_loop", "running", ended=False)], nodes, edges) == [
+        "next: admin_a, commons_a"
+    ]
+
+
 def test_loop_bar_comes_before_sibling_prefix():
     nodes = ["__start__", "s", "x", "y", "j"]
     edges = [
