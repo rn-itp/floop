@@ -51,6 +51,9 @@ def _successors(nodes: list[str], edges: list[GraphEdge]) -> dict[str, list[str]
     for e in edges:
         if e.source in known and e.target in known:
             successors[e.source].append(e.target)
+    index = {n: i for i, n in enumerate(nodes)}
+    for targets in successors.values():
+        targets.sort(key=index.__getitem__)  # LangGraph sorts conditional edges by name
     return successors
 
 
@@ -292,14 +295,15 @@ def next_lines(steps: list[StepRow], nodes: list[str], edges: list[GraphEdge]) -
     """One `next: …` line per node that runs or waits now: its successors in the graph (back edges
     too), `a | b` for the targets of conditional edges (one of them runs)."""
     known = set(nodes)
+    index = {n: i for i, n in enumerate(nodes)}
     last: dict[str, StepRow] = {}
     for s in sorted(steps, key=lambda s: s.seq):
         last[s.node] = s
     current = [n for n, row in sorted(last.items(), key=lambda i: i[1].seq) if _mark(row) == "●"]
     lines = []
     for node in current:
-        targets = {False: [], True: []}
-        for e in edges:
+        targets: dict[bool, list[str]] = {False: [], True: []}
+        for e in sorted(edges, key=lambda e: index.get(e.target, len(index))):
             if e.source == node and e.target in known | {END}:
                 name = "end" if e.target == END else e.target
                 if name not in targets[e.conditional]:

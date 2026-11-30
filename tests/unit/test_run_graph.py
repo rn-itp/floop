@@ -187,7 +187,7 @@ def test_unconditional_target_keeps_its_sibling_mark_over_the_alternative():
         edge("t", "y", True),
     ]
     marks = {line.text: line.prefix for line in layout(nodes, edges)}
-    assert marks["x"] == "┌ " or marks["x"] == "└ "
+    assert marks["x"] == "└ "
     assert marks["y"] == "? "
 
 
@@ -238,7 +238,7 @@ def test_outer_loop_line_does_not_draw_the_inner_corner():
     ]
 
 
-def test_siblings_keep_the_edge_order():
+def test_unconditional_siblings_follow_the_node_order():
     nodes = ["__start__", "next_loop", "commons_a", "commons_b", "admin_a", "admin_b", "end_it"]
     edges = [
         edge("__start__", "next_loop"),
@@ -252,12 +252,12 @@ def test_siblings_keep_the_edge_order():
     ]
     lines = layout(nodes, edges)
     assert [line.text for line in lines if line.kind == "node"] == [
-        "next_loop", "admin_a", "admin_b", "commons_a", "commons_b", "end_it",
+        "next_loop", "commons_a", "commons_b", "admin_a", "admin_b", "end_it",
     ]  # fmt: skip
     marks = {line.text: line.prefix[-2:] for line in lines}
-    assert (marks["admin_a"], marks["commons_a"]) == ("┌ ", "└ ")
+    assert (marks["commons_a"], marks["admin_a"]) == ("┌ ", "└ ")
     assert next_lines([step(1, "next_loop", "running", ended=False)], nodes, edges) == [
-        "next: admin_a, commons_a"
+        "next: commons_a, admin_a"
     ]
 
 
@@ -399,7 +399,7 @@ def test_next_of_a_node_with_one_edge():
 
 def test_next_of_conditional_targets_are_alternatives_and_a_loop_back_edge_counts():
     steps = [step(1, "a", "done", "x"), step(2, "b", "waiting", "y")]
-    assert next_lines(steps, NODES, chain_edges()) == ["next: c | d | a"]
+    assert next_lines(steps, NODES, chain_edges()) == ["next: a | c | d"]
 
 
 def test_next_has_a_line_per_parallel_branch():
@@ -418,3 +418,24 @@ def test_next_says_end_and_is_empty_for_a_finished_run():
     assert next_lines(steps, NODES, chain_edges()) == ["next: end"]
     assert next_lines([step(1, "c", "done", "x")], NODES, chain_edges()) == []
     assert next_lines([step(1, "c", "failed", "x")], NODES, chain_edges()) == []
+
+
+def test_siblings_follow_the_node_order_not_the_edge_order():
+    nodes = ["__start__", "n", "commons", "cross", "admin", "__end__"]
+    edges = [
+        edge("__start__", "n"),
+        edge("n", "admin", True),
+        edge("n", "commons", True),
+        edge("n", "cross", True),
+        edge("admin", "__end__"),
+        edge("commons", "__end__"),
+        edge("cross", "__end__"),
+    ]
+    assert rows(layout(nodes, edges)) == [
+        ("  ", "n"),
+        ("? ", "commons"),
+        ("? ", "cross"),
+        ("? ", "admin"),
+    ]
+    steps = [step(1, "n", "running", ended=False)]
+    assert next_lines(steps, nodes, edges) == ["next: commons | cross | admin"]
