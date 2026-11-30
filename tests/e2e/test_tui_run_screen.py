@@ -3,7 +3,14 @@
 import pytest
 
 from .test_cli_runs import run_id_of
-from .test_tui_overview import drive, make_app, stored_status, wait_until
+from .test_tui_overview import (
+    drive,
+    make_app,
+    notifications,
+    rename_table,
+    stored_status,
+    wait_until,
+)
 
 pytestmark = pytest.mark.e2e
 
@@ -197,6 +204,7 @@ def test_g_writes_the_graph_page_with_the_node_highlighted(ff_home, waiting):
         page = ff_home / "graphs" / f"{waiting}.html"
         await wait_until(pilot, page.exists)
         assert "class human_check current" in page.read_text()
+        assert (page.parent / "mermaid.min.js").is_file()
 
     drive(app, steps)
 
@@ -256,5 +264,78 @@ def test_enter_is_offered_where_there_are_commands(ff, ff_home, workdir):
         assert "enter expand" in keys_text(app, "#run-keys")
         await pilot.press("right")  # state: nothing to expand
         assert "enter" not in keys_text(app, "#run-keys")
+
+    drive(app, steps)
+
+
+def highlight_node(app, node) -> None:
+    graph = app.screen.query_one("#graph")
+    graph.highlighted = next(i for i, o in enumerate(graph.options) if o.id == node)
+
+
+def test_the_state_tab_follows_the_execution_while_it_runs(ff, ff_home):
+    run_id = run_id_of(ff("run", "toy", "--rounds", "1", "--sleep", "4", "--detach"))
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, run_id)(pilot)
+        await wait_until(pilot, lambda: any(s.node == "step" for s in app.screen.steps))
+        highlight_node(app, "step")
+        await pilot.pause()
+        assert "round 1 of 1 · ●" in text_of(app, "#title")
+        await pilot.press("right")  # commands → state
+        assert "[state]" in text_of(app, "#tabs")
+        await wait_until(pilot, lambda: "nothing written yet" in panel_text(app))
+        await wait_until(
+            pilot, lambda: "count-r1.txt" in panel_text(app), explain=lambda: panel_text(app)
+        )
+
+    drive(app, steps)
+
+
+def test_the_gate_tab_shows_the_message_of_the_gate_that_waits_now(ff, ff_home):
+    run_id = run_id_of(ff("run", "toy", "--rounds", "1", "--alias", "again"))
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, run_id)(pilot)
+        await wait_until(pilot, lambda: "Toy flow at round 1." in panel_text(app))
+        ff("respond", run_id, "--set", "decision=reject")
+        await wait_until(
+            pilot,
+            lambda: "Toy flow at round 2." in panel_text(app),
+            explain=lambda: panel_text(app),
+        )
+
+    drive(app, steps)
+
+
+def test_g_with_a_missing_opener_says_so(ff_home, waiting):
+    config = ff_home / "config.toml"
+    config.write_text(config.read_text().replace('opener = "true"', 'opener = "/no/such/opener"'))
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        await pilot.press("g")
+        await wait_until(
+            pilot, lambda: any("/no/such/opener failed" in n for n in notifications(app))
+        )
+        assert app.screen.id == "run"
+
+    drive(app, steps)
+
+
+def test_a_database_error_on_the_run_screen_shows_a_notice(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        rename_table(ff_home, "commands", "commands_away")
+        try:
+            await wait_until(pilot, lambda: any("stale" in n for n in notifications(app)))
+            assert app.screen.id == "run"
+        finally:
+            rename_table(ff_home, "commands_away", "commands")
 
     drive(app, steps)

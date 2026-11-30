@@ -1,8 +1,9 @@
 # ABOUTME: The `floop tui` run screen: the flow's graph with a mark per round on the left, the
 # ABOUTME: selected node's tabs (gate, trace, commands, state, files; the run's log), live.
+import sqlite3
 import subprocess
 import time
-from dataclasses import dataclass, field
+from contextlib import closing
 from pathlib import Path
 
 from rich.text import Text
@@ -15,7 +16,6 @@ from textual.widgets import Log, OptionList, Static
 from textual.widgets.option_list import Option
 
 from floop import db, deletion, detach, engine, graph_view
-from floop.agents.stream import parse
 from floop.context import FlowContext
 from floop.discovery import FlowError, load_flow
 from floop.node_state import node_writes
@@ -30,22 +30,26 @@ from floop.overview import (
 )
 from floop.run_detail import (
     RUN_TABS,
+    Part,
+    Source,
     Tail,
-    agent_commands,
+    agent_commands_in,
     artifact_files,
     call_path,
     command_line,
     commands_for,
-    executions,
+    execution_calls,
+    execution_title,
+    failure_lines,
     files_written,
     node_tabs,
+    open_gate,
     state_lines,
-    trace_lines,
 )
 from floop.run_graph import GraphEdge, flow_graph, highlight, is_gate, layout, reached, round_marks
 from floop.run_graph import start_node as first_node
 from floop.run_status import run_display_status
-from floop.step_rows import format_duration
+from floop.step_rows import executions
 
 RUN_ENTRY = "__run__"
 MAX_LINES = 5000
@@ -54,38 +58,6 @@ EXPANDED_LINES = 200
 NAME_WIDTH = 16
 # Round marks shown per node; more rounds show a count and the last ones.
 MAX_MARKS = 8
-
-
-@dataclass
-class Part:
-    """Fixed lines, then the lines of a growing file (a log, or a trace whose new lines are
-    formatted as trace lines)."""
-
-    fixed: list[str]
-    tail: Tail | None = None
-    is_trace: bool = False
-    collected: list[str] = field(default_factory=list)
-
-    def lines(self) -> list[str]:
-        if self.tail is not None:
-            new = self.tail.read_new()
-            if new:
-                self.collected += trace_lines(new) if self.is_trace else new
-        return self.fixed + self.collected
-
-
-@dataclass
-class Source:
-    """The lines of one tab of one execution, part after part."""
-
-    parts: list[Part] = field(default_factory=list)
-
-    @classmethod
-    def of(cls, lines: list[str]) -> "Source":
-        return cls([Part(lines)])
-
-    def lines(self) -> list[str]:
-        return [line for part in self.parts for line in part.lines()]
 
 
 def _size(n: int) -> str:
@@ -125,11 +97,14 @@ class RunScreen(Screen):
         self.row: OverviewRow | None = None
         self.writes: dict = {}
         self.writes_steps = -1
+        self.writes_reading = False
         self.source: Source | None = None
         self.source_key: tuple | None = None
+        self.source_data: tuple | None = None
         self.shown: list[str] = []
         self.mermaid = ""
-        self.gate_payload: dict | None = None
+        self.gate_payload: tuple[str, dict] | None = None
+        """(task id, payload) of the open gate last read."""
 
     # Layout
 
@@ -235,24 +210,53 @@ class RunScreen(Screen):
         return True
 
     def tick(self) -> None:
-        if not self.load():
-            self.notify(f"run {self.run_id} is gone")
-            self.dismiss_screen()
+        try:
+            if not self.load():
+                self.notify(f"run {self.run_id} is gone")
+                self.dismiss_screen()
+                return
+            graph = self.query_one("#graph", OptionList)
+            graph.replace_option_prompt(RUN_ENTRY, self.run_prompt())
+            for line in self.lines:
+                if line.kind == "node":
+                    graph.replace_option_prompt(line.node, self.node_prompt(line))
+            self.render_panel()
+        except sqlite3.Error as exc:
+            self.app.database_failed(exc)
             return
-        graph = self.query_one("#graph", OptionList)
-        graph.replace_option_prompt(RUN_ENTRY, self.run_prompt())
-        for line in self.lines:
-            if line.kind == "node":
-                graph.replace_option_prompt(line.node, self.node_prompt(line))
-        self.render_panel()
+        self.app.database_ok()
 
     def node_writes_for(self, task_id: str) -> dict | None:
-        """What one execution wrote. Read again only when the run has more steps than at the
-        last read (a finished execution's writes never change)."""
-        if task_id not in self.writes and len(self.steps) != self.writes_steps:
-            self.writes = node_writes(self.conn, self.run_id)
-            self.writes_steps = len(self.steps)
+        """What one execution wrote; None until it is read. Read again (off the UI thread) only
+        when the run has more steps than at the last read (a finished execution's writes never
+        change)."""
+        if (
+            task_id not in self.writes
+            and len(self.steps) != self.writes_steps
+            and not self.writes_reading
+        ):
+            self.writes_reading = True
+            self.read_writes(self.run_id, len(self.steps))
         return self.writes.get(task_id)
+
+    @work(thread=True)
+    def read_writes(self, run_id: str, steps: int) -> None:
+        """Read every execution's writes from the checkpoint history, on its own connection."""
+        try:
+            with closing(sqlite3.connect(engine.db_path(self.config), timeout=30)) as conn:
+                writes = node_writes(conn, run_id)
+        except sqlite3.Error as exc:
+            self.app.call_from_thread(self.app.database_failed, exc)
+            writes = None
+        self.app.call_from_thread(self.got_writes, run_id, writes, steps)
+
+    def got_writes(self, run_id: str, writes: dict | None, steps: int) -> None:
+        self.writes_reading = False
+        # The screen closed, or `w` moved on to another run, while they were read.
+        if not self.is_attached or run_id != self.run_id or writes is None:
+            return
+        self.writes, self.writes_steps = writes, steps
+        self.render_panel()
 
     # The panel
 
@@ -283,7 +287,7 @@ class RunScreen(Screen):
 
     def execution(self) -> tuple[str | None, int, int]:
         """(task id, round number from 1, number of rounds) of the selected node."""
-        ids = executions(self.node, self.steps)
+        ids = list(executions(self.node, self.steps))
         if not ids:
             return None, 0, 0
         index = len(ids) - 1 if self.round is None else max(0, min(self.round, len(ids) - 1))
@@ -314,13 +318,32 @@ class RunScreen(Screen):
         panel.border_title = "run" if self.node == RUN_ENTRY else self.node
         self.query_one("#title", Static).update(self.title_text(task_id, number, total))
         key = (self.node, task_id, current, self.expanded)
+        data = self.data_key(current)
+        rebuilt = key != self.source_key or data != self.source_data
         if key != self.source_key:
-            self.source = self.make_source(current, task_id)
-            self.source_key = key
             self.shown = []
             self.query_one("#content", Log).clear()
-        self.show_lines(self.source.lines() if self.source else [])
+        if rebuilt:
+            # The same view with new data keeps what is shown: only the change is written.
+            self.source = self.make_source(current, task_id)
+            self.source_key, self.source_data = key, data
+        grew = self.source.read()
+        if rebuilt or grew:
+            self.show_lines(self.source.lines())
         self.query_one("#run-keys", Static).update(self.keys_text(total))
+
+    def data_key(self, tab: str) -> tuple:
+        """What the tab's lines are built from, besides the files it follows: the run's status,
+        steps, commands, calls and the writes read. The run's log follows its file only."""
+        if self.node == RUN_ENTRY and tab == "log":
+            return ()
+        return (
+            self.row.status,
+            tuple((s.seq, s.status, s.ended_at) for s in self.steps),
+            tuple((c.seq, c.status) for c in self.commands),
+            tuple((c.seq, c.status) for c in self.calls),
+            self.writes_steps,
+        )
 
     def expandable(self) -> bool:
         """The commands tab of an execution with a command log to show."""
@@ -354,17 +377,9 @@ class RunScreen(Screen):
             return f"{self.run_id} · created {created_text(self.run.created_at)}"
         if task_id is None:
             return f"{self.node} · not run yet"
-        rows = [s for s in self.steps if s.task_id == task_id or f"seq:{s.seq}" == task_id]
-        last = rows[-1]
-        if last.status == "waiting" and last is self.steps[-1] and self.row.status == "waiting":
-            since = last.ended_at or last.started_at
-            state = f"● waiting for an answer, {format_duration(time.time() - since)}"
-        elif last.ended_at is None:
-            state = f"● {format_duration(time.time() - last.started_at)}"
-        else:
-            mark = round_marks(self.node, self.steps)[number - 1]
-            state = f"{mark} {last.status} {format_duration(last.ended_at - rows[0].started_at)}"
-        return f"{self.node} · round {number} of {total} · {state}"
+        return execution_title(
+            self.node, self.steps, task_id, number, total, self.row.status, time.time()
+        )
 
     def show_lines(self, lines: list[str]) -> None:
         """Write only what is new when the lines grew; rewrite them when they changed."""
@@ -379,23 +394,14 @@ class RunScreen(Screen):
             log.write_lines(lines)
         self.shown = list(lines)
 
-    def failure_lines(self, task_id: str | None) -> list[str]:
-        """The run's error, on the execution that failed."""
-        if self.row.status not in ("failed", "dead") or task_id is None:
-            return []
-        failed = [s for s in self.steps if s.status in ("failed", "killed")]
-        if not failed or (failed[-1].task_id or f"seq:{failed[-1].seq}") != task_id:
-            return []
-        lines = [f"error: {self.run.error}"] if self.run.error else [f"✗ {failed[-1].status}"]
-        return [*lines, "", "The run stopped here. r resumes it from the last checkpoint.", ""]
-
     def make_source(self, tab: str, task_id: str | None) -> Source:
         if self.node == RUN_ENTRY:
             return self.run_source(tab)
         if task_id is None:
             return Source.of(["(this node has not run yet)"])
         source = self.node_source(tab, task_id)
-        source.parts.insert(0, Part(self.failure_lines(task_id)))
+        failure = failure_lines(self.steps, self.row.status, self.run.error, task_id)
+        source.parts.insert(0, Part(failure))
         return source
 
     def run_source(self, tab: str) -> Source:
@@ -440,9 +446,7 @@ class RunScreen(Screen):
         return Source.of([f"{p:<50} {_size(n)}" for p, n in files] or ["(no files)"])
 
     def execution_calls(self, task_id: str) -> list[db.CallRow]:
-        if task_id.startswith("seq:"):
-            return [c for c in self.calls if c.node == self.node]
-        return [c for c in self.calls if c.task_id == task_id]
+        return execution_calls(self.calls, self.node, task_id)
 
     def command_lines(self, task_id: str) -> list[str]:
         now = time.time()
@@ -452,10 +456,7 @@ class RunScreen(Screen):
             if self.expanded and c.log:
                 lines += [f"      {line}" for line in self.log_tail(c.log)]
         for c in self.execution_calls(task_id):
-            path = call_path(self.run_dir, c)
-            if path.exists():
-                with path.open() as f:
-                    lines += [f"agent $ {cmd}" for cmd in agent_commands(parse(f))]
+            lines += [f"agent $ {cmd}" for cmd in agent_commands_in(call_path(self.run_dir, c))]
         if not lines:
             return ["(no commands)"]
         if not self.expanded:
@@ -469,21 +470,16 @@ class RunScreen(Screen):
         return path.read_text(errors="replace").splitlines()[-EXPANDED_LINES:]
 
     def gate_lines(self, task_id: str) -> list[str]:
-        waiting = [s for s in self.steps if s.status == "waiting"]
-        open_gate = (
-            self.row.status == "waiting"
-            and waiting
-            and (waiting[-1].task_id or f"seq:{waiting[-1].seq}") == task_id
-        )
-        if not open_gate:
+        if open_gate(self.steps, self.row.status) != task_id:
             writes = self.node_writes_for(task_id) or {}
             return ["answered:", *state_lines(writes)] if writes else ["(answered)"]
-        if self.gate_payload is None:
+        if self.gate_payload is None or self.gate_payload[0] != task_id:
             try:
-                self.gate_payload, _ = engine.waiting_gate(self.config, self.run)
+                payload, _ = engine.waiting_gate(self.config, self.run)
             except FlowError as exc:
                 return [f"error: {exc}"]
-        payload = self.gate_payload
+            self.gate_payload = (task_id, payload)
+        payload = self.gate_payload[1]
         lines = [payload["message"], ""]
         lines += [f"{k}: {self.run_dir / v}" for k, v in payload["artifacts"].items()]
         return [*lines, "", "a answers it"]
@@ -532,16 +528,19 @@ class RunScreen(Screen):
             return
         mermaid = self.mermaid if self.node == RUN_ENTRY else highlight(self.mermaid, self.node)
         page = self.config.home / "graphs" / f"{self.run_id}.html"
-        page.parent.mkdir(parents=True, exist_ok=True)
-        page.write_text(graph_view.html_page(mermaid, f"{self.row.alias or self.run_id}"))
+        graph_view.write_page(page, mermaid, f"{self.row.alias or self.run_id}")
         self.open_page(page)
 
     @work(thread=True)
     def open_page(self, page: Path) -> None:
         opener = graph_view.opener_command(self.config)
-        result = subprocess.run(
-            [opener, str(page)], capture_output=True, text=True, stdin=subprocess.DEVNULL
-        )
+        try:
+            result = subprocess.run(
+                [opener, str(page)], capture_output=True, text=True, stdin=subprocess.DEVNULL
+            )
+        except OSError as exc:
+            self.app.call_from_thread(self.notify, f"{opener} failed: {exc}", severity="error")
+            return
         if result.returncode != 0:
             self.app.call_from_thread(
                 self.notify, f"{opener} failed: {result.stderr.strip()}", severity="error"

@@ -86,8 +86,17 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "answer.md"
             path.write_text(field.value.replace(NEWLINE_MARK, "\n"))
+            editor = editor_command()
+            failed = None
             with self.app.suspend():
-                subprocess.run([*editor_command(), str(path)])
+                # Caught inside: an exception leaving `suspend` would not resume the TUI.
+                try:
+                    subprocess.run([*editor, str(path)])
+                except OSError as exc:
+                    failed = exc
+            if failed is not None:
+                self.notify(f"cannot start the editor {editor[0]}: {failed}", severity="error")
+                return
             field.value = path.read_text().rstrip("\n").replace("\n", NEWLINE_MARK)
 
 
@@ -109,6 +118,12 @@ class ConfirmScreen(ModalScreen[bool]):
             dialog.border_title = self.title_text
             yield Static(self.message, id="message")
             yield Static("Confirm: enter | Cancel: esc", classes="hint")
+
+    def set_message(self, message: str) -> None:
+        """Show another message; nothing once the popup is closed."""
+        self.message = message
+        if self.is_attached:
+            self.query_one("#message", Static).update(message)
 
 
 ALL = "all"

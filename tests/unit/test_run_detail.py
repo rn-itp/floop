@@ -12,8 +12,11 @@ from floop.run_detail import (
     call_path,
     command_line,
     commands_for,
-    executions,
+    execution_calls,
+    execution_title,
+    failure_lines,
     node_tabs,
+    open_gate,
     state_lines,
     trace_lines,
 )
@@ -55,20 +58,6 @@ def test_tabs_of_a_plain_node():
 
 def test_tabs_of_the_run_entry():
     assert RUN_TABS == ["log", "files", "state"]
-
-
-def test_executions_are_task_ids_in_order():
-    steps = [step(1, "a", "t1"), step(2, "b", "t2"), step(3, "a", "t3"), step(4, "a", "t3")]
-    assert executions("a", steps) == ["t1", "t3"]
-
-
-def test_executions_without_task_ids_use_seq_ids():
-    steps = [step(1, "a"), step(2, "b"), step(3, "a")]
-    assert executions("a", steps) == ["seq:1", "seq:3"]
-
-
-def test_executions_of_an_unknown_node_are_empty():
-    assert executions("x", [step(1, "a", "t1")]) == []
 
 
 def test_commands_for_an_execution_match_its_task_id():
@@ -198,3 +187,59 @@ def test_call_path_is_the_transcript_under_calls():
         None,
     )
     assert call_path(Path("/runs/r"), call) == Path("/runs/r/calls/007-review-r2.jsonl")
+
+
+def call(seq, node, task_id, status="done"):
+    fields = ["r", seq, node, 1, "role", "s", False, None, 0.0, None, status]
+    fields += [None] * 7 + ["call", None]
+    return CallRow(*fields, task_id=task_id)
+
+
+def test_open_gate_is_the_last_waiting_execution_while_the_run_waits():
+    steps = [step(1, "g", "t1", "waiting"), step(2, "g", "t1"), step(3, "g", "t2", "waiting")]
+    assert open_gate(steps, "waiting") == "t2"
+    assert open_gate(steps, "done") is None
+    assert open_gate([step(1, "g", None, "waiting")], "waiting") == "seq:1"
+    assert open_gate([step(1, "a", "t1")], "waiting") is None
+
+
+def test_failure_lines_show_the_error_on_the_failed_execution_only():
+    steps = [step(1, "a", "t1"), step(2, "a", "t2", "failed")]
+    lines = failure_lines(steps, "failed", "boom", "t2")
+    assert lines[0] == "error: boom"
+    assert "r resumes it" in lines[2]
+    assert failure_lines(steps, "failed", "boom", "t1") == []
+    assert failure_lines(steps, "done", "boom", "t2") == []
+    assert failure_lines(steps, "failed", "boom", None) == []
+
+
+def test_failure_lines_of_a_killed_step_without_an_error():
+    steps = [step(4, "a", None, "killed")]
+    assert failure_lines(steps, "dead", None, "seq:4")[0] == "✗ killed"
+
+
+def test_execution_calls_match_the_task_id_or_the_node_for_a_seq_id():
+    calls = [call(1, "a", "t1"), call(2, "a", "t2"), call(3, "b", "t3")]
+    assert [c.seq for c in execution_calls(calls, "a", "t2")] == [2]
+    assert [c.seq for c in execution_calls(calls, "a", "seq:5")] == [1, 2]
+
+
+def test_execution_title_of_a_finished_execution():
+    steps = [step(1, "a", "t1"), step(2, "a", "t2", "failed")]
+    assert execution_title("a", steps, "t1", 1, 2, "failed", now=50.0) == (
+        "a · round 1 of 2 · ✓ done 1.0s"
+    )
+    assert execution_title("a", steps, "t2", 2, 2, "failed", now=50.0) == (
+        "a · round 2 of 2 · ✗ failed 1.0s"
+    )
+
+
+def test_execution_title_of_a_running_and_a_waiting_execution():
+    running = [StepRow("r", 1, "a", 10.0, None, "running", "t1")]
+    assert execution_title("a", running, "t1", 1, 1, "running", now=13.0) == (
+        "a · round 1 of 1 · ● 3.0s"
+    )
+    waiting = [step(1, "g", "t1", "waiting")]
+    assert execution_title("g", waiting, "t1", 1, 1, "waiting", now=12.0) == (
+        "g · round 1 of 1 · ● waiting for an answer, 10.0s"
+    )

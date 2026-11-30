@@ -8,12 +8,22 @@ from dataclasses import dataclass
 
 from floop import db
 from floop.db import CallRow, RunRow, StepRow
-from floop.step_rows import merge_gates
+from floop.step_rows import executions, merge_gates
 
 # The needs-attention statuses, in the order that list shows them. A sleeping run waits on a
 # timer, so it stays visible.
 ATTENTION_ORDER = ("waiting", "running", "failed", "dead", "asleep")
-_STATUS_ORDER = (*ATTENTION_ORDER, "done")
+STATUS_ORDER = (*ATTENTION_ORDER, "done")
+"""Every run status in the order the TUI lists them (sort, filter)."""
+STATUS_MARKS = {
+    "waiting": "●",
+    "running": "▶",
+    "failed": "✗",
+    "dead": "✗",
+    "done": "✓",
+    "asleep": "z",
+}
+"""The mark shown before a status, in the overview's cells, title bar and summary."""
 
 
 @dataclass(frozen=True)
@@ -63,13 +73,10 @@ def build_row(
 
 
 def _rounds(steps: list[StepRow]) -> int | None:
-    """An execution is a distinct task id; a row without one is an execution of its own."""
+    """The most executions of any one node (`step_rows.executions`)."""
     if not steps:
         return None
-    executions: dict[str, set] = defaultdict(set)
-    for s in steps:
-        executions[s.node].add(s.task_id if s.task_id is not None else ("seq", s.seq))
-    return max(len(e) for e in executions.values())
+    return max(len(executions(node, steps)) for node in {s.node for s in steps})
 
 
 def _machine_time(steps: list[StepRow], running: bool, now: float) -> float:
@@ -124,7 +131,7 @@ def filter_rows(
 
 
 def _status_rank(status: str) -> int:
-    return _STATUS_ORDER.index(status) if status in _STATUS_ORDER else len(_STATUS_ORDER)
+    return STATUS_ORDER.index(status) if status in STATUS_ORDER else len(STATUS_ORDER)
 
 
 SORT_KEYS: dict[str, Callable[[OverviewRow], object]] = {
@@ -152,6 +159,13 @@ def title_counts(rows: list[OverviewRow]) -> dict[str, int]:
         "failed": statuses.count("failed") + statuses.count("dead"),
         "asleep": statuses.count("asleep"),
     }
+
+
+def title_text(rows: list[OverviewRow]) -> str:
+    """The title bar: waiting, running and failed counts, plus asleep when there is one."""
+    counts = title_counts(rows)
+    shown = ["waiting", "running", "failed"] + (["asleep"] if counts["asleep"] else [])
+    return "  ".join(f"{STATUS_MARKS[s]} {counts[s]} {s}" for s in shown)
 
 
 @dataclass(frozen=True)
@@ -269,16 +283,6 @@ def cost_text(cost: float | None) -> str:
     return "-" if cost is None else f"{cost:.2f}"
 
 
-_STATUS_MARKS = {
-    "waiting": "●",
-    "running": "▶",
-    "failed": "✗",
-    "dead": "✗",
-    "done": "✓",
-    "asleep": "z",
-}
-
-
 def resume_key(status: str) -> str | None:
     """`r` continues a failed or dead run (resume) and an asleep one (wake); nothing else."""
     if status in ("failed", "dead"):
@@ -289,5 +293,5 @@ def resume_key(status: str) -> str | None:
 
 
 def status_text(status: str) -> str:
-    mark = _STATUS_MARKS.get(status)
+    mark = STATUS_MARKS.get(status)
     return status if mark is None else f"{mark} {status}"

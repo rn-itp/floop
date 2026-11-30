@@ -7,6 +7,7 @@ import pytest
 
 from floop.db import CallRow, RunRow, StepRow
 from floop.overview import (
+    STATUS_ORDER,
     OverviewRow,
     Summary,
     ago,
@@ -22,6 +23,7 @@ from floop.overview import (
     status_text,
     summarise,
     title_counts,
+    title_text,
 )
 
 pytestmark = pytest.mark.unit
@@ -256,6 +258,16 @@ def test_title_counts_puts_dead_with_failed():
         row(status="done"),
     ]
     assert title_counts(rows) == {"waiting": 2, "running": 1, "failed": 2, "asleep": 1}
+
+
+def test_title_text_counts_with_the_status_marks():
+    rows = [row(status="waiting"), row(status="dead"), row(status="failed")]
+    assert title_text(rows) == "● 1 waiting  ▶ 0 running  ✗ 2 failed"
+    assert title_text([row(status="asleep")]).endswith("  z 1 asleep")
+
+
+def test_status_order_is_needs_attention_then_done():
+    assert STATUS_ORDER == ("waiting", "running", "failed", "dead", "asleep", "done")
 
 
 # summarise

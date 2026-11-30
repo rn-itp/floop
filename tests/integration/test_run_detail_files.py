@@ -5,7 +5,16 @@ from pathlib import Path
 import pytest
 
 from floop.agents.stream import parse
-from floop.run_detail import Tail, agent_commands, artifact_files, files_written, trace_lines
+from floop.run_detail import (
+    Part,
+    Source,
+    Tail,
+    agent_commands,
+    agent_commands_in,
+    artifact_files,
+    files_written,
+    trace_lines,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -119,3 +128,46 @@ def test_trace_of_a_transcript_tailed_in_two_parts_matches_the_whole(tmp_path):
         "[init] model claude-sonnet-5-5, session 47aca226-834a-44a0-81a4-e1f2f04320a9"
     )
     assert trace[-2] == "[result] success, 8 turns, $0.2298"
+
+
+def test_agent_commands_in_a_transcript_with_undecodable_bytes(tmp_path):
+    copy = tmp_path / "001-implement-r1.jsonl"
+    copy.write_bytes(TRANSCRIPT.read_bytes() + b'{"type": "assistant", "x": "\xff\xc3')
+    assert len(agent_commands_in(copy)) == 3
+
+
+def test_agent_commands_in_a_missing_transcript(tmp_path):
+    assert agent_commands_in(tmp_path / "nope.jsonl") == []
+
+
+def test_a_log_part_keeps_only_the_last_lines(tmp_path):
+    log = tmp_path / "run.log"
+    log.write_text("".join(f"{i}\n" for i in range(5)))
+    part = Part(["head"], Tail(log, max_lines=3))
+    assert part.read()
+    assert part.lines() == ["head", "2", "3", "4"]
+    assert not part.read()
+    append(log, "5\n")
+    assert part.read()
+    assert part.lines() == ["head", "3", "4", "5"]
+
+
+def test_a_trace_part_keeps_only_the_last_formatted_lines(tmp_path):
+    copy = tmp_path / "001-implement-r1.jsonl"
+    copy.write_text(TRANSCRIPT.read_text(encoding="utf-8"))
+    part = Part(["── call"], Tail(copy, max_lines=2), is_trace=True)
+    part.read()
+    whole = trace_lines(TRANSCRIPT.read_text(encoding="utf-8").splitlines())
+    assert part.lines() == ["── call", *whole[-2:]]
+
+
+def test_a_source_reads_every_part_and_says_when_one_grew(tmp_path):
+    first, second = tmp_path / "a.log", tmp_path / "b.log"
+    source = Source([Part(["a:"], Tail(first, 10)), Part(["b:"], Tail(second, 10))])
+    assert not source.read()
+    assert source.lines() == ["a:", "b:"]
+    second.write_text("two\n")
+    first.write_text("one\n")
+    assert source.read()
+    assert source.lines() == ["a:", "one", "b:", "two"]
+    assert not Source.of(["fixed"]).read()

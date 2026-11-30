@@ -633,8 +633,7 @@ def graph(
     typer.echo(mermaid)
     if open_page:
         page = config.home / "graphs" / f"{flow}.html"
-        page.parent.mkdir(parents=True, exist_ok=True)
-        page.write_text(graph_view.html_page(mermaid, flow))
+        graph_view.write_page(page, mermaid, flow)
         subprocess.run([graph_view.opener_command(config), str(page)], check=True)
         typer.echo(page)
 
