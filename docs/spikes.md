@@ -333,3 +333,55 @@ Conclusions:
   name (`repo:`), so readable use names must be recorded by floop (task id → use).
 - Each use keeps its own checkpoint namespace, so its latest state (for a `delete` hook) can be
   read from the saver with that `checkpoint_ns`.
+
+### 27: `.git/commondir`, moving `.git`, `sudo` and the kill tag (2026-11-30, sbx v0.53.0, git 2.54)
+
+Questions from the 2026-11-30 review (S2, S7, S13): can an agent redirect the host's git through
+`.git/commondir`, and what stops it? Does `sudo` keep the kill tag? Does `sbx exec` take `--`?
+Scratch repos and throwaway `floop-spike-*` sandboxes from the stock image, by hand (scripts not
+kept); all removed afterwards.
+```
+host, git 2.54:
+  .git/commondir empty         → every git command: "fatal: failed to read …/.git/commondir"
+  .git/commondir = "."         → works (points at itself)
+  .git/commondir = <dir>, <dir>/config has [alias] st = !echo …   → `git st` ran the alias
+sbx create … <ws> <empty-file>:<ws>/.git/commondir:ro   (commondir missing on the host)
+  → created; sbx made an empty <ws>/.git/commondir on the host (mode 700); git fails in sandbox
+  in the sandbox: write and `sudo` write → Read-only file system; rm → busy
+  mv .git .git2 (as agent) → succeeded: the host's .git was renamed, protected mounts and all
+sbx create … <ws> <ws>/.git <ws>/.git/hooks:ro <ws>/.git/config:ro
+  sbx ls --json: "<ws>/.git:<ws>/.git" (rw) before the :ro entries
+  git commit, git worktree add → ok
+  mv .git .git2 → "Device or resource busy", as agent and as root
+  root: umount2() of hooks, config and .git (python ctypes; no umount binary) → 0, then
+    rename .git → "Read-only file system"; writing hooks/pre-commit or config → Read-only;
+    writing .git/commondir → works
+  .git/commondir written in the sandbox (rw .git mount) → appears on the host
+sudo, stock image:
+  env | grep TAG → FF_TAG=abc FLOOP_TAG=def;  sudo env | grep TAG → (nothing);  sudo -E → both
+  sudoers: Defaults env_reset; agent ALL=(ALL) NOPASSWD:ALL; env_keep = proxy and CA variables
+idle sandbox, ps -eo pid,ppid,user,args:
+  1 agent  sh -c trap 'kill -TERM -1; wait' TERM; sleep infinity & wait
+  2 agent  sleep infinity          47 agent clipboard-bridge
+  228 root dockerd                 241 root containerd
+/home/agent/.local/bin/claude → /home/agent/.local/share/claude/versions/2.1.332, owner agent,
+  writable by agent (test -w)
+sbx exec <name> -- sh -c 'echo ok $0' → "ok sh";  sbx exec <name> sh -c '…' x -u root → the
+  command got "-u root" (flags after the name are not parsed)
+```
+Conclusions:
+- **`commondir` redirects the host's git** to an agent-written config and hooks folder.
+- **A read-only mask over a missing `commondir` does not work**: sbx creates an empty file on
+  the host for the mount, and an empty `commondir` breaks every git command, on the host too.
+- **An agent could move `.git` away** in a read-write sandbox: a mount *inside* `.git` does not
+  pin `.git` itself. Mounting `<ws>/.git` again (read-write) at its own path pins it: a mount
+  point cannot be renamed, and after root unmounts it the folder is read-only for renaming.
+  **design.md §8 updated:** `pinned_git_dir`, and `ensure_ready` refuses a workspace with a
+  `.git/commondir` (`check_no_commondir`) on every call.
+- **`sudo` drops the tag**, so `sudo nohup …&` escapes the kill. Killing everything that is not
+  sbx's own (pid 1 and its `sleep`, `clipboard-bridge`, `dockerd`, `containerd`) between calls
+  was not done: pid 1 runs as `agent`, names are not proof (an agent can name a process
+  `dockerd`), parallel calls share a sandbox, and the agent can replace `claude` itself anyway.
+  **design.md §7/§8 updated:** a reused sandbox is one trust domain; documented as a limit.
+- **`sbx exec` accepts `--`** and does not parse flags after the sandbox name anyway. floop adds
+  `--` for clarity.

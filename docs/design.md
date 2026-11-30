@@ -479,7 +479,8 @@ extra_args = []
   - an `isolation` name that `config.toml` does not define.
 - Generated per-call files (MCP JSON, settings, skills) are copied to a fresh location **outside
   the project folder** before every call (`sbx cp` for sbx), so an agent cannot edit the config its
-  next call reads.
+  next call reads through the workspace. In a reused sandbox the agent can still change what its
+  next call runs (see the sbx limits in §8).
 
 ### Compaction
 
@@ -526,15 +527,19 @@ extra_args = []
   that started no earlier than the call (`ps -o etime=`). If the pid is gone, its group (the
   agent's children) is killed anyway: a group id cannot be reused while the group exists.
 - Killing the host `sbx exec` process (TERM or KILL) does **not** stop the command inside the
-  sandbox. So the executor tags every `sbx exec` (`-e FF_TAG=<uuid>`) and kills, inside the
+  sandbox. So the executor tags every `sbx exec` (`-e FLOOP_TAG=<uuid>`) and kills, inside the
   sandbox and as root, every process whose environment carries the tag (children inherit it).
   The tag goes on the `calls` row (`kill_ref`), so the engine's claim kills a leftover agent
   inside the sandbox too. After every agent call (also a normal end) the call's tagged processes
   are killed, so nothing the agent started in the background lives on in the reused sandbox.
   Limits: a process started with a reset environment (`sudo`, `env -i`, a container) loses the
-  tag and escapes the kill; and the kill helper (30 s timeout, never raises) can fail, which
-  leaves the agent running until the sandbox stops. The agent is root in its sandbox, so the
-  sandbox boundary, not the kill, is what contains it.
+  tag and escapes the kill (checked: the stock template's sudoers has `env_reset` and does not
+  keep the tag, spike 27); and the kill helper (30 s timeout, never raises) can fail, which
+  leaves the agent running until the sandbox stops (the failure is printed on stderr: `floop:
+  could not kill …`). Killing every non-infrastructure process instead is not done: parallel
+  calls and commands share a sandbox, and the escape it would close is not the only one (see the
+  sbx limits in §8). The agent is root in its sandbox, so the sandbox boundary, not the kill, is
+  what contains it.
 - Ctrl-C during a call kills the agent's process group (it is not in the terminal's foreground
   group, so it never sees the SIGINT itself) and marks the call `interrupted`. `floop sleep`
   does the same from the run's own process, then compacts the session (§6 "Sleep and wake").
@@ -587,7 +592,20 @@ class Executor(Protocol):
   below (`cwd` outside it is an error). Flows pass it: `ctx.executor(isolation, workspace)`,
   `ctx.agent.run(..., workspace=)` (default: `cwd`). implement-review uses the project, because
   a worktree needs the project's `.git`. A workspace that is `$HOME` or above it (`/`,
-  `/Users`), or that contains the factory home, is refused.
+  `/Users`), that contains the factory home, or that is inside it (other runs' artifacts and
+  call configs), is refused.
+- **floop's own code is never writable by agents.** That code is each `flow_paths` entry, the
+  floop package folder (`Path(floop.__file__).parent`) and `sys.prefix` (the Python environment
+  floop runs in): the host imports and runs it unsandboxed (`list`, `tui`, `resume`), and the
+  flow hash does not cover all of it. A read-write sbx sandbox whose workspace contains any of
+  them mounts it read-only at the same path (outermost paths only, after the protected `.git`
+  paths, before `mounts_readonly`); they are part of the sandbox name, like `mounts_readonly`.
+  This is what dogfooding needs: the floop repo is a read-write project that holds `flows/`,
+  `src/floop` (installed `--editable`) and `.venv`, while agents work in
+  `<project>/.worktrees/<run>`, which is none of these. `local` cannot make anything read-only,
+  so it refuses such a workspace (`ExecutorError`: use an sbx isolation profile), like it
+  refuses `hidden`. Tests are not affected: their workspaces are temp folders. A workspace that
+  *is* such a path or is inside one is refused too (`local`, and sbx read-write).
 - `run` captures output (tests, git) and also streams it: stdout and stderr are read in two
   threads, line by line, into the log file of the command (below) as they arrive, so a 15-minute
   test run can be followed with `tail -f`. `Completed` still returns both complete and separate.
@@ -615,37 +633,57 @@ class Executor(Protocol):
   pipe); the step fails with `<cmd> timed out after N min` and the run can be resumed. `spawn`
   (agent calls) has no timeout.
 - `local`: plain subprocess with the host env. No isolation. For debugging the factory.
-- `sbx`: `sbx exec -w <cwd> -e FF_TAG=<uuid> [-e K=V] [-i] <name> argv…`. Docker Sandboxes
+- `sbx`: `sbx exec -w <cwd> -e FLOOP_TAG=<uuid> [-e K=V] [-i] <name> -- argv…`. Docker Sandboxes
   microVM (Debian, user `agent` with passwordless sudo, inside the VM only); mounts the
   workspace; the global sbx network policy applies. Exit codes pass through; sbx's own failures
   are 125 (no such sandbox, could not run) and 127 (command not found), and 125 is reported as an
   executor error. `sbx exec` starts a stopped sandbox by itself (about 1.4 s; 0.1 s when
-  running), so `ensure_ready` only creates a missing sandbox (spike 12).
+  running), so `ensure_ready` only creates a missing sandbox (spike 12). sbx does not read flags
+  after the sandbox name; the `--` makes that explicit (spike 27).
 - Sandbox name: `floop-<workspace folder name>-<hash>-<isolation name>`, the hash over workspace
-  path, isolation name, mount, template, `mounts_readonly` and `hidden`: profiles whose readable
+  path, isolation name, mount, template, `mounts_readonly`, `hidden` and the floop code it
+  mounts read-only (above): profiles whose readable
   names collide never share a sandbox, and a changed template, read-only mount or hidden path gets a fresh one (the old one is removed by `floop delete`, see its section). `ensure_ready`
   checks the global `anthropic` secret, then runs `sbx create --skills off [-t <template>]
   claude <workspace>` if the sandbox is missing (`--skills off`: otherwise sbx mounts its shared
   skills store into the agent's `~/.claude/skills`). An existing sandbox must have exactly the
   mounts we would create (`sbx ls --json`), otherwise the run fails telling you to `sbx rm` it.
   A sandbox made before `.git` protection (below) has other mounts and must be `sbx rm`'d once.
-  Read-write sandboxes also mount `<workspace>/.git/hooks` and `<workspace>/.git/config`
-  read-only (`protected_git_paths`; only when `.git` is a folder, a missing `hooks` is created
-  first; spike 22). Why: the host user's own git would otherwise run what an agent wrote there
+  Read-write sandboxes also mount `<workspace>/.git` again, read-write, at its own path
+  (`pinned_git_dir`), then `<workspace>/.git/hooks` and `<workspace>/.git/config` read-only
+  (`protected_git_paths`; only when `.git` is a folder, a missing `hooks` is created first;
+  spikes 22, 27). Why: the host user's own git would otherwise run what an agent wrote there
   (hooks, `core.fsmonitor`, `core.hooksPath`, aliases, filter drivers) at their next `git
-  checkout` or `git commit`. Normal git work in the sandbox is unaffected. Not covered: other
-  files under `.git` (`info/attributes`, `worktrees/<name>/config.worktree`, refs) stay
-  writable. Attributes can only name filter drivers, which must be defined in the (protected)
-  config; `config.worktree` is only read when `extensions.worktreeConfig` is set in it. A
-  workspace whose `.git` is a file (linked worktree, submodule) gets no extra mounts: its git
-  folder is outside the workspace and not mounted.
+  checkout` or `git commit`. The `.git` mount is needed because a mount point cannot be renamed:
+  without it, an agent could `mv .git` away (protected mounts and all) and put a `.git` with its
+  own hooks and config in its place (spike 27; it holds for root, also after unmounting). Normal
+  git work in the sandbox is unaffected. **`.git/commondir`**: in a main repository it
+  redirects git to another folder's config and hooks (git 2.54, spike 27), and `.git` must stay
+  writable. A read-only mask over the missing file is not possible: sbx creates an empty file on
+  the host for it, and an empty `commondir` breaks every git command. So `ensure_ready` refuses
+  a workspace whose `.git/commondir` exists (`check_no_commondir`, `ExecutorError`), on every
+  call, also for a sandbox that is ready: the call after a planting agent fails, before floop's
+  own host git (`host_git_config`) runs. Host code that runs git in the main checkout should
+  call `check_no_commondir` first. Not covered: the user's own git at the terminal between an
+  agent call and the next check; other files under `.git` (`info/attributes`, `info/exclude`,
+  `worktrees/<name>/*`, `modules/<name>/*` of submodules, refs) stay writable. Attributes can
+  only name filter drivers, which must be defined in the (protected) config; `config.worktree`
+  is only read when `extensions.worktreeConfig` is set in it. Git run on the host inside a
+  linked worktree (`.worktrees/<run>`) is never safe: its `.git` file, and the `commondir` and
+  `gitdir` it leads to, are all agent-writable. A workspace whose `.git` is a file (linked
+  worktree, submodule) gets no extra mounts: its git folder is outside the workspace and not
+  mounted. A sandbox made before a change of these mounts has other mounts and must be
+  `sbx rm`'d once.
   Ready sandboxes are cached per process.
 - **A parent folder of repos** (Acme, Trellis: a folder holding several repos, not a repo
   itself) gets a **read-only** sandbox only, for the agents that read across repos. A writing
   agent works in one repo, in that repo's own sandbox (its template, its `.git` protection). So a
-  read-write sandbox on a workspace without its own `.git` but with a direct child whose `.git`
-  is a folder is refused (`ExecutorError`: a folder of repos gets a read-only sandbox; give each
-  repo its own project): the child repos' `.git` would not be protected. Three generic settings
+  read-write sandbox on a workspace that holds other repos is refused (`ExecutorError` naming
+  them: give each repo its own project; a folder of repos gets a read-only sandbox): their
+  `.git` would not be protected. Other repos are `.git` folders (not files, not symlinks) up to
+  three folders below the workspace (`nested_git_dirs`: a folder of repos, a vendored repo),
+  without looking into `.git`, `.worktrees`, `node_modules`, `.venv` or `target`, and without
+  following symlinks. The check runs when the sandbox is first made ready in a process. Three generic settings
   of the `[project."<path>"]` table (below) give a repo sandbox what it needs from outside:
   `mounts_readonly`, `add_dirs`, `hidden`.
 - Commits happen in the sandbox, so on its first use in each floop process
@@ -667,6 +705,17 @@ class Executor(Protocol):
   `/home/agent/floop-call/<run>-<call>-<random>/`, a fresh folder per call. The random part matters:
   the agent is root in its sandbox and could otherwise create the folder ahead of time, and
   `sbx cp` would copy into it, next to a planted `settings.json`.
+- **Limit of a reused sandbox (sbx limits).** A sandbox is reused across calls and runs of its
+  (workspace, isolation profile), and its file system outside the mounts persists. The agent is
+  root there (passwordless `sudo`), and even without `sudo` it owns the `claude` it is started
+  with (`/home/agent/.local/bin/claude` and the version folder it links to belong to `agent`;
+  spike 27). So an agent can change what a later call in the same sandbox runs: replace
+  `claude`, or leave a process that escaped the tag kill. A fresh staged config does not
+  prevent that. What it cannot change: anything on the host outside its mounts, the read-only
+  mounts, or the host-side settings of the next call. Treat calls that share a sandbox as one
+  trust domain; a role that must not be influenced by another role's agent needs another
+  isolation profile (another sandbox). Removing the sandbox (`sbx rm`, `floop delete`) resets
+  it.
 - sbx login: one global `anthropic` service secret (`sbx secret`) serves all sandboxes. Inside, the
   token is a placeholder that the sbx proxy swaps for the real one, so agents cannot read it. No
   `/login` per sandbox; `ensure_ready` checks that the secret exists (spike 10).
@@ -765,13 +814,13 @@ the host. It is not for project code: builds, tests and scripts of the repo go t
   `[project."<path>"]` table (absolute or `~` path) has `template`, `env` and the three keys above; it applies to the
   workspace that is the same folder (symlinks and, on macOS, letter case do not matter). Two
   tables for one folder are a config error. `env` is a table of string to string: keys are valid
-  variable names and not `FF_*` (the factory's own, e.g. `FF_TAG`); anything else is a config
+  variable names and not `FLOOP_*` (the factory's own, e.g. `FLOOP_TAG`); anything else is a config
   error. Like every security-relevant setting it comes only from config.toml. Every command an
   executor runs for the workspace (agent calls, tests, git) gets it; the factory knows nothing
   about the variables, and a relative value is resolved by the program that reads it, against the
   command's cwd (e.g. `UV_PROJECT_ENVIRONMENT = ".venv-sbx"` keeps the sandbox's Linux venv apart
   from the host's). Precedence, lowest first: host environment (local only), the project's `env`,
-  the `env` the caller passes to `run`/`spawn`, and for sbx `FF_TAG`. The sandbox name does not
+  the `env` the caller passes to `run`/`spawn`, and for sbx `FLOOP_TAG`. The sandbox name does not
   depend on `env`. `env` never holds secrets: it is plain text in config.toml and its values
   are on the `sbx exec` command line, visible in `ps`. Secrets for project commands are not
   properly handled yet. Network rules per profile are not there yet (improvements.md); every sandbox

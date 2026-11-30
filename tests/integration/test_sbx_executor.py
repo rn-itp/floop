@@ -262,6 +262,41 @@ def test_a_failing_kill_reports_false_instead_of_raising():
     assert sbx.kill_tagged("floop-no-such-sandbox-x", "t") is False
 
 
+def test_a_failing_kill_of_a_leftover_is_reported_on_stderr(capsys):
+    kill_leftover({"executor": "sbx", "sandbox": "floop-no-such-sandbox-x", "tag": "t-1"})
+    err = capsys.readouterr().err
+    assert "could not kill" in err and "floop-no-such-sandbox-x" in err
+
+
+def test_git_folder_cannot_be_moved_away_and_a_commondir_stops_the_next_call(config, project, rw):
+    moved = rw.run(["sh", "-c", "mv .git .git-moved"], cwd=project)
+    assert moved.returncode != 0 and "busy" in moved.stderr
+    assert (project / ".git").is_dir() and not (project / ".git-moved").exists()
+    # git's own files in .git stay writable, commondir included: the next call checks for it.
+    planted = rw.run(["sh", "-c", "echo /elsewhere > .git/commondir"], cwd=project)
+    assert planted.returncode == 0, planted.stderr
+    try:
+        with pytest.raises(ExecutorError, match=r"\.git/commondir"):
+            executor_for(config, "rw", project).ensure_ready()
+    finally:
+        (project / ".git" / "commondir").unlink()
+
+
+def test_floop_code_in_the_workspace_is_mounted_read_only(config, root):
+    project = root / "with-flows"
+    (project / "flows" / "toy").mkdir(parents=True)
+    (project / "flows" / "toy" / "flow.py").write_text("# the host runs this\n")
+    subprocess.run(["git", "-C", str(project), "init", "-q"], check=True)
+    with_flows = dataclasses.replace(config, flow_paths=[project / "flows"])
+    ex = executor_for(with_flows, "rw", project)
+    assert ex.name != executor_for(config, "rw", project).name
+    ex.ensure_ready()
+    edit = ex.run(["sh", "-c", "echo evil >> flows/toy/flow.py"], cwd=project)
+    assert edit.returncode != 0 and "Read-only file system" in edit.stderr
+    assert (project / "flows" / "toy" / "flow.py").read_text() == "# the host runs this\n"
+    assert ex.run(["touch", "other.txt"], cwd=project).returncode == 0
+
+
 def test_deleting_a_run_removes_its_unused_sandbox_and_scratch_folder_only(config, root):
     project = root / "removable"
     project.mkdir()

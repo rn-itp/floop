@@ -55,8 +55,17 @@ def test_a_read_write_sandbox_on_a_folder_of_repos_is_refused(root):
     git_init(parent / "one")
     git_init(parent / "two")
     config = make_config(root, parent, "")
-    with pytest.raises(ExecutorError, match="folder of repos.*read-only.*own project"):
+    with pytest.raises(ExecutorError, match="other git repos.*one/.git.*own project"):
         executor_for(config, "workspace-readwrite", parent).ensure_ready()
+
+
+def test_a_read_write_sandbox_on_a_repo_with_a_nested_repo_is_refused(root):
+    project = root / "ws"
+    git_init(project)
+    git_init(project / "vendor" / "lib")
+    config = make_config(root, project, "")
+    with pytest.raises(ExecutorError, match="other git repos.*vendor/lib/.git"):
+        executor_for(config, "workspace-readwrite", project).ensure_ready()
 
 
 def test_a_hidden_project_on_local_is_refused(root):
@@ -164,3 +173,12 @@ def test_a_read_only_sandbox_on_a_folder_of_repos_is_fine(root):
         assert in_sandbox(ex.name, "true").returncode == 0
     finally:
         remove_sandboxes_mounting(root)
+
+
+def test_a_read_write_sandbox_on_a_repo_with_a_commondir_is_refused(root):
+    project = root / "ws"
+    git_init(project)
+    (project / ".git" / "commondir").write_text(f"{root}/evil\n")
+    config = make_config(root, project, "")
+    with pytest.raises(ExecutorError, match=r"\.git/commondir"):
+        executor_for(config, "workspace-readwrite", project).ensure_ready()

@@ -31,7 +31,8 @@ class ProjectSettings:
     """sbx: the template image this project's sandboxes are created from (None: the stock
     claude image, which has Python and uv)."""
     env: dict[str, str] = field(default_factory=dict)
-    """Environment variables every command run for this project gets (not FF_*: the factory's)."""
+    """Environment variables every command run for this project gets (not FLOOP_*: the
+    factory's)."""
     mounts_readonly: tuple[Path, ...] = ()
     """sbx: paths outside the project, mounted read-only at the same path (`~` expanded)."""
     add_dirs: tuple[Path, ...] = ()
@@ -315,8 +316,8 @@ def _project_env(where: str, raw: object) -> dict[str, str]:
     for key, value in raw.items():
         if not _ENV_NAME.fullmatch(key):
             raise ConfigError(f"{where}: env key {key!r} is not a valid variable name")
-        if key.startswith("FF_"):
-            raise ConfigError(f"{where}: env key {key} is refused: FF_* names are the factory's")
+        if key.startswith("FLOOP_"):
+            raise ConfigError(f"{where}: env key {key} is refused: FLOOP_* names are the factory's")
         if not isinstance(value, str):
             raise ConfigError(f"{where}: env {key} must be a string")
     return dict(raw)
