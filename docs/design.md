@@ -497,6 +497,8 @@ extra_args = []
   - a prompt, settings file or skill folder outside the flow folder (absolute or `..`): the host
     reads these and hands them to the agent, so a profile could otherwise leak any host file into
     a sandbox;
+  - a symbolic link anywhere inside a skill folder (the error names the profile, the skill
+    folder and the link): the copy for the call would follow it to any host file;
   - an MCP server without `command` or `url`, a missing prompt, settings file or `SKILL.md`, a
     settings file that is not a JSON object, two skill folders with the same name;
   - an `isolation` name that `config.toml` does not define.
@@ -547,7 +549,9 @@ extra_args = []
   when only `claude` is killed. So when `resume` or `respond` claims a run, the engine marks the
   run's unfinished calls `interrupted` and kills each leftover's **process group**. If the pid is
   alive it must be our agent, not a reused pid: a group leader whose command names `claude` and
-  that started no earlier than the call (`ps -o etime=`). If the pid is gone, its group (the
+  that started between 2 s before and 30 s after the call's start (`ps -o etime=` has whole
+  seconds; the 30 s cover writing and, in sbx, copying the call's files), so a `claude` started
+  later (an interactive session after the crash) is left alone. If the pid is gone, its group (the
   agent's children) is killed anyway: a group id cannot be reused while the group exists.
 - Killing the host `sbx exec` process (TERM or KILL) does **not** stop the command inside the
   sandbox. So the executor tags every `sbx exec` (`-e FLOOP_TAG=<uuid>`) and kills, inside the
@@ -720,7 +724,9 @@ class Executor(Protocol):
   image (Debian, git, Python 3, `uv`; a sandbox in about 25 s), which is all a Python project
   needs. `just sbx-template java` builds `floop-java:latest`: the stock image + JDK 25 +
   Maven + Java's CA store (without `update-ca-certificates -f` Maven cannot download through the
-  sbx proxy) + a Maven cache warmed on `demo/`; a sandbox from it takes about 10 s (installing
+  sbx proxy) + a Maven cache warmed on the committed `demo/` (`git archive HEAD demo`: agents can
+  write the working tree, and every sandbox from the template shares the cache); a sandbox from
+  it takes about 10 s (installing
   JDK + Maven per sandbox took 3:45). Other stacks get their own `sbx-template <stack>` when a
   project needs one. Rebuild a template to update it. A template is a sandbox setting, so it is
   chosen in `config.toml`, never by the repo.
@@ -750,7 +756,10 @@ class Executor(Protocol):
 - **Everything that executes project code goes through the executor**: agent calls, tests, and git
   commands (an agent can write `.git/hooks/*` or `core.fsmonitor`; host git would run them). When
   the host must run git itself, it uses `git -c core.hooksPath=/dev/null -c core.fsmonitor=false`.
-  `floop.git.run_git(executor, cwd, *args)` always adds both, also inside an executor.
+  These settings live in one place, `floop.git.GIT_SAFETY` (as flags: `SAFE_GIT`); `run_git`,
+  `host_git_config` and host tools use it. `floop.git.run_git(executor, cwd, *args)` always adds
+  both, also inside an executor. The shell scripts (`demo_reset.sh`, `sbx_template.sh`) repeat
+  the two flags.
 - Deterministic steps get their executor with `ctx.executor("<isolation name>", workspace)`, mapped by
   `config.toml` exactly like agent profiles; a flow never picks an executor itself.
 - Claude Code's own sandbox (Seatbelt on macOS, bubblewrap on Linux) is an **adapter option**, not
@@ -765,13 +774,39 @@ the host. It is not for project code: builds, tests and scripts of the repo go t
 - **Allowed** only when `argv[0]` is exactly one of `host_tools` in `config.toml` (default: none),
   otherwise `ExecutorError` ("`curl` is not a host tool; host_tools in config.toml lists: ..."),
   before anything runs. `host_tools` holds bare names (no `/`).
-- **Resolved** with `shutil.which` over `PATH` with relative entries (`.`, empty) dropped, so a file
-  an agent wrote into a worktree is never the tool. The absolute path runs.
+- **Resolved** with `shutil.which` over `PATH` with relative entries (`.`, empty) dropped, and
+  also entries inside any `[project]` path of `config.toml` or inside `cwd` (unless `cwd` is
+  `$HOME` or above; direnv or mise add `<repo>/bin` or `node_modules/.bin`), so a file an agent
+  wrote into a project is never the tool.
+  The absolute path runs.
 - **Environment:** the host's (logins, `SSH_AUTH_SOCK`), plus the caller's `env`, plus git safety
   that nothing overrides (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`/`VALUE_n`: `core.hooksPath=/dev/null`,
   `core.fsmonitor=false`), so a git that `gh` or `git` starts runs no repo hook or fsmonitor. The
-  project's `[project] env` is not added. `git push` runs as
-  `ctx.host_tool([*SAFE_GIT, "push", ...], cwd=worktree)`; all other git stays on the executor.
+  project's `[project] env` is not added.
+- **`git push`** goes through `floop.git.host_push(ctx.host_tool, project, *args)` (for example
+  `host_push(ctx.host_tool, project, "-u", "origin", branch)`); all other git stays on the
+  executor. Never `ctx.host_tool(["git", "push", ...], cwd=worktree)`: a worktree's `.git` file
+  and the `commondir` it leads to are agent-writable and decide which config git reads, and
+  that config can set the ssh program, a credential helper, `url.*.insteadOf` or an `ext::`
+  remote, all run on the host with your logins. `host_push`:
+  - runs `git --git-dir=<project>/.git push <args>` with cwd `<project>`, so no worktree is read;
+    the remote name resolves in `<project>/.git/config`, which read-write sandboxes mount
+    read-only;
+  - refuses (`GitError`, before anything runs) when `<project>/.git` is not a folder (or is a
+    link) or `<project>/.git/commondir` exists;
+  - adds `-c` flags (`PUSH_SAFETY`): `protocol.allow=never` with only `https` and `ssh` allowed,
+    and `file`, `ext` and `fd` named `never` too (a `protocol.<name>.allow` in a config file
+    beats `-c protocol.allow=never`, tested with git 2.54), `core.sshCommand=ssh`,
+    `core.askPass=` (empty: no repo-chosen password program);
+  - credential helpers: `-c credential.helper=` empties the helper list of every scope (system,
+    global, repo, and the `credential.<url>.helper` ones too, tested), then each
+    `credential.helper` / `credential.<url>.helper` entry of the user's **global** config
+    (`git config --global --includes`, in order, resets included) is added back with `-c`. So
+    `gh auth setup-git` (which writes `credential.https://github.com.helper`) keeps working, and
+    the repo's helpers never run. A helper set only in the system config (Xcode's
+    `osxkeychain`) is not used: set it in `~/.gitconfig`. `GIT_CONFIG_NOSYSTEM` is not needed:
+    the system config is not agent-writable, and the reset already drops its helpers.
+  - `git` must be in `host_tools`; the push is recorded like any host tool.
 - **cwd:** any existing absolute folder; not bound to a workspace.
 - **Run** by `run_captured`: own process group, streamed output, killed by Ctrl-C, a sleep or the
   `timeout` (default `command_timeout_min`; `ExecutorTimeout`). A non-zero exit is returned.
@@ -928,7 +963,9 @@ human check: approve → done | reject + note → implement | abort → stop
 - `--project` must be the top level of a git repository; `--project` and `--plan` are stored as
   absolute paths. `--key` may only hold letters, digits, `.`, `_` and `-`; `--max-rounds` ≥ 1.
 - Branch `floop/<KEY>-<run id without the flow name>`, created from `--base` (an existing branch of
-  that name is an error). Setup adds the worktree folder to the project's `.git/info/exclude` if
+  that name is an error). Setup adds the worktree folder to the project's `.git/info/exclude`
+  (appended through the executor, since `.git/info` is agent-writable; a symlinked exclude file
+  is refused) if
   it is not ignored, and reuses an existing worktree when it reruns, but only if that folder is
   really the worktree on the expected branch (a plain folder would make git fall back to the main
   checkout).

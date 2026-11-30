@@ -25,6 +25,7 @@ from floop.executor import (
     open_stdin,
     run_captured,
 )
+from floop.git import SAFE_GIT
 
 AGENT_HOME = Path("/home/agent")
 STAGE_ROOT = AGENT_HOME / "floop-call"
@@ -497,19 +498,7 @@ def host_git_config(folder: Path, key: str) -> str | None:
     """A value from the user's own git config (not the repo's, which an agent can write),
     with includes resolved for `folder`, so `includeIf "gitdir:…"` identities apply."""
     done = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(folder),
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-            "config",
-            "--global",
-            "--includes",
-            key,
-        ],
+        [*SAFE_GIT, "-C", str(folder), "config", "--global", "--includes", key],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

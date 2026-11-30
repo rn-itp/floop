@@ -87,6 +87,28 @@ def test_skill_dir_without_skill_md_refused(tmp_path):
         load_profile(folder, "echo")
 
 
+@pytest.mark.parametrize("link", ["key", "refs/key", "refs"])
+def test_a_symlink_inside_a_skill_folder_is_refused(tmp_path, link):
+    secret = tmp_path / "outside"
+    secret.mkdir()
+    (secret / "id_ed25519").write_text("secret")
+    folder = flow_dir(tmp_path / "flow", MINIMAL + '[skills]\ndirs = ["skills/one"]\n')
+    skill = folder / "skills" / "one"
+    (skill / "refs").mkdir(parents=True)
+    (skill / "SKILL.md").write_text("x")
+    if link == "refs":
+        (skill / "refs").rmdir()
+        (skill / "refs").symlink_to(secret)
+    else:
+        (skill / link).symlink_to(secret / "id_ed25519")
+    with pytest.raises(
+        ProfileError,
+        match=rf"echo.toml: skill folder skills/one holds a "
+        rf"symbolic link: {link}",
+    ):
+        load_profile(folder, "echo")
+
+
 def test_render_prompt_substitutes_inputs():
     assert render_prompt("Say $word, not ${other}. Cost: $$5", {"word": "a", "other": "b"}) == (
         "Say a, not b. Cost: $5"

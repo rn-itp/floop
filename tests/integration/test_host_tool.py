@@ -93,6 +93,33 @@ def test_an_executable_in_cwd_is_not_run_even_with_dot_on_path(ctx, monkeypatch)
     assert done.stdout.startswith("git version") and not (work / "ran").exists()
 
 
+def fake_git(folder, marker):
+    folder.mkdir(parents=True)
+    fake = folder / "git"
+    fake.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    fake.chmod(0o755)
+
+
+def test_an_absolute_path_entry_inside_cwd_or_a_project_is_skipped(ctx, monkeypatch, tmp_path):
+    context, work, _ = ctx
+    project = tmp_path / "project"
+    fake_git(work / "bin", tmp_path / "ran-cwd")
+    fake_git(project / "node_modules" / ".bin", tmp_path / "ran-project")
+    config = Config(
+        home=context.config.home,
+        flow_paths=[],
+        opener=None,
+        host_tools=("git",),
+        projects={project: ProjectSettings()},
+    )
+    context = FlowContext("r1", context.run_dir, None, config=config)
+    path = f"{work / 'bin'}:{project / 'node_modules' / '.bin'}:{os.environ['PATH']}"
+    monkeypatch.setenv("PATH", path)
+    done = context.host_tool(["git", "--version"], cwd=work)
+    assert done.stdout.startswith("git version")
+    assert not (tmp_path / "ran-cwd").exists() and not (tmp_path / "ran-project").exists()
+
+
 def test_a_missing_tool_is_an_error(ctx, monkeypatch):
     context, work, _ = ctx
     monkeypatch.setenv("PATH", "/nonexistent")

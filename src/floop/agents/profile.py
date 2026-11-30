@@ -1,5 +1,6 @@
 # ABOUTME: Agent role profiles (agents/<role>.toml in a flow folder) as a strict pydantic model,
 # ABOUTME: plus rendering a role's prompt template with the call's inputs.
+import os
 import string
 import tomllib
 from pathlib import Path
@@ -70,7 +71,21 @@ def load_profile(flow_dir: Path, role: str) -> Profile:
     for skill in profile.skills.dirs:
         if not (flow_dir / skill / "SKILL.md").is_file():
             raise ProfileError(f"{path}: skill folder {skill} has no SKILL.md")
+        # A skill folder is copied for the agent, and a copy follows links to any host file.
+        link = _first_symlink(flow_dir / skill)
+        if link is not None:
+            raise ProfileError(f"{path}: skill folder {skill} holds a symbolic link: {link}")
     return profile
+
+
+def _first_symlink(folder: Path) -> str | None:
+    """The first symlink below `folder` (relative to it), without following any."""
+    for root, dirs, files in os.walk(folder):
+        for name in sorted(dirs + files):
+            entry = Path(root) / name
+            if entry.is_symlink():
+                return entry.relative_to(folder).as_posix()
+    return None
 
 
 def render_prompt(template: str, inputs: dict[str, str]) -> str:
