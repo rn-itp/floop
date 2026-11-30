@@ -46,7 +46,17 @@ from floop.run_detail import (
     open_gate,
     state_lines,
 )
-from floop.run_graph import GraphEdge, flow_graph, highlight, is_gate, layout, reached, round_marks
+from floop.run_graph import (
+    GraphEdge,
+    flow_graph,
+    highlight,
+    is_gate,
+    layout,
+    next_lines,
+    reached,
+    round_marks,
+    timeline,
+)
 from floop.run_graph import start_node as first_node
 from floop.run_status import run_display_status
 from floop.step_rows import executions
@@ -78,6 +88,7 @@ class RunScreen(Screen):
         Binding("d", "delete", "Delete"),
         Binding("w", "next_waiting", "Next waiting"),
         Binding("g", "graph", "Graph in browser"),
+        Binding("t", "timeline", "Graph / timeline"),
     ]
 
     def __init__(self, run_id: str) -> None:
@@ -102,6 +113,11 @@ class RunScreen(Screen):
         self.source_key: tuple | None = None
         self.source_data: tuple | None = None
         self.shown: list[str] = []
+        self.pane = "graph"
+        """The left pane shown: `graph` (the default) or `timeline`."""
+        self.timeline_keys: list[str | None] = []
+        self.nodes: list[str] = []
+        self.edges: list[GraphEdge] = []
         self.mermaid = ""
         self.gate_payload: tuple[str, dict] | None = None
         """(task id, payload) of the open gate last read."""
@@ -116,6 +132,10 @@ class RunScreen(Screen):
             graph = OptionList(id="graph")
             graph.border_title = "Graph"
             yield graph
+            timeline_list = OptionList(id="timeline")
+            timeline_list.border_title = "Timeline"
+            timeline_list.display = False
+            yield timeline_list
             with Vertical(id="panel"):
                 yield Static(id="tabs")
                 yield Static(id="title")
@@ -141,8 +161,8 @@ class RunScreen(Screen):
     def show_run(self) -> None:
         """Build the graph of `self.run_id` and put the cursor on the node that matters."""
         run = db.get_run(self.conn, self.run_id)
-        nodes, edges = self.load_graph(run)
-        self.lines = layout(nodes, edges)
+        self.nodes, self.edges = self.load_graph(run)
+        self.lines = layout(self.nodes, self.edges)
         self.load()
         graph = self.query_one("#graph", OptionList)
         graph.clear_options()
@@ -156,7 +176,10 @@ class RunScreen(Screen):
         graph.add_options(options)
         status = self.row.status if self.row else ""
         self.select(first_node(self.steps, status) or RUN_ENTRY)
-        graph.focus()
+        self.timeline_keys = []
+        self.refresh_timeline()
+        self.pane = "graph"
+        self.show_pane()
         self.render_panel()
 
     def load_graph(self, run: db.RunRow | None) -> tuple[list[str], list[GraphEdge]]:
@@ -220,6 +243,7 @@ class RunScreen(Screen):
             for line in self.lines:
                 if line.kind == "node":
                     graph.replace_option_prompt(line.node, self.node_prompt(line))
+            self.refresh_timeline()
             self.render_panel()
         except sqlite3.Error as exc:
             self.app.database_failed(exc)
@@ -260,7 +284,87 @@ class RunScreen(Screen):
 
     # The panel
 
+    # The timeline
+
+    def timeline_options(self) -> list[Option]:
+        lines = timeline(self.steps, time.time())
+        options = [Option(line.text, id=line.key) for line in lines]
+        running = self.row is not None and self.row.status in ("running", "waiting")
+        if running:
+            options += [
+                Option(f"  {text}", disabled=True)
+                for text in next_lines(self.steps, self.nodes, self.edges)
+            ]
+        return options
+
+    def refresh_timeline(self) -> None:
+        """Bring the timeline up to date: new executions at the bottom; the cursor stays on its
+        line, or follows the last execution when it was on it."""
+        widget = self.query_one("#timeline", OptionList)
+        options = self.timeline_options()
+        keys = [o.id for o in options]
+        if keys == self.timeline_keys:
+            for option in options:
+                if option.id:
+                    widget.replace_option_prompt(option.id, option.prompt)
+            return
+        executions_before = [k for k in self.timeline_keys if k]
+        on = (
+            widget.get_option_at_index(widget.highlighted).id
+            if widget.highlighted is not None
+            else None
+        )
+        followed = on is None or (executions_before and on == executions_before[-1])
+        widget.clear_options()
+        widget.add_options(options)
+        self.timeline_keys = keys
+        executions_now = [k for k in keys if k]
+        if not executions_now:
+            return
+        wanted = executions_now[-1] if followed or on not in executions_now else on
+        widget.highlighted = widget.get_option_index(wanted)
+
+    def timeline_key_of_selection(self) -> str | None:
+        """The timeline line of the selected node and round (the node's last when it is the run)."""
+        mine = [k for k in self.timeline_keys if k and k.rpartition("#")[0] == self.node]
+        if not mine:
+            return None
+        _, number, _ = self.execution()
+        return f"{self.node}#{number}"
+
+    def show_pane(self) -> None:
+        graph = self.query_one("#graph", OptionList)
+        timeline_list = self.query_one("#timeline", OptionList)
+        timeline_list.display = self.pane == "timeline"
+        graph.display = self.pane == "graph"
+        (timeline_list if self.pane == "timeline" else graph).focus()
+
+    def action_timeline(self) -> None:
+        if self.pane == "graph":
+            self.pane = "timeline"
+            self.show_pane()
+            key = self.timeline_key_of_selection()
+            if key in self.timeline_keys:
+                widget = self.query_one("#timeline", OptionList)
+                widget.highlighted = widget.get_option_index(key)
+        else:
+            self.pane = "graph"
+            self.show_pane()
+            self.select(self.node)
+        self.render_panel()
+
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        if event.option_list.id != self.pane:
+            return
+        if self.pane == "timeline":
+            if event.option.id:
+                node, _, number = event.option.id.rpartition("#")
+                if event.option.id == self.timeline_key_of_selection():
+                    return  # a rebuild re-highlights the same line: keep the expanded state
+                self.node, self.round = node, int(number) - 1
+                self.expanded = False
+                self.render_panel()
+            return
         if event.option.id and event.option.id != self.node:
             self.node = event.option.id
             self.round = None
@@ -364,6 +468,7 @@ class RunScreen(Screen):
             keys.append("a answer")
         if (resume := resume_key(status)) is not None:
             keys.append(resume)
+        keys.append("t graph" if self.pane == "timeline" else "t timeline")
         if status != "running":
             keys.append("d delete")
         if self.app.next_waiting_after(self.run_id) is not None:

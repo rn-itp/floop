@@ -9,9 +9,11 @@ from floop.run_graph import (
     highlight,
     is_gate,
     layout,
+    next_lines,
     reached,
     round_marks,
     start_node,
+    timeline,
 )
 
 pytestmark = pytest.mark.unit
@@ -94,7 +96,7 @@ def test_self_loop():
     assert rows(layout(nodes, edges)) == [("┌▶", "a"), ("└─", "↺ a → a"), ("  ", "b")]
 
 
-def test_inner_loop_line_keeps_the_outer_bar():
+def test_inner_loop_gets_its_own_column():
     nodes = ["__start__", "a", "b", "c"]
     edges = [
         edge("__start__", "a"),
@@ -104,15 +106,15 @@ def test_inner_loop_line_keeps_the_outer_bar():
         edge("c", "a", True),
     ]
     assert rows(layout(nodes, edges)) == [
-        ("┌▶", "a"),
-        ("┌▶", "b"),
-        ("├─", "↺ b → b"),
-        ("│ ", "c"),
-        ("└─", "↺ c → a"),
+        ("┌▶  ", "a"),
+        ("│ ┌▶", "b"),
+        ("│ └─", "↺ b → b"),
+        ("│   ", "c"),
+        ("└─  ", "↺ c → a"),
     ]
 
 
-def test_overlapping_loops_share_the_bar():
+def test_two_overlapping_loops_get_two_columns():
     nodes = ["__start__", "a", "b", "c", "d"]
     edges = [
         edge("__start__", "a"),
@@ -123,13 +125,30 @@ def test_overlapping_loops_share_the_bar():
         edge("d", "b", True),
     ]
     assert rows(layout(nodes, edges)) == [
-        ("┌▶", "a"),
-        ("┌▶", "b"),
-        ("│ ", "c"),
-        ("├─", "↺ c → a"),
-        ("│ ", "d"),
-        ("└─", "↺ d → b"),
+        ("┌▶  ", "a"),
+        ("│ ┌▶", "b"),
+        ("│ │ ", "c"),
+        ("└─│ ", "↺ c → a"),
+        ("  │ ", "d"),
+        ("  └─", "↺ d → b"),
     ]
+
+
+def test_three_overlapping_loops_share_the_outer_column():
+    nodes = ["__start__", "a", "b", "c", "d"]
+    edges = [
+        edge("__start__", "a"),
+        edge("a", "b"),
+        edge("b", "c"),
+        edge("c", "d"),
+        edge("d", "a", True),
+        edge("d", "b", True),
+        edge("d", "c", True),
+    ]
+    lines = layout(nodes, edges)
+    assert {len(line.prefix) for line in lines} == {4}
+    texts = {line.text: line.prefix for line in lines}
+    assert (texts["a"], texts["b"], texts["c"]) == ("┌▶  ", "┌▶  ", "│ ┌▶")
 
 
 def test_unconditional_fan_out_draws_siblings():
@@ -152,10 +171,94 @@ def test_unconditional_fan_out_draws_siblings():
     ]
 
 
-def test_conditional_fan_out_is_not_siblings():
+def test_conditional_targets_are_marked_as_alternatives():
     nodes = ["__start__", "s", "x", "y"]
     edges = [edge("__start__", "s"), edge("s", "x", True), edge("s", "y", True)]
-    assert rows(layout(nodes, edges)) == [("", "s"), ("", "x"), ("", "y")]
+    assert rows(layout(nodes, edges)) == [("  ", "s"), ("? ", "x"), ("? ", "y")]
+
+
+def test_unconditional_target_keeps_its_sibling_mark_over_the_alternative():
+    nodes = ["__start__", "s", "t", "x", "y"]
+    edges = [
+        edge("__start__", "s"),
+        edge("s", "x"),
+        edge("s", "t"),
+        edge("t", "x", True),
+        edge("t", "y", True),
+    ]
+    marks = {line.text: line.prefix for line in layout(nodes, edges)}
+    assert marks["x"] == "└ "
+    assert marks["y"] == "? "
+
+
+def test_two_chains_from_one_node_stay_together():
+    nodes = [
+        "__start__", "n", "ci", "cv", "cc", "ai", "av", "ac", "x", "__end__",
+    ]  # fmt: skip
+    edges = [
+        edge("__start__", "n"),
+        edge("n", "ci", True),
+        edge("n", "ai", True),
+        edge("n", "x", True),
+        edge("ci", "cv"),
+        edge("cv", "cc"),
+        edge("ai", "av"),
+        edge("av", "ac"),
+        edge("cc", "n", True),
+        edge("ac", "n", True),
+    ]
+    lines = layout(nodes, edges)
+    assert [line.text for line in lines if line.kind == "node"] == [
+        "n", "ci", "cv", "cc", "ai", "av", "ac", "x",
+    ]  # fmt: skip
+    marks = {line.text: line.prefix[-2:] for line in lines}
+    assert [marks[n] for n in ("ci", "ai", "x")] == ["? ", "? ", "? "]
+    assert marks["cv"] == "  "
+
+
+def test_outer_loop_line_does_not_draw_the_inner_corner():
+    nodes = ["__start__", "a", "b", "c", "d"]
+    edges = [
+        edge("__start__", "a"),
+        edge("a", "b"),
+        edge("b", "c"),
+        edge("c", "d", True),
+        edge("c", "b", True),
+        edge("c", "a", True),
+        edge("d", "a", True),
+    ]
+    assert rows(layout(nodes, edges)) == [
+        ("┌▶  ", "a"),
+        ("│ ┌▶", "b"),
+        ("│ │ ", "c"),
+        ("│ └─", "↺ c → b"),
+        ("├─  ", "↺ c → a"),
+        ("│   ", "d"),
+        ("└─  ", "↺ d → a"),
+    ]
+
+
+def test_unconditional_siblings_follow_the_node_order():
+    nodes = ["__start__", "next_loop", "commons_a", "commons_b", "admin_a", "admin_b", "end_it"]
+    edges = [
+        edge("__start__", "next_loop"),
+        edge("next_loop", "admin_a"),
+        edge("next_loop", "commons_a"),
+        edge("admin_a", "admin_b"),
+        edge("commons_a", "commons_b"),
+        edge("admin_b", "end_it"),
+        edge("commons_b", "end_it"),
+        edge("end_it", "next_loop", True),
+    ]
+    lines = layout(nodes, edges)
+    assert [line.text for line in lines if line.kind == "node"] == [
+        "next_loop", "commons_a", "commons_b", "admin_a", "admin_b", "end_it",
+    ]  # fmt: skip
+    marks = {line.text: line.prefix[-2:] for line in lines}
+    assert (marks["commons_a"], marks["admin_a"]) == ("┌ ", "└ ")
+    assert next_lines([step(1, "next_loop", "running", ended=False)], nodes, edges) == [
+        "next: commons_a, admin_a"
+    ]
 
 
 def test_loop_bar_comes_before_sibling_prefix():
@@ -255,3 +358,84 @@ def test_reached_needs_a_step_row_of_any_status():
     assert not reached("a", [step(1, "b")])
     for status in ("done", "running", "waiting", "failed", "killed"):
         assert reached("a", [step(1, "a", status, "t", ended=status != "running")])
+
+
+def test_timeline_has_a_line_per_execution_in_run_order():
+    steps = [
+        step(1, "a", "done", "a1"),
+        step(2, "g", "waiting", "g1"),
+        step(3, "g", "done", "g1"),
+        step(4, "a", "failed", "a2"),
+        step(5, "b", "running", "b1", ended=False),
+    ]
+    lines = timeline(steps, now=10.0)
+    assert [(lp.node, lp.number, lp.mark, lp.duration) for lp in lines] == [
+        ("a", 1, "✓", "0.5s"),
+        ("g", 1, "✓", "1.5s"),
+        ("a", 2, "✗", "0.5s"),
+        ("b", 1, "●", "5.0s"),
+    ]
+    assert lines[3].text.split() == ["b", "r1", "●", "5.0s"]
+
+
+def chain_edges():
+    return [
+        edge("__start__", "a"),
+        edge("a", "b"),
+        edge("b", "c", True),
+        edge("b", "d", True),
+        edge("b", "a", True),
+        edge("c", "__end__"),
+    ]
+
+
+NODES = ["__start__", "a", "b", "c", "d", "__end__"]
+
+
+def test_next_of_a_node_with_one_edge():
+    steps = [step(1, "a", "running", "x", ended=False)]
+    assert next_lines(steps, NODES, chain_edges()) == ["next: b"]
+
+
+def test_next_of_conditional_targets_are_alternatives_and_a_loop_back_edge_counts():
+    steps = [step(1, "a", "done", "x"), step(2, "b", "waiting", "y")]
+    assert next_lines(steps, NODES, chain_edges()) == ["next: a | c | d"]
+
+
+def test_next_has_a_line_per_parallel_branch():
+    edges = [edge("__start__", "s"), edge("s", "x"), edge("s", "y"), edge("x", "j"), edge("y", "j")]
+    nodes = ["__start__", "s", "x", "y", "j"]
+    steps = [
+        step(1, "s", "done", "s1"),
+        step(2, "x", "running", "x1", ended=False),
+        step(3, "y", "running", "y1", ended=False),
+    ]
+    assert next_lines(steps, nodes, edges) == ["next: j", "next: j"]
+
+
+def test_next_says_end_and_is_empty_for_a_finished_run():
+    steps = [step(1, "c", "running", "x", ended=False)]
+    assert next_lines(steps, NODES, chain_edges()) == ["next: end"]
+    assert next_lines([step(1, "c", "done", "x")], NODES, chain_edges()) == []
+    assert next_lines([step(1, "c", "failed", "x")], NODES, chain_edges()) == []
+
+
+def test_siblings_follow_the_node_order_not_the_edge_order():
+    nodes = ["__start__", "n", "commons", "cross", "admin", "__end__"]
+    edges = [
+        edge("__start__", "n"),
+        edge("n", "admin", True),
+        edge("n", "commons", True),
+        edge("n", "cross", True),
+        edge("admin", "__end__"),
+        edge("commons", "__end__"),
+        edge("cross", "__end__"),
+    ]
+    assert rows(layout(nodes, edges)) == [
+        ("  ", "n"),
+        ("? ", "commons"),
+        ("? ", "cross"),
+        ("? ", "admin"),
+    ]
+    steps = [step(1, "n", "running", ended=False)]
+    assert next_lines(steps, nodes, edges) == ["next: commons | cross | admin"]

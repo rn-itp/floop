@@ -261,13 +261,25 @@ a missing opener (`g`) or editor (`ctrl+e`) is a notification too.
 - **The run screen** (`enter` on a row; `esc` back; `src/floop/tui/run_screen.py`, pure parts in
   `run_graph.py` and `run_detail.py`). Header: alias, flow, status, rounds, time, cost. Left, the
   graph as a list built from the flow's `get_graph()` (loaded from the run's `flow_dir`; a flow
-  that cannot load shows the nodes the run went through): nodes in an order where each comes
-  after its forward predecessors (a depth-first walk finds the back edges), a back edge drawn as a
-  bracket from its target to its source with a `↺ source → target` line, the targets of a fan-out
-  of unconditional edges as siblings (`┌ ├ └`), one mark per execution (`✓` done, `●` running or
+  that cannot load shows the nodes the run went through): nodes in a depth-first order (after a
+  node comes its successors along the chain before a sibling starts, so each chain is one block;
+  a node is always after its forward predecessors, a depth-first walk finds the back edges), a
+  back edge drawn as a bracket from its target to its source with a `↺ source → target` line, one
+  bracket column per loop (two at most: the innermost loop has the inner column, the others share
+  the outer one), in the sibling column the targets of a fan-out of unconditional edges as
+  siblings (`┌ ├ └`, they run together) and the targets of a node's conditional edges (two or
+  more) as alternatives (`? `, one of them runs; the sibling mark wins), one mark per execution
+  (`✓` done, `●` running or
   waiting, `✗` failed or killed; past 8, a count and the last 6), `gate` on a node that waited,
   the elapsed time on a running one; nodes the run has not reached are dim. A `◆ run` entry comes first. The cursor starts on the
   running node, the open gate, the failed node, or the last one.
+- `t` flips the left pane between the graph list and the timeline: one line per execution in run
+  order (`run_graph.timeline`: node, round, mark, duration; a gate's wait and its answer are one
+  line), ending, while the run runs or waits, with a `next: a` line per current node (several
+  with parallel branches; `run_graph.next_lines`: its successors from the graph edges, back edges
+  too, `a | b` for conditional targets, `end` for the end). Selecting a line selects that node and
+  round on the right; the 1-second tick adds new executions at the bottom and keeps the cursor on
+  its line (or follows the last execution when it was on it).
 - Right, the selected node's tabs (`←`/`→`): `gate` first for a gate (its message and artifact
   paths while it waits, else what the answering execution wrote), `trace` first for a node with
   agent calls (each call's stream-json transcript, formatted like `show --call`, under a
