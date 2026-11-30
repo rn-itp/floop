@@ -66,16 +66,15 @@ def test_delete_removes_one_run_and_keeps_the_other(config):
     assert (config.home / "runs" / kept).is_dir()
 
 
-def test_a_failed_database_delete_keeps_the_folder_so_it_can_be_retried(config, monkeypatch):
+def test_a_failed_database_delete_keeps_the_folder_so_it_can_be_retried(config):
     spec, run_id = start_toy(config)
     run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
-    monkeypatch.setattr("floop.deletion.DB_TIMEOUT_S", 0.1)
     # Another process holds the database: the deletion fails before it removed anything.
     lock = sqlite3.connect(config.home / "factory.db", isolation_level=None)
     lock.execute("BEGIN EXCLUSIVE")
     try:
         with pytest.raises(sqlite3.OperationalError, match="locked"):
-            delete_run(config, spec, run)
+            delete_run(config, spec, run, db_timeout_s=0.1)
     finally:
         lock.execute("ROLLBACK")
         lock.close()

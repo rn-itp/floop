@@ -62,10 +62,6 @@ def flow_dirs(config: Config) -> dict[str, Path]:
     return found
 
 
-def discover_flows(config: Config) -> dict[str, FlowSpec]:
-    return {name: load_flow(name, folder) for name, folder in flow_dirs(config).items()}
-
-
 def find_flow(config: Config, name: str) -> FlowSpec:
     folders = flow_dirs(config)
     if name not in folders:
@@ -189,8 +185,6 @@ def args_command(
                 "default: the flow's own, else none",
             )
         )
-
-    if name_option:
         params.append(
             click.Option(
                 ["--detach"],
