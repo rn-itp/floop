@@ -268,6 +268,14 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   Summary strip over the runs created in the period (Needs attention: 7 days; All runs: its age
   filter): runs by outcome, agent time (calls' durations), cost, gates answered (merged gate rows
   as in `show`), the slowest node on average and the run with the most rounds.
+- Progress track (`src/floop/progress.py`, pure): one mark per node in the run screen's graph
+  order (`track_order`), from the node's latest execution: `✓` done, `✗` failed or killed, the
+  run status's mark for an open step (`✓` never), `·` not executed. A node is `·` too when a
+  forward ancestor (along edges that are not the run screen's back edges) started its latest
+  execution after the node's latest started: after a loop goes back, the nodes after it show the
+  current pass only. Siblings of a fan-out are not ancestors of each other. If the run is not
+  done and no node has the status mark, the last step's node (the first node, with no steps)
+  gets it. `track_text`: up to 6 marks joined by `─` (`✓─✓─▶─·─·─·`), more side by side.
 - `a` answers a waiting run: `engine.waiting_gate` gives the payload and the schema;
   `gate_form.form_fields` makes `Literal` fields radio buttons (the default, else the first,
   selected) and the others text inputs (`ctrl+e`: `$VISUAL`, else `$EDITOR`, else `vi`, named in the form's hint; a priority key, as a text input binds `ctrl+e` itself; newlines shown as `⏎`).
