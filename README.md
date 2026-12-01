@@ -1,8 +1,5 @@
 <p align="center">
-<picture>
-<source media="(prefers-color-scheme: dark)" srcset="docs/logo/floop-dark.svg">
-<img src="docs/logo/floop-light.svg" alt="floop">
-</picture>
+<img src="docs/logo/floop.svg" alt="floop">
 </p>
 
 # floop

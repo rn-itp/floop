@@ -94,23 +94,33 @@ def test_shut_eye_dash_is_a_pupil_cell_and_other_dashes_are_not():
     assert logo.pupil_cells("mini", "shut", "shut") == {(1, 5), (1, 9)}
 
 
-@pytest.mark.parametrize("theme", ["dark", "light"])
-def test_svg_is_valid_with_two_pupils(theme):
-    root = ET.fromstring(logo.logo_svg(theme))
+def test_svg_is_valid_with_two_pupils():
+    root = ET.fromstring(logo.logo_svg())
     assert len(root.findall(f"{SVG}circle")) == 2
     assert root.find(f"{SVG}title").text == "floop"
     assert root.get("viewBox") == "0 0 228 132"
     assert (root.get("width"), root.get("height")) == ("456", "264")
     path = root.find(f"{SVG}path")
-    assert path.get("stroke") == logo.COLOURS[theme]["line"]
+    assert path.get("class") == "line"
     assert path.get("stroke-width") == "3.2"
     assert path.get("stroke-linecap") == "round"
-    assert {c.get("fill") for c in root.findall(f"{SVG}circle")} == {logo.COLOURS[theme]["pupil"]}
+    assert {c.get("class") for c in root.findall(f"{SVG}circle")} == {"pupil"}
     assert {c.get("r") for c in root.findall(f"{SVG}circle")} == {"5.5"}
 
 
+def test_svg_follows_the_colour_scheme():
+    """Light colours by default, dark colours when the viewer prefers dark: one file that works
+    in a plain <img> (IntelliJ's Markdown preview cannot show <picture>)."""
+    style = ET.fromstring(logo.logo_svg()).find(f"{SVG}style").text
+    light, dark = style.split("@media (prefers-color-scheme: dark)")
+    assert f".line {{ stroke: {logo.COLOURS['light']['line']}; }}" in light
+    assert f".pupil {{ fill: {logo.COLOURS['light']['pupil']}; }}" in light
+    assert f".line {{ stroke: {logo.COLOURS['dark']['line']}; }}" in dark
+    assert f".pupil {{ fill: {logo.COLOURS['dark']['pupil']}; }}" in dark
+
+
 def test_svg_pupil_position_is_the_cell_centre():
-    root = ET.fromstring(logo.logo_svg("dark"))
+    root = ET.fromstring(logo.logo_svg())
     centres = {(c.get("cx"), c.get("cy")) for c in root.findall(f"{SVG}circle")}
     # Row 2, columns 8 and 13 (the `●` of both right eyes).
     assert centres == {("108", "66"), ("168", "66")}
@@ -123,7 +133,7 @@ def test_icon_svg():
     assert root.find(f"{SVG}rect").get("rx") == "14"
 
 
-@pytest.mark.parametrize("name", ["floop-dark.svg", "floop-light.svg", "floop-icon.svg"])
+@pytest.mark.parametrize("name", ["floop.svg", "floop-icon.svg"])
 def test_committed_files_match_the_functions(name):
     committed = (REPO / "docs" / "logo" / name).read_text(encoding="utf-8")
     assert committed == logo.logo_files()[name]

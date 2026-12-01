@@ -243,7 +243,9 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   once all are asleep; `wake` has them shut while runs wake and centre once all are awake.
   `logo_svg`/`icon_svg` draw
   `docs/logo/*.svg` (README, M8 favicon) from the same rows; `just logo` rewrites them and a unit
-  test fails if they drift.
+  test fails if they drift. `floop.svg` is one file for both themes (light colours, dark ones
+  under `prefers-color-scheme: dark`), shown with a plain `<img>`: IntelliJ's Markdown preview
+  cannot show `<picture>`.
 - Overview tabs (`←`/`→`): **Needs attention** (waiting, running, failed, dead, asleep; that
   order, then oldest update first; no age filter) and **All runs** (filters flow, status, age
   `1d`/`7d`/`30d`/`all` on the update time, default `7d`; sort by updated, created, alias,

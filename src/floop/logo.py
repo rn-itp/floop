@@ -116,9 +116,11 @@ def _edge(side: str, cx: float, cy: float) -> tuple[float, float]:
     return cx + dx * CELL_W / 2, cy + dy * CELL_H / 2
 
 
-def logo_svg(theme: Theme = "dark") -> str:
-    """The full static logo as SVG text, drawn from the same rows as the terminal logo."""
-    colours = COLOURS[theme]
+def logo_svg() -> str:
+    """The full static logo as SVG text, drawn from the same rows as the terminal logo. One file
+    for both themes: light colours by default, dark ones when the viewer prefers dark (a plain
+    <img> works everywhere; IntelliJ's Markdown preview cannot show <picture>)."""
+    light, dark = COLOURS["light"], COLOURS["dark"]
     rows = logo_rows("full", *STATIC_EYES)
     cols = len(rows[0])
     width = cols * CELL_W + 2 * PAD
@@ -140,15 +142,22 @@ def logo_svg(theme: Theme = "dark") -> str:
                 )
             elif ch == "●":
                 circles.append(
-                    f'<circle cx="{_num(cx)}" cy="{_num(cy)}" r="{_num(PUPIL_R)}" '
-                    f'fill="{colours["pupil"]}"/>'
+                    f'<circle cx="{_num(cx)}" cy="{_num(cy)}" r="{_num(PUPIL_R)}" class="pupil"/>'
                 )
     path = " ".join(segments)
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{_num(width * 2)}" '
         f'height="{_num(height * 2)}" viewBox="0 0 {_num(width)} {_num(height)}">\n'
         f"<title>floop</title>\n"
-        f'<path d="{path}" fill="none" stroke="{colours["line"]}" '
+        f"<style>\n"
+        f".line {{ stroke: {light['line']}; }}\n"
+        f".pupil {{ fill: {light['pupil']}; }}\n"
+        f"@media (prefers-color-scheme: dark) {{\n"
+        f"  .line {{ stroke: {dark['line']}; }}\n"
+        f"  .pupil {{ fill: {dark['pupil']}; }}\n"
+        f"}}\n"
+        f"</style>\n"
+        f'<path d="{path}" fill="none" class="line" '
         f'stroke-width="{_num(STROKE)}" stroke-linecap="round"/>\n'
         + "\n".join(circles)
         + "\n</svg>\n"
@@ -175,8 +184,7 @@ def icon_svg() -> str:
 def logo_files() -> dict[str, str]:
     """File name → content of everything `just logo` writes into docs/logo/."""
     return {
-        "floop-dark.svg": logo_svg("dark"),
-        "floop-light.svg": logo_svg("light"),
+        "floop.svg": logo_svg(),
         "floop-icon.svg": icon_svg(),
     }
 
