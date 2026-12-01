@@ -77,6 +77,20 @@ def test_enter_opens_the_run_screen_and_esc_goes_back(ff_home, waiting):
     drive(app, steps)
 
 
+def test_the_header_shows_the_runs_track_at_its_right_end(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        track = app.screen.query_one("#header-track")
+        assert track.content.plain == "✓─✓─●"
+        right = app.screen.query_one("#header-keys")
+        assert track.region.right <= right.region.x
+        assert right.region.right <= app.size.width
+
+    drive(app, steps)
+
+
 def test_the_graph_lists_the_flows_nodes_and_starts_on_the_gate(ff_home, waiting):
     app = make_app(ff_home)
 

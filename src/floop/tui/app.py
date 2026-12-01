@@ -174,6 +174,7 @@ class FloopApp(App):
     ModalScreen { align: center middle; }
     #run-top { height: 1; background: $panel; }
     #header { width: 1fr; text-style: bold; padding: 0 1; }
+    #header-track { width: auto; padding: 0 1; }
     #header-keys { width: auto; color: $text-muted; padding: 0 1; }
     #run-body { height: 1fr; }
     #graph, #timeline { width: 42; height: 1fr; border: round $line-dim; }

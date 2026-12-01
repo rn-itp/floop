@@ -2,7 +2,7 @@
 # ABOUTME: every run status has a style.
 import pytest
 
-from floop import logo
+from floop import logo, progress
 from floop.overview import STATUS_ORDER
 from floop.tui import styles
 
@@ -61,3 +61,8 @@ def test_a_long_track_has_no_connectors():
     text = styles.styled_track(["✓"] * 6 + ["z"], "asleep")
     assert text.plain == "✓✓✓✓✓✓z"
     assert spans(text)[-1] == ("z", styles.STATUS_STYLES["asleep"])
+
+
+@pytest.mark.parametrize("marks", [["✓", "✓", "▶", "·"], ["✓"] * 6 + ["▶"]])
+def test_a_styled_track_reads_as_the_plain_track(marks):
+    assert styles.styled_track(marks, "running").plain == progress.track_text(marks)

@@ -293,7 +293,7 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   as `sbx ls` can be slow: `checking…` until then, `unknown (<error>)` when sbx fails). Each confirms
   once (`enter`), `esc` cancels.
 - **The run screen** (`enter` on a row; `esc` back; `src/floop/tui/run_screen.py`, pure parts in
-  `run_graph.py` and `run_detail.py`). Header: alias, flow, status, rounds, time, cost. Left, the
+  `run_graph.py` and `run_detail.py`). Header: alias, flow, status, rounds, time, cost, then the run's progress track (`progress.track_marks` on the loaded graph, styled as in the overview, refreshed each tick) and the header keys. Left, the
   graph as a list built from the flow's `get_graph()` (loaded from the run's `flow_dir`; a flow
   that cannot load shows the nodes the run went through): nodes in a depth-first order (after a
   node comes its successors along the chain before a sibling starts, so each chain is one block;

@@ -27,6 +27,7 @@ from floop.overview import (
     resume_key,
     short_duration,
     status_text,
+    step_order_graph,
 )
 from floop.run_detail import (
     RUN_TABS,
@@ -60,6 +61,7 @@ from floop.run_graph import (
 from floop.run_graph import start_node as first_node
 from floop.run_status import run_display_status
 from floop.step_rows import executions
+from floop.tui.styles import styled_track
 
 RUN_ENTRY = "__run__"
 MAX_LINES = 5000
@@ -128,6 +130,7 @@ class RunScreen(Screen):
     def compose(self) -> ComposeResult:
         with Horizontal(id="run-top"):
             yield Static(id="header")
+            yield Static(id="header-track")
             yield Static("esc back", id="header-keys")
         with Horizontal(id="run-body"):
             graph = OptionList(id="graph")
@@ -193,7 +196,7 @@ class RunScreen(Screen):
             return flow_graph(spec)
         except Exception:  # any broken flow still shows the steps it ran
             steps = db.list_steps(self.conn, self.run_id)
-            return list(dict.fromkeys(s.node for s in steps)), []
+            return step_order_graph(steps)
 
     def run_prompt(self) -> str:
         return f"◆ run{'':<{NAME_WIDTH - 4}} log·files"
@@ -230,7 +233,9 @@ class RunScreen(Screen):
         self.calls = db.list_calls(self.conn, self.run_id)
         self.commands = db.list_commands(self.conn, self.run_id)
         self.run = run
-        self.row = build_row(run, run_display_status(run, now), self.steps, self.calls, now)
+        self.row = build_row(
+            run, run_display_status(run, now), self.steps, self.calls, now, (self.nodes, self.edges)
+        )
         return True
 
     def tick(self) -> None:
@@ -408,6 +413,7 @@ class RunScreen(Screen):
             f"{row.alias or row.run_id} · {row.flow} · {status_text(row.status)}{rounds} · "
             f"{short_duration(row.time_s)}{cost}"
         )
+        self.query_one("#header-track", Static).update(styled_track(row.marks, row.status))
         current = self.tab()
         tabs = Text()
         for name in self.tabs():
