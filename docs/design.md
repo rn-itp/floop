@@ -257,7 +257,8 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
 - Cells are updated in place, keyed by run id; the table is rebuilt only when its rows or their
   order change, keeping the cursor on the same run. The overview is not read while another screen
   (a run, a popup) is on top; it is read again as soon as it shows.
-- Title bar: waiting, running, failed (failed + dead) counts, plus asleep when there is one.
+- Title bar: waiting, running, failed (failed + dead) counts, one per row at the right edge
+  (numbers right-aligned), plus asleep on the failed row when there is one.
   Status order and marks (`● ▶ ✗ ✓ z`) have one source: `overview.STATUS_ORDER`/`STATUS_MARKS`.
   Summary strip over the runs created in the period (Needs attention: 7 days; All runs: its age
   filter): runs by outcome, agent time (calls' durations), cost, gates answered (merged gate rows

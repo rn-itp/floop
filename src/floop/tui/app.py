@@ -152,7 +152,7 @@ class FloopApp(App):
     #tabbar { height: 1; }
     #titlebar { height: 3; background: $panel; }
     #logo { margin: 0 1; }
-    #counts { width: 1fr; text-align: right; padding: 0 1; }
+    #counts { dock: right; width: auto; padding: 0 1; }
     #tabline { width: auto; padding: 0 1; }
     #filters { width: 1fr; text-align: right; padding: 0 1; color: $text-muted; }
     #search { display: none; }
