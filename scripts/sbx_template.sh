@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ABOUTME: Builds a local sbx template for one project stack (`java`, `java-node`): the stock claude
+# ABOUTME: Builds a local sbx template for one project stack (`java`, `java-node`, `python`): the stock claude
 # ABOUTME: image plus that stack's toolchain. Projects pick it in config.toml [project."<path>"].
 set -euo pipefail
 
@@ -8,13 +8,15 @@ STACK="${1:-}"
 BUILD="floop-template-build"
 
 NODE_MAJOR=24
+JUST_VERSION=1.59.0
 
 case "$STACK" in
   java) TAG="${2:-floop-java:latest}" ;;
   java-node) TAG="${2:-floop-java-node:latest}" ;;
+  python) TAG="${2:-floop-python:latest}" ;;
   *)
-    echo "usage: $0 java|java-node [tag]" >&2
-    echo "Python projects need no template: the stock image has Python and uv." >&2
+    echo "usage: $0 java|java-node|python [tag]" >&2
+    echo "The stock image has Python and uv; \`python\` adds just (for a --test-cmd that uses it)." >&2
     exit 2
     ;;
 esac
@@ -68,6 +70,15 @@ if [ "$STACK" = java-node ]; then
     tar -xzf \$FILE -C /usr/local --strip-components=1
     rm -f \$FILE SHASUMS256.txt
     node --version
+  " </dev/null
+fi
+
+if [ "$STACK" = python ]; then
+  echo "==> installing just $JUST_VERSION"
+  # The PyPI build of just: uv is in the stock image, so no apt source or curl is needed.
+  sbx exec -u root "$BUILD" sh -c "
+    UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin uv tool install rust-just==$JUST_VERSION
+    just --version
   " </dev/null
 fi
 
