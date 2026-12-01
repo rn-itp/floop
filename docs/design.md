@@ -286,7 +286,8 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   went on to its exit, or to another branch), so the node keeps its mark. Siblings of a fan-out
   are not ancestors of each other. If the run
   is not done and no node has the status mark, the node of the last step on the track (the
-  first node, with none) gets it. `track_text`: the track's cells (`track_cells`), up to 6 joined by
+  first node, with none) gets it; without nodes (a flow that cannot load, no steps), the track
+  is just the status mark. `track_text`: the track's cells (`track_cells`), up to 6 joined by
   `─` (`✓─✓─▶─·─·─·`), more side by side. At most 12 cells: with more marks, `track_cells`
   splits them in order into 12 buckets as even as possible (earlier buckets get the extra mark)
   and shows each bucket's most important mark: the run status's mark (`progress.status_mark`),

@@ -101,7 +101,9 @@ def row(
 
 def test_build_row_without_steps_or_calls():
     r = build_row(run(alias="fix-it"), "waiting", [], [], NOW)
-    assert r == OverviewRow("r1", "fix-it", "toy", "waiting", "", 1000.0, 2000.0, None, 0.0, None)
+    assert r == OverviewRow(
+        "r1", "fix-it", "toy", "waiting", "", 1000.0, 2000.0, None, 0.0, None, ("●",)
+    )
 
 
 def test_node_text_without_steps_is_empty():

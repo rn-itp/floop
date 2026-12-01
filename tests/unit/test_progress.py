@@ -158,8 +158,13 @@ def test_no_steps_gives_the_first_node_the_status_mark():
     assert marks([], "running") == ["▶", "·", "·", "·"]
 
 
-def test_no_steps_and_no_nodes_gives_no_marks():
-    assert track_marks([], [], [], "running") == []
+@pytest.mark.parametrize("status, mark", [("running", "▶"), ("waiting", "●"), ("failed", "✗")])
+def test_no_steps_and_no_nodes_gives_just_the_status_mark(status, mark):
+    assert track_marks([], [], [], status) == [mark]
+
+
+def test_no_steps_and_no_nodes_of_a_done_run_gives_no_marks():
+    assert track_marks([], [], [], "done") == []
 
 
 def test_failed_run_whose_last_step_is_done_marks_that_node_failed():
