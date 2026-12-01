@@ -10,3 +10,4 @@ __pycache__/
 # Flow worktrees when this repo is a flow target
 .worktrees/
 .DS_Store
+/.idea/
