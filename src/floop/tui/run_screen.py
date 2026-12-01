@@ -119,6 +119,8 @@ class RunScreen(Screen):
         self.pane = "graph"
         """The left pane shown: `graph` (the default) or `timeline`."""
         self.timeline_keys: list[str | None] = []
+        self.graph_loaded = False
+        """False when the flow could not load: its graph is then the step order, which grows."""
         self.nodes: list[str] = []
         self.edges: list[GraphEdge] = []
         self.mermaid = ""
@@ -189,10 +191,12 @@ class RunScreen(Screen):
     def load_graph(self, run: db.RunRow | None) -> tuple[list[str], list[GraphEdge]]:
         """The flow's graph from its folder; without it (gone or broken), the nodes the run went
         through, in order, without edges."""
+        self.graph_loaded = False
         try:
             spec = load_flow(run.flow, run.flow_dir)
             drawn = spec.build(FlowContext(None, None, None)).compile().get_graph()
             self.mermaid = graph_view.mermaid_text(drawn)
+            self.graph_loaded = True
             return flow_graph(spec)
         except Exception:  # any broken flow still shows the steps it ran
             steps = db.list_steps(self.conn, self.run_id)
@@ -233,9 +237,8 @@ class RunScreen(Screen):
         self.calls = db.list_calls(self.conn, self.run_id)
         self.commands = db.list_commands(self.conn, self.run_id)
         self.run = run
-        self.row = build_row(
-            run, run_display_status(run, now), self.steps, self.calls, now, (self.nodes, self.edges)
-        )
+        graph = (self.nodes, self.edges) if self.graph_loaded else None
+        self.row = build_row(run, run_display_status(run, now), self.steps, self.calls, now, graph)
         return True
 
     def tick(self) -> None:
