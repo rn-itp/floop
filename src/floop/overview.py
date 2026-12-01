@@ -182,6 +182,10 @@ def title_counts(rows: list[OverviewRow]) -> dict[str, int]:
     }
 
 
+TITLE_SEPARATOR = "   "
+"""What stands between the title bar's parts."""
+
+
 def title_parts(rows: list[OverviewRow]) -> list[tuple[str, str]]:
     """The title bar's parts as (status, text): waiting, running and failed always, asleep only
     when there is one."""
@@ -191,8 +195,8 @@ def title_parts(rows: list[OverviewRow]) -> list[tuple[str, str]]:
 
 
 def title_text(rows: list[OverviewRow]) -> str:
-    """The title bar's text: the parts of `title_parts` on one line, three spaces apart."""
-    return "   ".join(text for _, text in title_parts(rows))
+    """The title bar's text: the parts of `title_parts` on one line, `TITLE_SEPARATOR` apart."""
+    return TITLE_SEPARATOR.join(text for _, text in title_parts(rows))
 
 
 @dataclass(frozen=True)

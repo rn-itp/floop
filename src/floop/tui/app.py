@@ -28,6 +28,7 @@ from floop.overview import (
     SORT_KEYS,
     STATUS_MARKS,
     STATUS_ORDER,
+    TITLE_SEPARATOR,
     OverviewRow,
     Summary,
     ago,
@@ -318,10 +319,10 @@ class FloopApp(App):
         return sort_rows(rows, f.sort, f.descending)
 
     def counts_text(self) -> Text:
-        """The title bar's counts, each part in its status style."""
+        """The title bar's counts (`overview.title_text`), each part in its status style."""
         text = Text()
         for i, (status, part) in enumerate(title_parts(self.rows)):
-            text.append("   " if i else "")
+            text.append(TITLE_SEPARATOR if i else "")
             text.append(part, style=STATUS_STYLES[status])
         return text
 

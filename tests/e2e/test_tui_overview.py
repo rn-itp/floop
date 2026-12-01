@@ -5,6 +5,7 @@ import pytest
 from rich.color import Color
 
 from floop import db
+from floop.overview import title_text
 from floop.tui import styles
 from floop.tui.app import FloopApp
 
@@ -52,6 +53,7 @@ def test_needs_attention_lists_waiting_and_failed_but_not_done(ff_home, runs):
         assert keys_in_table(app) == [runs["waiting"], runs["failed"]]
         title = str(app.screen.query_one("#counts").content)
         assert "1 waiting" in title and "1 failed" in title and "0 running" in title
+        assert title == title_text(app.rows)
         counts = app.screen.query_one("#counts")
         assert "\n" not in title and counts.region.height == 3
         assert counts.region.right == app.screen.region.right
