@@ -239,8 +239,9 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   purple). The title bar is 3 rows with the mini logo, animated by the frame list (one timer,
   stopped on unmount), counts on the right. With no runs at all (not when a filter hides them) the
   runs area shows the full animated logo and `no runs yet · floop run <flow>`. The sleep screen
-  shows the full logo, not animated: eyes centre while runs change state, shut once all asleep
-  (`sleep`) or all awake with eyes centre (`wake`: shut while waking). `logo_svg`/`icon_svg` draw
+  shows the full logo, not animated: `sleep` has the eyes centre while runs go to sleep and shut
+  once all are asleep; `wake` has them shut while runs wake and centre once all are awake.
+  `logo_svg`/`icon_svg` draw
   `docs/logo/*.svg` (README, M8 favicon) from the same rows; `just logo` rewrites them and a unit
   test fails if they drift.
 - Overview tabs (`←`/`→`): **Needs attention** (waiting, running, failed, dead, asleep; that

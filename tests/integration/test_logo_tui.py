@@ -98,17 +98,39 @@ def test_a_filter_hiding_runs_does_not_show_the_logo(ff_home):
     drive(app, steps)
 
 
-def test_sleep_screen_eyes_follow_the_runs(ff_home):
-    add_run(ff_home, status="asleep")
+def test_sleep_screen_logo_has_shut_eyes_once_the_runs_are_asleep(ff_home):
+    add_run(ff_home, status="asleep")  # already settled for a sleep: `floop sleep` finds nothing
     app = FloopApp(load_config(ff_home))
 
     async def steps(pilot):
-        screen = SleepScreen("wake", ["r1"])
-        # Not started: the screen would launch `floop wake`; check the pure eye rule instead.
-        assert screen.eyes(settled=False) == ("shut", "shut")
-        assert screen.eyes(settled=True) == ("centre", "centre")
-        assert SleepScreen("sleep", ["r1"]).eyes(settled=False) == ("centre", "centre")
-        assert SleepScreen("sleep", ["r1"]).eyes(settled=True) == ("shut", "shut")
+        app.push_screen(SleepScreen("sleep", ["r1"]))
+        await pilot.pause()
+        view = app.screen.query_one("#sleep-logo", LogoView)
+        assert view.rows() == logo.logo_rows("full", "shut", "shut")
+
+    drive(app, steps)
+
+
+def test_sleep_screen_eye_rule():
+    assert SleepScreen("sleep", []).eyes(settled=False) == ("centre", "centre")
+    assert SleepScreen("sleep", []).eyes(settled=True) == ("shut", "shut")
+    assert SleepScreen("wake", []).eyes(settled=False) == ("shut", "shut")
+    assert SleepScreen("wake", []).eyes(settled=True) == ("centre", "centre")
+
+
+def test_title_logo_animates_and_stops_its_timer_on_unmount(ff_home):
+    app = FloopApp(load_config(ff_home))
+
+    async def steps(pilot):
+        view = app.query_one("#logo", LogoView)
+        first = view.frame
+        assert view.timer is not None
+        # Frame 0 lasts 2200 ms, then the logo moves on to the next.
+        await pilot.pause(2.4)
+        assert view.frame != first
+        assert view.eyes == ("centre", "centre")
+        await view.remove()
+        assert view.timer is None
 
     drive(app, steps)
 

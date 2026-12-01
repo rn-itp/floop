@@ -2,6 +2,7 @@
 # ABOUTME: Z and W with their progress screen, the keys shown, and r on an asleep run.
 import pytest
 
+from floop.logo import logo_rows
 from floop.tui.sleep_screen import SleepScreen
 
 from ..conftest import wait_for
@@ -44,6 +45,8 @@ def test_z_puts_the_running_runs_to_sleep_and_w_wakes_them(ff_home, running, bac
         )
         bar = app.screen.query_one("#sleep-progress")
         assert (bar.progress, bar.total) == (1, 1)
+        # Settled: the logo's eyes are shut.
+        assert app.screen.query_one("#sleep-logo").rows() == logo_rows("full", "shut", "shut")
         assert "asleep" in text_of(app, "#sleep-runs")
         assert stored_status(ff_home, running) == "asleep"
         await pilot.press("escape")
@@ -55,6 +58,8 @@ def test_z_puts_the_running_runs_to_sleep_and_w_wakes_them(ff_home, running, bac
         await pilot.press("enter")
         await wait_until(pilot, lambda: app.screen.id == "sleep")
         await wait_until(pilot, lambda: "All runs awake" in text_of(app, "#sleep-end"))
+        # Settled: the eyes are open again (centre).
+        assert app.screen.query_one("#sleep-logo").rows() == logo_rows("full", "centre", "centre")
         assert stored_status(ff_home, running) != "asleep"
         background.append(row_pid(ff_home, running))
 
