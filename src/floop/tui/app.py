@@ -1,12 +1,15 @@
 # ABOUTME: The `floop tui` overview: Needs attention / All runs tables refreshed from factory.db
 # ABOUTME: every second, title counts, the summary strip, and keys that start floop commands.
 import os
+import shutil
 import sqlite3
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
+from pathlib import Path
 
 from rich.text import Text
 from textual import work
@@ -15,10 +18,11 @@ from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.widgets import DataTable, Input, Static
 
-from floop import db, deletion, engine
+from floop import db, deletion, engine, graph_view
 from floop.config import Config
 from floop.discovery import FlowError
 from floop.executor import ExecutorError
+from floop.file_open import editor_command, gate_files, open_command
 from floop.gate_form import delete_argv, form_fields, respond_argv, resume_argv
 from floop.overview import (
     SORT_KEYS,
@@ -40,7 +44,14 @@ from floop.overview import (
     title_text,
 )
 from floop.run_status import run_display_status
-from floop.tui.popups import ALL, AnswerScreen, ConfirmScreen, FilterScreen, HelpScreen
+from floop.tui.popups import (
+    ALL,
+    AnswerScreen,
+    ConfirmScreen,
+    FilePickerScreen,
+    FilterScreen,
+    HelpScreen,
+)
 from floop.tui.run_screen import RunScreen
 from floop.tui.sleep_screen import SleepScreen
 from floop.tui.styles import STATUS_STYLES
@@ -180,6 +191,7 @@ class FloopApp(App):
     #footnote { color: $text-muted; margin-bottom: 1; }
     #message { margin-bottom: 1; }
     .hint { color: $text-muted; }
+    #picker-files { height: auto; max-height: 20; margin-bottom: 1; }
     """
     BINDINGS = [
         Binding("a", "answer", "Answer"),
@@ -479,7 +491,10 @@ class FloopApp(App):
         ref = row.alias or row.run_id
         artifacts = "  ".join(f"{k}: {v}" for k, v in payload["artifacts"].items())
         screen = AnswerScreen(
-            f"Answer gate · {ref} · {payload['message']}", form_fields(schema), artifacts
+            f"Answer gate · {ref} · {payload['message']}",
+            form_fields(schema),
+            artifacts,
+            gate_files(payload, engine.run_dir(self.config, row.run_id)),
         )
 
         def answered(values: dict[str, str] | None) -> None:
@@ -487,6 +502,54 @@ class FloopApp(App):
                 self.start_command(respond_argv(row.run_id, values), f"answer {ref}")
 
         self.push_screen(screen, answered)
+
+    def pick_file_to_open(self, files: list[tuple[str, Path]]) -> None:
+        """Ask which of `files` (label, path) to open, then open it."""
+
+        def picked(path: Path | None) -> None:
+            if path is not None:
+                self.open_file(path)
+
+        self.push_screen(FilePickerScreen(files), picked)
+
+    def open_file(self, path: Path) -> None:
+        """Open `path` as `file_open.open_command` says: the opener in a thread, the editor with
+        the TUI suspended."""
+        if not path.is_file():
+            self.notify(f"{path} does not exist", severity="error")
+            return
+        command = open_command(path, graph_view.opener_command(self.config), editor_command())
+        if not command.suspend:
+            self.run_opener(command.argv)
+            return
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = command.argv
+            if command.read_only_copy:
+                copy = Path(tmp) / path.name
+                shutil.copyfile(path, copy)
+                copy.chmod(0o444)
+                argv = [*argv[:-1], str(copy)]
+            failed = None
+            with self.suspend():
+                # Caught inside: an exception leaving `suspend` would not resume the TUI.
+                try:
+                    subprocess.run(argv)
+                except OSError as exc:
+                    failed = exc
+            if failed is not None:
+                self.notify(f"cannot start the editor {argv[0]}: {failed}", severity="error")
+
+    @work(thread=True)
+    def run_opener(self, argv: list[str]) -> None:
+        try:
+            result = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        except OSError as exc:
+            self.call_from_thread(self.notify, f"{argv[0]} failed: {exc}", severity="error")
+            return
+        if result.returncode != 0:
+            self.call_from_thread(
+                self.notify, f"{argv[0]} failed: {result.stderr.strip()}", severity="error"
+            )
 
     def resume_run(self, row: OverviewRow) -> None:
         ref = row.alias or row.run_id

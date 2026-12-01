@@ -1,5 +1,7 @@
 # ABOUTME: E2E tests for `floop tui`'s run screen, driven by Textual's headless pilot on a real
 # ABOUTME: FLOOP_HOME with toy runs: the graph, a node's tabs and rounds, live logs, actions.
+import sys
+
 import pytest
 
 from .cli_support import run_id_of
@@ -383,5 +385,151 @@ def test_a_timeline_line_selects_its_node_and_round(ff_home, waiting):
         assert "round 2" in text_of(app, "#title")
         await pilot.press("t")
         assert selected_node(app) == "step"
+
+    drive(app, steps)
+
+
+def script(path, body: str):
+    """A real command: a Python script that writes what it got to files next to it."""
+    path.write_text(f"#!{sys.executable}\nimport os, sys\n{body}")
+    path.chmod(0o755)
+    return path
+
+
+def use_opener(ff_home, opener) -> None:
+    config = ff_home / "config.toml"
+    config.write_text(config.read_text().replace('opener = "true"', f'opener = "{opener}"'))
+
+
+def opener_script(tmp_path, ff_home):
+    out = tmp_path / "opened.txt"
+    opener = script(tmp_path / "opener.py", f"open({str(out)!r}, 'a').write(sys.argv[1] + '\\n')\n")
+    use_opener(ff_home, opener)
+    return out
+
+
+def goto_tab(app, name):
+    async def go(pilot):
+        for _ in range(8):
+            if f"[{name}]" in text_of(app, "#tabs"):
+                return
+            await pilot.press("right")
+        raise AssertionError(f"no {name} tab: {text_of(app, '#tabs')}")
+
+    return go
+
+
+def test_o_on_the_run_files_opens_an_html_artifact_with_the_opener(ff_home, waiting, tmp_path):
+    out = opener_script(tmp_path, ff_home)
+    run_dir = ff_home / "runs" / waiting
+    page = run_dir / "artifacts" / "page-r2.html"
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        await pilot.press("up", "up")  # human_check, step... then the run entry
+        await pilot.press("up")
+        assert selected_node(app) == "__run__"
+        await pilot.press("right")  # files
+        await wait_until(pilot, lambda: "page-r2.html" in panel_text(app))
+        assert "o open" in keys_text(app, "#run-keys")
+        await pilot.press("o")
+        picker = app.screen
+        assert picker.id == "picker"
+        names = [str(o.prompt) for o in picker.query_one("#picker-files").options]
+        assert any("artifacts/count-r1.txt" in n for n in names)
+        index = next(i for i, n in enumerate(names) if "page-r2.html" in n)
+        picker.query_one("#picker-files").highlighted = index
+        await pilot.press("enter")
+        await wait_until(pilot, out.exists)
+        assert out.read_text().strip() == str(page)
+        assert app.screen.id == "run"
+
+    drive(app, steps)
+
+
+def test_the_keys_line_offers_o_only_where_there_are_files(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        await wait_until(pilot, lambda: "Toy flow at round 2." in panel_text(app))
+        assert "o open" in keys_text(app, "#run-keys")  # the gate tab, with artifacts
+        await pilot.press("up")  # step
+        await pilot.press("right")  # state
+        assert "[state]" in text_of(app, "#tabs")
+        assert "o open" not in keys_text(app, "#run-keys")
+        await pilot.press("o")
+        assert app.screen.id == "run"
+        await pilot.press("right")  # files
+        await wait_until(pilot, lambda: "artifacts/count-r2.txt" in panel_text(app))
+        assert "o open" in keys_text(app, "#run-keys")
+
+    drive(app, steps)
+
+
+def test_esc_closes_the_file_picker(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        await wait_until(pilot, lambda: "Toy flow at round 2." in panel_text(app))
+        await pilot.press("o")
+        assert app.screen.id == "picker"
+        await pilot.press("escape")
+        assert app.screen.id == "run"
+
+    drive(app, steps)
+
+
+def test_the_gate_form_ctrl_o_opens_the_page_first(ff_home, waiting, tmp_path):
+    out = opener_script(tmp_path, ff_home)
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        await pilot.press("a")
+        await wait_until(pilot, lambda: app.screen.id == "answer")
+        assert "Open file: ctrl+o" in str(app.screen.query_one(".hint").content)
+        await pilot.press("ctrl+o")
+        assert app.screen.id == "picker"
+        await pilot.press("enter")
+        await wait_until(pilot, out.exists)
+        assert out.read_text().strip().endswith("artifacts/page-r2.html")
+        assert app.screen.id == "answer"
+
+    drive(app, steps)
+
+
+def test_a_file_that_is_gone_is_a_notification(ff_home, waiting, tmp_path):
+    opener_out = opener_script(tmp_path, ff_home)
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        await wait_until(pilot, lambda: "Toy flow at round 2." in panel_text(app))
+        await pilot.press("o")
+        (ff_home / "runs" / waiting / "artifacts" / "page-r2.html").unlink()
+        await pilot.press("enter")
+        await wait_until(
+            pilot, lambda: any("page-r2.html does not exist" in n for n in notifications(app))
+        )
+        assert not opener_out.exists()
+
+    drive(app, steps)
+
+
+def test_a_failing_opener_shows_its_stderr(ff_home, waiting, tmp_path):
+    opener = script(
+        tmp_path / "bad-opener.py", "sys.stderr.write('no display here\\n')\nsys.exit(3)\n"
+    )
+    use_opener(ff_home, opener)
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        await wait_until(pilot, lambda: "Toy flow at round 2." in panel_text(app))
+        await pilot.press("o", "enter")
+        await wait_until(pilot, lambda: any("no display here" in n for n in notifications(app)))
 
     drive(app, steps)

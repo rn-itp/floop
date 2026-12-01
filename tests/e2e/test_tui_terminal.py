@@ -109,3 +109,72 @@ def test_ctrl_e_with_a_missing_editor_keeps_the_tui_running(ff, ff_home):
             except ProcessLookupError:
                 pass
             os.waitpid(pid, 0)
+
+
+def open_text_artifact_in(ff, ff_home, tmp_path, editor_name):
+    """Open the gate's text artifact (the second file in the picker) with a recording editor
+    named `editor_name`; returns what it saw."""
+    run_id = run_id_of(ff("run", "toy", "--rounds", "1", "--alias", "read-me"))
+    seen = tmp_path / "seen"
+    editor = tmp_path / editor_name
+    editor.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys\n"
+        f"seen = {str(seen)!r}\n"
+        "open(seen + '.args', 'w').write('\\n'.join(sys.argv[1:]))\n"
+        "path = sys.argv[-1]\n"
+        "open(seen + '.content', 'w').write(open(path).read())\n"
+        "open(seen + '.mode', 'w').write(oct(os.stat(path).st_mode & 0o777))\n"
+    )
+    editor.chmod(0o755)
+    env = {
+        **os.environ,
+        "FLOOP_HOME": str(ff_home),
+        "VISUAL": str(editor),
+        "TERM": "xterm-256color",
+        "COLUMNS": "130",
+        "LINES": "34",
+    }
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execve(sys.executable, [sys.executable, "-m", "floop.cli", "tui"], env)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 34, 130, 0, 0))
+    try:
+        read_for(fd, 4)  # the overview, cursor on the waiting run
+        os.write(fd, b"\r")  # its run screen, on the gate tab
+        read_for(fd, 3)
+        os.write(fd, b"o")  # the picker: the page first, then count-r1.txt
+        read_for(fd, 1)
+        os.write(fd, b"\x1b[B")  # down
+        read_for(fd, 1)
+        os.write(fd, b"\r")
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and not seen.with_name("seen.mode").exists():
+            read_for(fd, 0.3)
+        read_for(fd, 1)  # the TUI comes back
+        os.write(fd, b"q")
+        read_for(fd, 2)
+    finally:
+        try:
+            os.kill(pid, 9)
+        except ProcessLookupError:
+            pass
+        os.waitpid(pid, 0)
+    original = ff_home / "runs" / run_id / "artifacts" / "count-r1.txt"
+    return seen, original
+
+
+def test_o_opens_a_text_artifact_in_a_vi_editor_read_only(ff, ff_home, tmp_path):
+    seen, original = open_text_artifact_in(ff, ff_home, tmp_path, "vim")
+    assert seen.with_name("seen.args").read_text().split("\n") == ["-R", str(original)]
+    assert seen.with_name("seen.content").read_text() == original.read_text() == "1"
+
+
+def test_o_opens_a_text_artifact_in_another_editor_as_a_read_only_copy(ff, ff_home, tmp_path):
+    seen, original = open_text_artifact_in(ff, ff_home, tmp_path, "myeditor")
+    (opened,) = seen.with_name("seen.args").read_text().split("\n")
+    assert opened != str(original) and opened.endswith("count-r1.txt")
+    assert seen.with_name("seen.content").read_text() == "1"
+    assert seen.with_name("seen.mode").read_text() == "0o444"
+    assert original.read_text() == "1"
+    assert oct(original.stat().st_mode & 0o777) != "0o444"
