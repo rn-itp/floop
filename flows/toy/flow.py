@@ -48,9 +48,10 @@ def build(ctx: FlowContext) -> StateGraph:
         return "step" if state["round"] % args.rounds != 0 else "human_check"
 
     def human_check(state: State) -> State:
+        page = ctx.write_artifact(f"page-r{state['round']}.html", "<p>toy</p>")
         answer = gate(
             f"Toy flow at round {state['round']}.",
-            {"last": state["artifacts"][-1]},
+            {"last": state["artifacts"][-1], "page": page},
             HumanCheck,
         )
         return {"decision": answer.decision, "note": answer.note}

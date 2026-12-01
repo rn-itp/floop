@@ -36,15 +36,6 @@ reviews.
 
 ## Factory
 
-- **Open a run's files from the TUI.** The `files` tabs (run and node) list artifacts as
-  plain text; reading one means copying the path to another terminal. Make the list selectable:
-  `enter` opens the file by type. HTML (plan pages) with the `opener` (`config.toml`, default
-  `open` / `xdg-open`, as `graph --open` and the run screen's graph view already do); text
-  (`.md`, `.txt`, `.patch`, `.log`, `.json`, `.mdx`) in `$EDITOR` (fall back to `vim`), with
-  the TUI suspended (`App.suspend()`) and restored after the editor exits. Also for a gate's
-  page from the gate form. A small first step towards "Read the review page in the TUI" below;
-  open the file read-only (`vim -R`, or `view`) so an artifact (write-once) is not changed by
-  accident.
 - **See and run flows from the TUI.** Today the TUI shows runs only; seeing which flows exist,
   their arguments and their graph, and starting a run, means the CLI (`floop list`,
   `floop graph`, `floop run`). Add a flows screen (a key from the overview, e.g. `f`):

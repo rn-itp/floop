@@ -1,7 +1,5 @@
 # ABOUTME: The TUI's popups: the gate answer form built from the gate's schema, the confirmation
 # ABOUTME: used by resume and delete, the overview's filters and the key help.
-import os
-import shlex
 import subprocess
 import tempfile
 from pathlib import Path
@@ -10,8 +8,9 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Input, Label, RadioButton, RadioSet, Select, Static
+from textual.widgets import Input, Label, OptionList, RadioButton, RadioSet, Select, Static
 
+from floop.file_open import editor_command
 from floop.gate_form import FormField
 
 # A text field shows the newlines an editor wrote as this mark; they become newlines again in
@@ -19,9 +18,27 @@ from floop.gate_form import FormField
 NEWLINE_MARK = "⏎"
 
 
-def editor_command() -> list[str]:
-    """$VISUAL, else $EDITOR, else vi."""
-    return shlex.split(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi")
+class FilePickerScreen(ModalScreen[Path | None]):
+    """The files of a tab or a gate: enter picks one, esc closes."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", "Close")]
+
+    def __init__(self, files: list[tuple[str, Path]]) -> None:
+        super().__init__(id="picker")
+        self.files = files
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog") as dialog:
+            dialog.border_title = "Open file"
+            yield OptionList(*[label for label, _ in self.files], id="picker-files")
+            yield Static("Open: enter | Close: esc", classes="hint")
+
+    def on_mount(self) -> None:
+        self.query_one(OptionList).focus()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        event.stop()
+        self.dismiss(self.files[event.option_index][1])
 
 
 class AnswerScreen(ModalScreen[dict[str, str] | None]):
@@ -33,13 +50,21 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
         Binding("escape", "dismiss(None)", "Close"),
         # Priority: an Input binds ctrl+e itself (cursor to the end of the line).
         Binding("ctrl+e", "editor", "Editor", priority=True),
+        Binding("ctrl+o", "open_file", "Open file", priority=True),
     ]
 
-    def __init__(self, title: str, fields: list[FormField], footnote: str) -> None:
+    def __init__(
+        self,
+        title: str,
+        fields: list[FormField],
+        footnote: str,
+        artifacts: list[tuple[str, Path]] | None = None,
+    ) -> None:
         super().__init__(id="answer")
         self.title_text = title
         self.fields = fields
         self.footnote = footnote
+        self.artifacts = artifacts or []
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog") as dialog:
@@ -58,6 +83,8 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
             hints = ["Answer: enter", "Next field: tab"]
             if any(f.kind == "text" for f in self.fields):
                 hints.append(f"Editor ({Path(editor_command()[0]).name}): ctrl+e")
+            if self.artifacts:
+                hints.append("Open file: ctrl+o")
             yield Static(" | ".join([*hints, "Close: esc"]), classes="hint")
 
     def on_mount(self) -> None:
@@ -77,6 +104,10 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
 
     def action_answer(self) -> None:
         self.dismiss(self.values())
+
+    def action_open_file(self) -> None:
+        if self.artifacts:
+            self.app.pick_file_to_open(self.artifacts)
 
     def action_editor(self) -> None:
         focused = self.focused if isinstance(self.focused, Input) else None
@@ -173,7 +204,7 @@ class FilterScreen(ModalScreen[tuple[str, str, str] | None]):
 HELP = """\
 ←/→          Needs attention / All runs
 ↑/↓          move
-a            answer the gate of a waiting run
+a            answer the gate of a waiting run (ctrl+o in the form: open its files)
 r            resume a failed or dead run, wake an asleep one
 d            delete a run
 w            next waiting run
@@ -191,6 +222,7 @@ On a run's screen
 [ / ]        round of the node
 enter        expand the commands' output
 t            the left pane: graph / timeline (its lines pick node and round)
+o            open a file of the files or gate tab (text: editor, read-only; else the opener)
 g            the graph in the browser, the node highlighted
 w            the next waiting run's screen
 esc          back to the overview

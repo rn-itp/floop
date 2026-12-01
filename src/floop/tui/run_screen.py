@@ -1,7 +1,6 @@
 # ABOUTME: The `floop tui` run screen: the flow's graph with a mark per round on the left, the
 # ABOUTME: selected node's tabs (gate, trace, commands, state, files; the run's log), live.
 import sqlite3
-import subprocess
 import time
 from contextlib import closing
 from pathlib import Path
@@ -18,6 +17,7 @@ from textual.widgets.option_list import Option
 from floop import db, deletion, detach, engine, graph_view
 from floop.context import FlowContext
 from floop.discovery import FlowError, load_flow
+from floop.file_open import gate_files
 from floop.node_state import node_writes
 from floop.overview import (
     OverviewRow,
@@ -87,6 +87,7 @@ class RunScreen(Screen):
         Binding("r", "resume", "Resume"),
         Binding("d", "delete", "Delete"),
         Binding("w", "next_waiting", "Next waiting"),
+        Binding("o", "open", "Open file"),
         Binding("g", "graph", "Graph in browser"),
         Binding("t", "timeline", "Graph / timeline"),
     ]
@@ -464,6 +465,8 @@ class RunScreen(Screen):
             keys.append("[ ] round")
         if self.expandable():
             keys.append("enter collapse" if self.expanded else "enter expand")
+        if self.tab_files():
+            keys.append("o open")
         if status == "waiting":
             keys.append("a answer")
         if (resume := resume_key(status)) is not None:
@@ -636,17 +639,33 @@ class RunScreen(Screen):
         graph_view.write_page(page, mermaid, f"{self.row.alias or self.run_id}")
         self.open_page(page)
 
-    @work(thread=True)
     def open_page(self, page: Path) -> None:
-        opener = graph_view.opener_command(self.config)
-        try:
-            result = subprocess.run(
-                [opener, str(page)], capture_output=True, text=True, stdin=subprocess.DEVNULL
-            )
-        except OSError as exc:
-            self.app.call_from_thread(self.notify, f"{opener} failed: {exc}", severity="error")
-            return
-        if result.returncode != 0:
-            self.app.call_from_thread(
-                self.notify, f"{opener} failed: {result.stderr.strip()}", severity="error"
-            )
+        self.app.run_opener([graph_view.opener_command(self.config), str(page)])
+
+    def action_open(self) -> None:
+        if files := self.tab_files():
+            self.app.pick_file_to_open(files)
+
+    def tab_files(self) -> list[tuple[str, Path]]:
+        """What the `o` key offers: the files the current tab lists, as (label, path)."""
+        tab = self.tab()
+        if tab not in ("files", "gate"):
+            return []
+        if self.node == RUN_ENTRY:
+            return self.sized(artifact_files(self.run_dir)) if tab == "files" else []
+        task_id, _, _ = self.execution()
+        if task_id is None:
+            return []
+        if tab == "gate":
+            if (
+                open_gate(self.steps, self.row.status) != task_id
+                or self.gate_payload is None
+                or self.gate_payload[0] != task_id
+            ):
+                return []
+            return gate_files(self.gate_payload[1], self.run_dir)
+        writes = self.node_writes_for(task_id)
+        return self.sized(files_written(writes, self.run_dir)) if writes else []
+
+    def sized(self, files: list[tuple[str, int]]) -> list[tuple[str, Path]]:
+        return [(f"{p:<50} {_size(n)}", self.run_dir / p) for p, n in files]

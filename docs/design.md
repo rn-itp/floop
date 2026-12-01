@@ -232,7 +232,7 @@ each action starts a floop command (`gate_form.respond_argv`/`resume_argv`/`dele
 `FLOOP_HOME` set to its home, in a thread, reporting how it ended as a notification. It never
 runs a flow, so closing it or a bug in it never touches a run. A failed database read (a
 `sqlite3.Error`) does not stop it: it says once that the data shown is stale and goes on reading;
-a missing opener (`g`) or editor (`ctrl+e`) is a notification too.
+a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
 - Overview tabs (`←`/`→`): **Needs attention** (waiting, running, failed, dead, asleep; that
   order, then oldest update first; no age filter) and **All runs** (filters flow, status, age
   `1d`/`7d`/`30d`/`all` on the update time, default `7d`; sort by updated, created, alias,
@@ -311,6 +311,17 @@ a missing opener (`g`) or editor (`ctrl+e`) is a notification too.
   closes), `w` shows the next waiting run, `g` writes `<home>/graphs/<run>.html` with the flow's
   Mermaid graph and the selected node highlighted (`classDef current`) and opens it with the
   opener of `graph --open`.
+- `o` opens a file of the tab: the run entry's `files` tab, a node's `files` tab, or the `gate`
+  tab of the open gate (its artifacts, pages first). A picker popup (`FilePickerScreen`, an
+  `OptionList`, also for one file) lists the files as the tab shows them; `enter` opens, `esc`
+  closes. The pure `file_open.open_command` decides: text suffixes (`.md .mdx .txt .patch .diff
+  .log .json .jsonl .toml .yaml .yml .py .sh`, any case, or none) go to `$VISUAL`/`$EDITOR`/`vi`
+  with the TUI suspended, read-only (`-R` for `vi`, `vim`, `nvim`, `view`; any other editor gets
+  a `0444` copy in a temp folder, as an artifact is write-once); everything else to the opener in
+  a thread (`App.run_opener`, shared with `g`). A missing file, a missing editor or a failing
+  opener is a notification. `o open` is in the keys line only when the tab has files. In the
+  gate answer form `ctrl+o` opens the same picker with the gate's artifacts (hint shown only
+  when there are any).
 - `Z` (sleep every running run) and `W` (wake every asleep one) ask in the usual popup, then
   open one screen (`src/floop/tui/sleep_screen.py`) that starts `floop sleep` / `floop wake` in
   its own session (output discarded: leaving the screen or quitting the TUI does not stop it)

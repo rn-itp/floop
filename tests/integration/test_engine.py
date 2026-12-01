@@ -54,7 +54,10 @@ def test_runs_to_gate(config):
     run_id, outcome = start_toy(config)
     assert outcome.status == "waiting"
     assert outcome.gate["message"] == "Toy flow at round 2."
-    assert outcome.gate["artifacts"] == {"last": "artifacts/count-r2.txt"}
+    assert outcome.gate["artifacts"] == {
+        "last": "artifacts/count-r2.txt",
+        "page": "artifacts/page-r2.html",
+    }
     assert outcome.gate["schema"] == "HumanCheck"
     artifact = config.home / "runs" / run_id / "artifacts" / "count-r2.txt"
     assert artifact.read_text() == "2"
@@ -397,7 +400,10 @@ def test_waiting_gate_returns_the_payload_and_the_schema(config):
     run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
     payload, schema = waiting_gate(config, run)
     assert payload["message"] == "Toy flow at round 2."
-    assert payload["artifacts"] == {"last": "artifacts/count-r2.txt"}
+    assert payload["artifacts"] == {
+        "last": "artifacts/count-r2.txt",
+        "page": "artifacts/page-r2.html",
+    }
     assert payload["schema"] == "HumanCheck"
     assert schema.__name__ == "HumanCheck"
     assert set(schema.model_fields) == {"decision", "note"}
