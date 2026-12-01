@@ -39,11 +39,11 @@ from floop.overview import (
     resume_key,
     short_duration,
     sort_rows,
-    status_text,
     summarise,
     title_parts,
 )
 from floop.run_status import run_display_status
+from floop.tui.flow_graphs import FlowGraphs
 from floop.tui.logo_view import LogoView
 from floop.tui.popups import (
     ALL,
@@ -55,19 +55,19 @@ from floop.tui.popups import (
 )
 from floop.tui.run_screen import RunScreen
 from floop.tui.sleep_screen import SleepScreen
-from floop.tui.styles import PUPIL, STATUS_STYLES, THEME
+from floop.tui.styles import PUPIL, STATUS_STYLES, THEME, styled_track
 
 REFRESH_S = 1.0
 COLUMNS = (
-    ("alias", "ALIAS"),
-    ("flow", "FLOW"),
-    ("status", "STATUS"),
-    ("node", "NODE"),
-    ("created", "CREATED"),
-    ("updated", "UPDATED"),
-    ("rnd", "RND"),
-    ("time", "TIME"),
-    ("cost", "COST"),
+    ("alias", "alias"),
+    ("flow", "flow"),
+    ("status", "status"),
+    ("node", "node"),
+    ("created", "created"),
+    ("updated", "updated"),
+    ("rnd", "↺"),
+    ("time", "time"),
+    ("cost", "$"),
 )
 RIGHT_ALIGNED = ("updated", "rnd", "time", "cost")
 # All runs' age filter: label → seconds (None: any age). The summary strip covers the same period.
@@ -101,7 +101,7 @@ def cells(row: OverviewRow, now: float) -> tuple[Text, ...]:
     return (
         name_cell(row),
         Text(row.flow),
-        Text(status_text(row.status), style=STATUS_STYLES.get(row.status, "")),
+        styled_track(row.marks, row.status),
         Text(row.node),
         Text(created_text(row.created_at)),
         right(ago(now - row.updated_at)),
@@ -232,6 +232,7 @@ class FloopApp(App):
         self.steps: dict = {}
         self.calls: dict = {}
         self.shown: dict[str, tuple[Text, ...]] = {}
+        self.graphs = FlowGraphs()
         self.stale = False
         """A database read failed; the data shown is from before it."""
 
@@ -283,7 +284,7 @@ class FloopApp(App):
         now = time.time()
         try:
             self.rows, self.steps, self.calls = load_rows(
-                self.conn, now, lambda r: run_display_status(r, now)
+                self.conn, now, lambda r: run_display_status(r, now), self.graphs
             )
         except sqlite3.Error as exc:
             self.database_failed(exc)

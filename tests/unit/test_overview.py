@@ -26,6 +26,7 @@ from floop.overview import (
     title_parts,
     title_text,
 )
+from floop.run_graph import GraphEdge
 
 pytestmark = pytest.mark.unit
 
@@ -175,6 +176,25 @@ def test_cost_sums_known_costs():
 
 def test_cost_is_none_when_no_call_has_one():
     assert build_row(run(), "done", [], [call(1, 0, 1, None)], NOW).cost is None
+
+
+def test_track_marks_come_from_the_given_graph():
+    graph = (
+        ["__start__", "start", "implement", "review", "__end__"],
+        [
+            GraphEdge("__start__", "start", False),
+            GraphEdge("start", "implement", False),
+            GraphEdge("implement", "review", False),
+            GraphEdge("review", "__end__", False),
+        ],
+    )
+    steps = [step(1, "start", 0.0, 1.0), step(2, "implement", NOW - 5, None, "running")]
+    assert build_row(run(), "running", steps, [], NOW, graph).marks == ("✓", "▶", "·")
+
+
+def test_track_marks_without_a_graph_are_the_nodes_the_run_went_through():
+    steps = [step(1, "start", 0.0, 1.0), step(2, "implement", 1.0, 2.0, "failed")]
+    assert build_row(run(), "failed", steps, [], NOW).marks == ("✓", "✗")
 
 
 # needs_attention, filter_rows, sort_rows, title_counts

@@ -2,8 +2,10 @@
 # ABOUTME: FLOOP_HOME with toy runs: tabs, counts, search, next waiting, answer, resume, delete.
 
 import pytest
+from rich.color import Color
 
 from floop import db
+from floop.tui import styles
 from floop.tui.app import FloopApp
 
 from .cli_support import run_id_of
@@ -93,7 +95,32 @@ def test_rows_show_alias_status_and_node(ff_home, runs):
     async def steps(pilot):
         table = app.screen.query_one("#runs")
         cells = [str(c) for c in table.get_row(runs["waiting"])]
-        assert cells[:4] == ["gate-me", "toy", "● waiting", "human_check"]
+        assert cells[:4] == ["gate-me", "toy", "✓─✓─●", "human_check"]
+
+    drive(app, steps)
+
+
+def test_headers_are_lowercase_with_symbols_and_a_done_run_is_all_done(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("right")
+        table = app.screen.query_one("#runs")
+        headers = " ".join(str(c.label) for c in table.ordered_columns)
+        assert headers == "alias flow status node created updated ↺ time $"
+        status = table.get_row(runs["done"])[2]
+        assert status.plain == "✓─✓─✓"
+        assert {str(s.style) for s in status.spans if status.plain[s.start] == "✓"} == {styles.DONE}
+
+    drive(app, steps)
+
+
+def test_the_selected_row_is_purple(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        cursor = app.screen.query_one("#runs").get_component_rich_style("datatable--cursor")
+        assert cursor.bgcolor == Color.parse(styles.SELECTED_ROW)
 
     drive(app, steps)
 

@@ -254,11 +254,17 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   `1d`/`7d`/`30d`/`all` on the update time, default `7d`; sort by updated, created, alias,
   flow, status, cost or time; search over alias, run id, flow and node). Search applies to both tabs, the filters to
   All runs only.
-- Columns ALIAS (a run without one: its id without the `<flow>-` prefix, dimmed) FLOW STATUS NODE
-  (the last step's node; for a running run with that step open, `node 1m12`) CREATED UPDATED RND
-  (the most executions, i.e. distinct task ids, of any one node) TIME (the steps' durations,
-  `waiting` rows left out; an open step counts only while the run is running) COST (the calls'
-  `cost_usd`, `-` without any).
+- Columns, headers lowercase: `alias` (a run without one: its id without the `<flow>-` prefix,
+  dimmed) `flow` `status` (the run's progress track, `progress.track_marks`, coloured by
+  `styles.styled_track`: `✓` done colour, the run status's mark in its status style, `·` and the
+  connectors after a mark that is not `✓` dim line colour, connectors after `✓` line colour; the
+  status filter and sort use the run status) `node` (the last step's node; for a running run with
+  that step open, `node 1m12`) `created` `updated` `↺` (rounds: the most executions, i.e.
+  distinct task ids, of any one node) `time` (the steps' durations, `waiting` rows left out; an
+  open step counts only while the run is running) `$` (the calls' `cost_usd`, `-` without any).
+  The track needs each run's flow graph: the TUI loads each flow (name, folder) once per session
+  (`tui.flow_graphs.FlowGraphs`) and remembers a flow that cannot load; such a run's track has
+  the nodes it went through, in step order (`overview.step_order_graph`).
 - Cells are updated in place, keyed by run id; the table is rebuilt only when its rows or their
   order change, keeping the cursor on the same run. The overview is not read while another screen
   (a run, a popup) is on top; it is read again as soon as it shows.
