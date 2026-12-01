@@ -196,8 +196,9 @@ class RunScreen(Screen):
             spec = load_flow(run.flow, run.flow_dir)
             drawn = spec.build(FlowContext(None, None, None)).compile().get_graph()
             self.mermaid = graph_view.mermaid_text(drawn)
+            graph = flow_graph(spec)
             self.graph_loaded = True
-            return flow_graph(spec)
+            return graph
         except Exception:  # any broken flow still shows the steps it ran
             steps = db.list_steps(self.conn, self.run_id)
             return step_order_graph(steps)

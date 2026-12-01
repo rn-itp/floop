@@ -1,7 +1,9 @@
 # ABOUTME: E2E tests for `floop tui`'s run screen, driven by Textual's headless pilot on a real
 # ABOUTME: FLOOP_HOME with toy runs: the graph, a node's tabs and rounds, live logs, actions.
 import asyncio
+import shutil
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -98,6 +100,46 @@ def test_the_header_shows_the_runs_track_at_its_right_end(ff_home, waiting):
 def test_the_track_of_a_flow_that_cannot_load_follows_new_steps(ff_home, waiting):
     conn = db.open_db(ff_home / "factory.db")
     conn.execute("UPDATE runs SET flow_dir = ? WHERE id = ?", (str(ff_home / "gone"), waiting))
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        track = app.screen.query_one("#header-track")
+        before = len(track.content.plain)
+        db.step_started(conn, waiting, "extra")
+        await wait_until(pilot, lambda: len(track.content.plain) > before)
+
+    try:
+        drive(app, steps)
+    finally:
+        conn.close()
+
+
+SECOND_BUILD_FAILS = """
+
+_build = build
+_builds = 0
+
+
+def build(ctx):
+    global _builds
+    _builds += 1
+    if _builds > 1:
+        raise RuntimeError("second build")
+    return _build(ctx)
+"""
+
+
+def test_the_track_follows_new_steps_when_the_flow_graph_fails_after_the_drawing(
+    ff_home, waiting, tmp_path
+):
+    # The run screen builds the flow twice: once to draw it, once for its graph.
+    flow_dir = tmp_path / "toy_second_build_fails"
+    shutil.copytree(Path(__file__).parents[2] / "flows" / "toy", flow_dir)
+    with (flow_dir / "flow.py").open("a") as source:
+        source.write(SECOND_BUILD_FAILS)
+    conn = db.open_db(ff_home / "factory.db")
+    conn.execute("UPDATE runs SET flow_dir = ? WHERE id = ?", (str(flow_dir), waiting))
     app = make_app(ff_home)
 
     async def steps(pilot):
