@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from floop.file_open import open_command
+from floop.file_open import gate_files, open_command
 
 pytestmark = pytest.mark.unit
 
@@ -44,3 +44,17 @@ def test_an_editor_with_arguments_keeps_them():
     cmd = open_command(Path("/r/a.md"), "open", ["code", "--wait"])
     assert cmd.argv == ["code", "--wait", "/r/a.md"]
     assert cmd.read_only_copy
+
+
+def test_gate_files_lists_pages_first_keeping_the_rest_in_order():
+    payload = {"artifacts": {"diff": "a/x.patch", "plan": "a/plan.HTML", "log": "a/y.log"}}
+    files = gate_files(payload, Path("/run"))
+    assert files == [
+        ("plan: a/plan.HTML", Path("/run/a/plan.HTML")),
+        ("diff: a/x.patch", Path("/run/a/x.patch")),
+        ("log: a/y.log", Path("/run/a/y.log")),
+    ]
+
+
+def test_gate_files_without_artifacts_is_empty():
+    assert gate_files({"message": "m"}, Path("/run")) == []

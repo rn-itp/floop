@@ -178,3 +178,37 @@ def test_o_opens_a_text_artifact_in_another_editor_as_a_read_only_copy(ff, ff_ho
     assert seen.with_name("seen.mode").read_text() == "0o444"
     assert original.read_text() == "1"
     assert oct(original.stat().st_mode & 0o777) != "0o444"
+
+
+def test_o_with_a_missing_editor_says_so_and_keeps_the_tui_running(ff, ff_home):
+    run_id_of(ff("run", "toy", "--rounds", "1", "--alias", "no-editor-o"))
+    env = {
+        **os.environ,
+        "FLOOP_HOME": str(ff_home),
+        "VISUAL": "/no/such/editor",
+        "TERM": "xterm-256color",
+        "COLUMNS": "130",
+        "LINES": "34",
+    }
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execve(sys.executable, [sys.executable, "-m", "floop.cli", "tui"], env)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 34, 130, 0, 0))
+    try:
+        read_for(fd, 4)
+        os.write(fd, b"\r")  # the run screen, gate tab
+        read_for(fd, 3)
+        os.write(fd, b"o")
+        read_for(fd, 1)
+        os.write(fd, b"\x1b[B")  # the text artifact
+        read_for(fd, 1)
+        os.write(fd, b"\r")
+        screen = read_for(fd, 3).decode(errors="replace")
+        assert "cannot start the editor /no/such/editor" in screen.replace("\x1b", "")
+        assert os.waitpid(pid, os.WNOHANG) == (0, 0), "the TUI exited"
+    finally:
+        try:
+            os.kill(pid, 9)
+        except ProcessLookupError:
+            pass
+        os.waitpid(pid, 0)
