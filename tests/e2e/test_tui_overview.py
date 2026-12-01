@@ -34,6 +34,15 @@ def runs(ff):
     return {"waiting": waiting, "done": done, "failed": failed}
 
 
+def test_the_app_uses_the_floop_theme(ff_home):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        assert app.theme == "floop"
+
+    drive(app, steps)
+
+
 def test_needs_attention_lists_waiting_and_failed_but_not_done(ff_home, runs):
     app = make_app(ff_home)
 

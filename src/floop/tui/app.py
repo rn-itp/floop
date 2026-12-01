@@ -55,7 +55,7 @@ from floop.tui.popups import (
 )
 from floop.tui.run_screen import RunScreen
 from floop.tui.sleep_screen import SleepScreen
-from floop.tui.styles import STATUS_STYLES
+from floop.tui.styles import PUPIL, STATUS_STYLES, THEME
 
 REFRESH_S = 1.0
 COLUMNS = (
@@ -154,28 +154,31 @@ class FloopApp(App):
     #logo { margin: 0 1; }
     #counts { dock: right; width: auto; padding: 0 1; }
     #tabline { width: auto; padding: 0 1; }
+    #runs > .datatable--cursor, #runs:focus > .datatable--cursor {
+        background: $selected-row; color: $foreground; text-style: none;
+    }
     #filters { width: 1fr; text-align: right; padding: 0 1; color: $text-muted; }
     #search { display: none; }
     #search.shown { display: block; }
     #runs-area { height: 1fr; layers: base top; }
-    #runs { layer: base; height: 1fr; border: round $primary-darken-2; }
+    #runs { layer: base; height: 1fr; border: round $line-dim; }
     #empty {
         layer: top; display: none; width: 100%; height: 100%; align: center middle;
-        background: $background; border: round $primary-darken-2;
+        background: $background; border: round $line-dim;
     }
     #empty.shown { display: block; }
     #empty-box { width: auto; height: auto; align-horizontal: center; }
     #empty-hint { width: auto; color: $text-muted; margin-top: 1; }
-    #summary { height: 4; border: round $primary-darken-2; padding: 0 1; }
+    #summary { height: 4; border: round $line-dim; padding: 0 1; }
     #keys { height: 1; color: $text-muted; padding: 0 1; }
     ModalScreen { align: center middle; }
     #run-top { height: 1; background: $panel; }
     #header { width: 1fr; text-style: bold; padding: 0 1; }
     #header-keys { width: auto; color: $text-muted; padding: 0 1; }
     #run-body { height: 1fr; }
-    #graph, #timeline { width: 42; height: 1fr; border: round $primary-darken-2; }
-    #graph:focus, #timeline:focus { border: round $primary; }
-    #panel { width: 1fr; height: 1fr; border: round $primary-darken-2; padding: 0 1; }
+    #graph, #timeline { width: 42; height: 1fr; border: round $line-dim; }
+    #graph:focus, #timeline:focus { border: round $focus-border; }
+    #panel { width: 1fr; height: 1fr; border: round $line-dim; padding: 0 1; }
     #tabs { height: 1; }
     #title { height: 1; margin-bottom: 1; color: $text-muted; }
     #content {
@@ -184,7 +187,7 @@ class FloopApp(App):
     }
     #panel { background: $surface; }
     #run-keys { height: 1; color: $text-muted; padding: 0 1; }
-    #sleep-body { height: 1fr; border: round $primary-darken-2; padding: 1 2; }
+    #sleep-body { height: 1fr; border: round $line-dim; padding: 1 2; }
     #sleep-runs { height: auto; margin-bottom: 1; }
     #sleep-progress { margin-bottom: 1; }
     #sleep-end { text-style: bold; }
@@ -219,6 +222,8 @@ class FloopApp(App):
 
     def __init__(self, config: Config) -> None:
         super().__init__()
+        self.register_theme(THEME)
+        self.theme = THEME.name
         self.config = config
         self.conn = db.open_db(engine.db_path(config))
         self.tab = ATTENTION
@@ -320,9 +325,14 @@ class FloopApp(App):
         attention = len(needs_attention(self.rows))
         all_runs = len(filter_rows(self.rows, None, None, AGES[self.filters.age], "", now))
         names = (f"Needs attention ({attention})", f"All runs ({all_runs})")
-        tabline = "   ".join(
-            f"[ {name} ]" if i == self.tab else f"  {name}  " for i, name in enumerate(names)
-        )
+        tabline = Text()
+        for i, name in enumerate(names):
+            if i:
+                tabline.append("   ")
+            if i == self.tab:
+                tabline.append(f"[ {name} ]", style=f"bold underline {PUPIL}")
+            else:
+                tabline.append(f"  {name}  ")
         self.query_one("#tabline", Static).update(tabline)
         self.query_one("#filters", Static).update(self.filter_text())
         self.render_summary(now)

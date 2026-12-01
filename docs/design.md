@@ -234,6 +234,9 @@ each action starts a floop command (`gate_form.respond_argv`/`resume_argv`/`dele
 runs a flow, so closing it or a bug in it never touches a run. A failed database read (a
 `sqlite3.Error`) does not stop it: it says once that the data shown is stale and goes on reading;
 a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
+- Theme (`tui/styles.py`): one palette, taken from the logo (line turquoise, pupil purple); `FloopApp`
+  registers it as the Textual theme `floop`. Purple means "needs you": waiting runs, the selected
+  row, the active tab. Status colours (`STATUS_STYLES`) follow the palette.
 - Logo (`src/floop/logo.py`, pure data and functions; `tui/logo_view.py` widget): lowercase `floop`
   in box-drawing characters whose joined `oo` are goggles with eyes (lines turquoise, pupils
   purple). The title bar is 3 rows with the mini logo, animated by the frame list (one timer,
