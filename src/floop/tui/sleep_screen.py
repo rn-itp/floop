@@ -15,8 +15,10 @@ from textual.widgets import ProgressBar, Static
 
 from floop import db, sleep_wake
 from floop.gate_form import sleep_argv, wake_argv
+from floop.logo import Eye
 from floop.overview import status_text
 from floop.run_status import run_display_status
+from floop.tui.logo_view import LogoView
 from floop.tui.styles import STATUS_STYLES
 
 REFRESH_S = 0.5
@@ -42,9 +44,15 @@ class SleepScreen(Screen):
             yield Static(TITLES[self.kind], id="header")
             yield Static("esc back", id="header-keys")
         with Vertical(id="sleep-body"):
+            yield LogoView("full", eyes=self.eyes(settled=False), id="sleep-logo")
             yield Static(id="sleep-runs")
             yield ProgressBar(total=len(self.run_ids), show_eta=False, id="sleep-progress")
             yield Static(id="sleep-end")
+
+    def eyes(self, settled: bool) -> tuple[Eye, Eye]:
+        """Open (centre) while runs go to sleep or after they woke; shut once asleep."""
+        shut = settled == (self.kind == "sleep")
+        return ("shut", "shut") if shut else ("centre", "centre")
 
     def on_mount(self) -> None:
         conn = self.app.conn
@@ -93,6 +101,7 @@ class SleepScreen(Screen):
             lines.append(f"{status_text(status):<12}", style=STATUS_STYLES.get(status, ""))
             lines.append(f" {ref:<28} {flow}{note}")
         self.query_one("#sleep-runs", Static).update(lines)
+        self.query_one("#sleep-logo", LogoView).set_eyes(*self.eyes(settled == len(self.run_ids)))
         self.query_one("#sleep-progress", ProgressBar).update(progress=settled)
         end = self.query_one("#sleep-end", Static)
         exit_code = None if self.proc is None else self.proc.poll()

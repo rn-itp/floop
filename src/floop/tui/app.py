@@ -15,7 +15,7 @@ from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal
+from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import DataTable, Input, Static
 
 from floop import db, deletion, engine, graph_view
@@ -44,6 +44,7 @@ from floop.overview import (
     title_text,
 )
 from floop.run_status import run_display_status
+from floop.tui.logo_view import LogoView
 from floop.tui.popups import (
     ALL,
     AnswerScreen,
@@ -148,15 +149,23 @@ class FloopApp(App):
     TITLE = "floop"
     CSS = """
     Screen { layout: vertical; }
-    #titlebar, #tabbar { height: 1; }
-    #titlebar { background: $panel; }
-    #logo { width: auto; text-style: bold; padding: 0 1; }
+    #tabbar { height: 1; }
+    #titlebar { height: 3; background: $panel; }
+    #logo { margin: 0 1; }
     #counts { width: 1fr; text-align: right; padding: 0 1; }
     #tabline { width: auto; padding: 0 1; }
     #filters { width: 1fr; text-align: right; padding: 0 1; color: $text-muted; }
     #search { display: none; }
     #search.shown { display: block; }
-    #runs { height: 1fr; border: round $primary-darken-2; }
+    #runs-area { height: 1fr; layers: base top; }
+    #runs { layer: base; height: 1fr; border: round $primary-darken-2; }
+    #empty {
+        layer: top; display: none; width: 100%; height: 100%; align: center middle;
+        background: $background; border: round $primary-darken-2;
+    }
+    #empty.shown { display: block; }
+    #empty-box { width: auto; height: auto; align-horizontal: center; }
+    #empty-hint { width: auto; color: $text-muted; margin-top: 1; }
     #summary { height: 4; border: round $primary-darken-2; padding: 0 1; }
     #keys { height: 1; color: $text-muted; padding: 0 1; }
     ModalScreen { align: center middle; }
@@ -223,7 +232,7 @@ class FloopApp(App):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="titlebar"):
-            yield Static("fl∞p", id="logo")
+            yield LogoView("mini", animated=True, id="logo")
             yield Static(id="counts")
         with Horizontal(id="tabbar"):
             yield Static(id="tabline")
@@ -233,7 +242,12 @@ class FloopApp(App):
         for key, label in COLUMNS:
             justify = "right" if key in RIGHT_ALIGNED else "left"
             table.add_column(Text(label, justify=justify), key=key)
-        yield table
+        with Container(id="runs-area"):
+            yield table
+            with Vertical(id="empty"):
+                with Vertical(id="empty-box"):
+                    yield LogoView("full", animated=True, id="empty-logo")
+                    yield Static(Text("no runs yet · floop run <flow>"), id="empty-hint")
         yield Static(id="summary")
         yield Static(id="keys")
 
@@ -300,6 +314,8 @@ class FloopApp(App):
         rows = self.visible(now)
         self.fill_table(rows, now)
         self.query_one("#counts", Static).update(title_text(self.rows))
+        # The logo shows only when there are no runs at all, not when a filter hides them.
+        self.query_one("#empty").set_class(not self.rows, "shown")
         self.query_one("#keys", Static).update(self.keys_text())
         attention = len(needs_attention(self.rows))
         all_runs = len(filter_rows(self.rows, None, None, AGES[self.filters.age], "", now))

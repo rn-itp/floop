@@ -14,6 +14,8 @@ from typing import Annotated, Any, Literal, NoReturn, get_args, get_origin
 
 import typer
 from pydantic import BaseModel
+from rich.console import Console
+from typer.core import TyperGroup
 
 from floop import aliases, db, deletion, detach, engine, graph_view, sleep_wake
 from floop.agents.profile import ProfileError
@@ -27,6 +29,7 @@ from floop.executor import ExecutorError
 from floop.flow_hash import flow_hash
 from floop.gate import AnswerError, parse_set_args, validate_answer
 from floop.listing import format_listing, list_flows
+from floop.logo import logo_text
 from floop.node_state import node_rounds, node_writes
 from floop.overview import node_text
 from floop.run_status import (
@@ -37,7 +40,17 @@ from floop.run_status import (
 )
 from floop.step_rows import format_duration, format_step_rows, merge_gates
 
-app = typer.Typer(no_args_is_help=True, add_completion=False)
+
+class LogoGroup(TyperGroup):
+    """The top-level group: `floop --help` shows the logo above the usage text."""
+
+    def format_help(self, ctx, formatter) -> None:
+        # A Console picks colour like Rich does for the rest of the help (NO_COLOR, not a tty).
+        Console().print(logo_text(), soft_wrap=True, highlight=False)
+        super().format_help(ctx, formatter)
+
+
+app = typer.Typer(cls=LogoGroup, no_args_is_help=True, add_completion=False)
 
 ForceOption = Annotated[bool, typer.Option("--force", help="Continue even if the flow changed")]
 

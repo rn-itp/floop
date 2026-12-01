@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<title>floop</title>
+<rect width="64" height="64" rx="14" fill="#0a0f1c"/>
+<path d="M30,38 V25 a5,5 0 0 0 -5,-5 H11 a5,5 0 0 0 -5,5 V39 a5,5 0 0 0 5,5 H25 a5,5 0 0 0 5,-5 M30,38 H34 M34,38 V25 a5,5 0 0 1 5,-5 H53 a5,5 0 0 1 5,5 V39 a5,5 0 0 1 -5,5 H39 a5,5 0 0 1 -5,-5" fill="none" stroke="#2ee6d6" stroke-width="4"/>
+<circle cx="23" cy="32" r="4.5" fill="#c39bff"/><circle cx="51" cy="32" r="4.5" fill="#c39bff"/>
+</svg>

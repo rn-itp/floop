@@ -41,3 +41,7 @@ test:
 # Lint and format check
 lint:
     uv run ruff check . && uv run ruff format --check .
+
+# Write the logo SVGs (docs/logo/) from src/floop/logo.py
+logo:
+    uv run python -m floop.logo
