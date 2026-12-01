@@ -161,16 +161,17 @@ def title_counts(rows: list[OverviewRow]) -> dict[str, int]:
     }
 
 
-def title_text(rows: list[OverviewRow]) -> str:
-    """The title bar: waiting, running and failed counts, one per line with the numbers
-    right-aligned, plus asleep on the failed line when there is one (the bar has three rows)."""
+def title_parts(rows: list[OverviewRow]) -> list[tuple[str, str]]:
+    """The title bar's parts as (status, text): waiting, running and failed always, asleep only
+    when there is one."""
     counts = title_counts(rows)
-    stacked = ("waiting", "running", "failed")
-    width = len(str(max(counts[s] for s in stacked)))
-    lines = [f"{STATUS_MARKS[s]} {counts[s]:>{width}} {s}" for s in stacked]
-    if counts["asleep"]:
-        lines[-1] += f"  {STATUS_MARKS['asleep']} {counts['asleep']} asleep"
-    return "\n".join(lines)
+    statuses = ("waiting", "running", "failed") + (("asleep",) if counts["asleep"] else ())
+    return [(s, f"{STATUS_MARKS[s]} {counts[s]} {s}") for s in statuses]
+
+
+def title_text(rows: list[OverviewRow]) -> str:
+    """The title bar's text: the parts of `title_parts` on one line, three spaces apart."""
+    return "   ".join(text for _, text in title_parts(rows))
 
 
 @dataclass(frozen=True)

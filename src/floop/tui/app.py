@@ -41,7 +41,7 @@ from floop.overview import (
     sort_rows,
     status_text,
     summarise,
-    title_text,
+    title_parts,
 )
 from floop.run_status import run_display_status
 from floop.tui.logo_view import LogoView
@@ -152,7 +152,7 @@ class FloopApp(App):
     #tabbar { height: 1; }
     #titlebar { height: 3; background: $panel; }
     #logo { margin: 0 1; }
-    #counts { dock: right; width: auto; padding: 0 1; }
+    #counts { dock: right; width: auto; height: 100%; padding: 0 1; content-align: right middle; }
     #tabline { width: auto; padding: 0 1; }
     #runs > .datatable--cursor, #runs:focus > .datatable--cursor {
         background: $selected-row; color: $foreground; text-style: none;
@@ -315,10 +315,18 @@ class FloopApp(App):
         )
         return sort_rows(rows, f.sort, f.descending)
 
+    def counts_text(self) -> Text:
+        """The title bar's counts, each part in its status style."""
+        text = Text()
+        for i, (status, part) in enumerate(title_parts(self.rows)):
+            text.append("   " if i else "")
+            text.append(part, style=STATUS_STYLES[status])
+        return text
+
     def render_all(self, now: float) -> None:
         rows = self.visible(now)
         self.fill_table(rows, now)
-        self.query_one("#counts", Static).update(title_text(self.rows))
+        self.query_one("#counts", Static).update(self.counts_text())
         # The logo shows only when there are no runs at all, not when a filter hides them.
         self.query_one("#empty").set_class(not self.rows, "shown")
         self.query_one("#keys", Static).update(self.keys_text())

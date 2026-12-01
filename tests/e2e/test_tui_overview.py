@@ -51,9 +51,11 @@ def test_needs_attention_lists_waiting_and_failed_but_not_done(ff_home, runs):
         title = str(app.screen.query_one("#counts").content)
         assert "1 waiting" in title and "1 failed" in title and "0 running" in title
         counts = app.screen.query_one("#counts")
-        assert title.count("\n") == 2 and counts.region.height == 3
+        assert "\n" not in title and counts.region.height == 3
         assert counts.region.right == app.screen.region.right
-        assert counts.region.width == max(len(line) for line in title.splitlines()) + 2
+        assert counts.region.width == len(title) + 2
+        assert counts.render_line(1).text.strip() == title
+        assert counts.render_line(0).text.strip() == counts.render_line(2).text.strip() == ""
         tabs = str(app.screen.query_one("#tabline").content)
         assert "Needs attention (2)" in tabs and "All runs (3)" in tabs
 

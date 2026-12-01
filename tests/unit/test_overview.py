@@ -23,6 +23,7 @@ from floop.overview import (
     status_text,
     summarise,
     title_counts,
+    title_parts,
     title_text,
 )
 
@@ -260,18 +261,24 @@ def test_title_counts_puts_dead_with_failed():
     assert title_counts(rows) == {"waiting": 2, "running": 1, "failed": 2, "asleep": 1}
 
 
-def test_title_text_stacks_the_counts_with_the_status_marks():
+def test_title_text_is_one_line_with_the_status_marks():
     rows = [row(status="waiting"), row(status="dead"), row(status="failed")]
-    assert title_text(rows) == "● 1 waiting\n▶ 0 running\n✗ 2 failed"
+    assert title_text(rows) == "● 1 waiting   ▶ 0 running   ✗ 2 failed"
 
 
-def test_title_text_puts_asleep_on_the_failed_line():
-    assert title_text([row(status="asleep")]) == "● 0 waiting\n▶ 0 running\n✗ 0 failed  z 1 asleep"
+def test_title_text_adds_asleep_only_when_there_is_one():
+    assert (
+        title_text([row(status="asleep")]) == "● 0 waiting   ▶ 0 running   ✗ 0 failed   z 1 asleep"
+    )
 
 
-def test_title_text_right_aligns_the_numbers():
-    rows = [row(status="waiting")] * 12 + [row(status="running")]
-    assert title_text(rows) == "● 12 waiting\n▶  1 running\n✗  0 failed"
+def test_title_parts_name_the_status_of_each_part():
+    parts = title_parts([row(status="running")])
+    assert parts == [
+        ("waiting", "● 0 waiting"),
+        ("running", "▶ 1 running"),
+        ("failed", "✗ 0 failed"),
+    ]
 
 
 def test_status_order_is_needs_attention_then_done():
