@@ -6,8 +6,7 @@ from rich.text import Text
 from textual.theme import Theme
 
 from floop.logo import COLOURS
-from floop.overview import STATUS_MARKS
-from floop.progress import CONNECTOR, MAX_CONNECTED, NOT_REACHED
+from floop.progress import CONNECTOR, MAX_CONNECTED, NOT_REACHED, status_mark, track_cells
 
 LINE = COLOURS["dark"]["line"]
 PUPIL = COLOURS["dark"]["pupil"]
@@ -67,11 +66,12 @@ def styled_track(marks: Sequence[str], status: str) -> Text:
     """The track (`progress.track_text`) coloured: the run status's mark in its status style,
     the other marks as `MARK_STYLES` says; a connector after `✓` in the line colour, the others
     dim."""
-    status_mark = STATUS_MARKS.get(status) if status != "done" else None
+    own_mark = status_mark(status)
+    cells = track_cells(list(marks), status)
     text = Text()
-    for i, mark in enumerate(marks):
-        if i and len(marks) <= MAX_CONNECTED:
-            text.append(CONNECTOR, style=LINE if marks[i - 1] == "✓" else LINE_DIM)
-        style = STATUS_STYLES[status] if mark == status_mark else MARK_STYLES.get(mark, "")
+    for i, mark in enumerate(cells):
+        if i and len(cells) <= MAX_CONNECTED:
+            text.append(CONNECTOR, style=LINE if cells[i - 1] == "✓" else LINE_DIM)
+        style = STATUS_STYLES[status] if mark == own_mark else MARK_STYLES.get(mark, "")
         text.append(mark, style=style)
     return text

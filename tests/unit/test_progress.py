@@ -3,7 +3,7 @@
 import pytest
 
 from floop.db import StepRow
-from floop.progress import track_marks, track_order, track_text
+from floop.progress import track_cells, track_marks, track_order, track_text
 from floop.run_graph import GraphEdge
 
 pytestmark = pytest.mark.unit
@@ -202,12 +202,55 @@ def test_parallel_siblings_that_interleave_do_not_go_stale(first, second):
 
 
 def test_text_of_no_marks_is_empty():
-    assert track_text([]) == ""
+    assert track_text([], "running") == ""
 
 
 def test_text_of_six_marks_has_connectors():
-    assert track_text(["✓", "✓", "▶", "·", "·", "·"]) == "✓─✓─▶─·─·─·"
+    assert track_text(["✓", "✓", "▶", "·", "·", "·"], "running") == "✓─✓─▶─·─·─·"
 
 
 def test_text_of_seven_marks_has_no_connectors():
-    assert track_text(["✓", "✓", "✓", "✓", "✓", "✓", "▶"]) == "✓✓✓✓✓✓▶"
+    assert track_text(["✓", "✓", "✓", "✓", "✓", "✓", "▶"], "running") == "✓✓✓✓✓✓▶"
+
+
+def test_twelve_marks_are_twelve_cells():
+    marks = ["✓"] * 5 + ["▶"] + ["·"] * 6
+    assert track_cells(marks, "running") == marks
+
+
+def test_more_than_twelve_marks_go_in_twelve_buckets_earlier_ones_bigger():
+    # 34 marks: ten buckets of 3, then two of 2; each bucket's last mark tells it apart.
+    marks = (["·", "·", "✓"] * 10)[:30] + ["✓", "✓", "✓", "✓"]
+    cells = track_cells(marks, "done")
+    assert len(cells) == 12
+    assert cells == ["·"] * 10 + ["✓", "✓"]
+    assert track_cells(["✓"] * 33 + ["·"], "done") == ["✓"] * 11 + ["·"]
+    assert track_cells(["✓"] * 30 + ["·"] + ["✓"] * 3, "done") == ["✓"] * 10 + ["·", "✓"]
+
+
+def test_the_status_mark_is_always_a_cell():
+    marks = ["✓"] * 19 + ["✗", "▶"] + ["·"] * 13
+    assert track_cells(marks, "running")[6] == "▶"  # the 7th bucket holds ✓ ✗ ▶
+
+
+def test_the_failed_status_mark_wins_its_bucket():
+    assert track_cells(["✓"] * 20 + ["✗"] + ["·"] * 13, "failed")[6] == "✗"
+
+
+def test_failed_wins_over_not_reached_and_done():
+    marks = ["✓"] * 33 + ["·"]
+    marks[3] = "✗"
+    marks[4] = "·"
+    cells = track_cells(marks, "running")
+    assert cells[1] == "✗"
+    assert cells[0] == "✓"
+
+
+def test_not_reached_wins_over_done():
+    marks = ["✓"] * 34
+    marks[0] = "·"
+    assert track_cells(marks, "done")[0] == "·"
+
+
+def test_text_of_a_long_track_is_its_cells_side_by_side():
+    assert track_text(["✓"] * 33 + ["▶"], "running") == "✓" * 11 + "▶"

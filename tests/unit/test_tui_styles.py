@@ -63,6 +63,15 @@ def test_a_long_track_has_no_connectors():
     assert spans(text)[-1] == ("z", styles.STATUS_STYLES["asleep"])
 
 
-@pytest.mark.parametrize("marks", [["✓", "✓", "▶", "·"], ["✓"] * 6 + ["▶"]])
+def test_a_track_over_twelve_marks_styles_its_cells():
+    text = styles.styled_track(["✓"] * 20 + ["▶"] + ["·"] * 13, "running")
+    assert text.plain == "✓" * 6 + "▶" + "·" * 5
+    assert spans(text)[6] == ("▶", styles.STATUS_STYLES["running"])
+    assert spans(text)[7] == ("·", styles.LINE_DIM)
+
+
+@pytest.mark.parametrize(
+    "marks", [["✓", "✓", "▶", "·"], ["✓"] * 6 + ["▶"], ["✓"] * 20 + ["✗", "▶"] + ["·"] * 12]
+)
 def test_a_styled_track_reads_as_the_plain_track(marks):
-    assert styles.styled_track(marks, "running").plain == progress.track_text(marks)
+    assert styles.styled_track(marks, "running").plain == progress.track_text(marks, "running")

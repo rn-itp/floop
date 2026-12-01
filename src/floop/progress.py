@@ -9,6 +9,8 @@ NOT_REACHED = "·"
 CONNECTOR = "─"
 MAX_CONNECTED = 6
 """Tracks with more marks than this are shown without connectors."""
+MAX_CELLS = 12
+"""Tracks with more marks than this show one mark per bucket of marks (`track_cells`)."""
 
 
 def track_order(nodes: list[str], edges: list[GraphEdge]) -> list[str]:
@@ -65,7 +67,7 @@ def track_marks(
     Then, if the run is not done and no node has the status mark, the node of the last step on
     the track (or the first node, with none) gets it."""
     order = track_order(nodes, edges)
-    status_mark = overview.STATUS_MARKS.get(status)
+    own_mark = status_mark(status)
     starts: dict[str, float] = {}
     marks: dict[str, str] = {}
     for node in order:
@@ -82,22 +84,47 @@ def track_marks(
             marks[node] = "✗"
         elif last.status == "done" and last.ended_at is not None:
             marks[node] = "✓"
-        elif status != "done" and status_mark is not None:
-            marks[node] = status_mark
+        elif own_mark is not None:
+            marks[node] = own_mark
         else:
             marks[node] = "●"  # as the run screen marks an open step
     ancestors = _ancestors(nodes, edges)
     for node in starts:
         if _stale(node, starts, ancestors):
             marks[node] = NOT_REACHED
-    if status != "done" and status_mark is not None and status_mark not in marks.values():
+    if own_mark is not None and own_mark not in marks.values():
         on_track = [s for s in sorted(steps, key=lambda s: s.seq) if s.node in marks]
         last_node = on_track[-1].node if on_track else (order[0] if order else None)
         if last_node is not None:
-            marks[last_node] = status_mark
+            marks[last_node] = own_mark
     return [marks[n] for n in order]
 
 
-def track_text(marks: list[str]) -> str:
-    """The marks joined by `─`, or side by side when there are more than six."""
-    return (CONNECTOR if len(marks) <= MAX_CONNECTED else "").join(marks)
+def status_mark(status: str) -> str | None:
+    """The mark the run status gives its track (`overview.STATUS_MARKS`); none for a done run."""
+    return overview.STATUS_MARKS.get(status) if status != "done" else None
+
+
+def track_cells(marks: list[str], status: str) -> list[str]:
+    """The marks, or with more than `MAX_CELLS`, one mark per bucket: the marks split in order
+    into `MAX_CELLS` buckets as even as possible (earlier buckets get the extra mark), each shown
+    by its most important mark: the run status's mark, then `✗`, then any other mark but `·` and
+    `✓`, then `·`, then `✓`."""
+    if len(marks) <= MAX_CELLS:
+        return list(marks)
+    ranks = {status_mark(status): 0, "✗": 1, NOT_REACHED: 3, "✓": 4}
+    size, extra = divmod(len(marks), MAX_CELLS)
+    cells = []
+    start = 0
+    for i in range(MAX_CELLS):
+        end = start + size + (1 if i < extra else 0)
+        cells.append(min(marks[start:end], key=lambda m: ranks.get(m, 2)))
+        start = end
+    return cells
+
+
+def track_text(marks: list[str], status: str) -> str:
+    """The track's cells (`track_cells`) joined by `─`, or side by side when there are more than
+    six."""
+    cells = track_cells(marks, status)
+    return (CONNECTOR if len(cells) <= MAX_CONNECTED else "").join(cells)

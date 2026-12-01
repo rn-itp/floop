@@ -286,8 +286,11 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   went on to its exit, or to another branch), so the node keeps its mark. Siblings of a fan-out
   are not ancestors of each other. If the run
   is not done and no node has the status mark, the node of the last step on the track (the
-  first node, with none) gets it. `track_text`: up to 6 marks joined by `─` (`✓─✓─▶─·─·─·`),
-  more side by side.
+  first node, with none) gets it. `track_text`: the track's cells (`track_cells`), up to 6 joined by
+  `─` (`✓─✓─▶─·─·─·`), more side by side. At most 12 cells: with more marks, `track_cells`
+  splits them in order into 12 buckets as even as possible (earlier buckets get the extra mark)
+  and shows each bucket's most important mark: the run status's mark (`progress.status_mark`),
+  then `✗`, then `·` if any, then `✓`. `styles.styled_track` styles the same cells.
 - `a` answers a waiting run: `engine.waiting_gate` gives the payload and the schema;
   `gate_form.form_fields` makes `Literal` fields radio buttons (the default, else the first,
   selected) and the others text inputs (`ctrl+e`: `$VISUAL`, else `$EDITOR`, else `vi`, named in the form's hint; a priority key, as a text input binds `ctrl+e` itself; newlines shown as `⏎`).
