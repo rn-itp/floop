@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<!-- ABOUTME: The shape of a real two-repo flow (a library and a BFF that depends on it): one graph
+     ABOUTME: from ticket to two pull requests, with made-up names, plus a short note per phase. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>floop · A two-repo flow</title>
+<style>
+:root {
+  --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #6b6560; --line: #d6d3d1;
+  --soft: #f1efed; --accent: #2563eb; --accent-soft: #dbe7fd; --agent: #7c3aed;
+  --agent-soft: #ede5fd; --human: #c2410c; --human-soft: #fde8dc; --ok: #15803d; --ok-soft: #dcf3e3;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161514; --panel: #1f1d1c; --ink: #ecebea; --muted: #a29d98; --line: #3a3735;
+    --soft: #282624; --accent: #6b9bf7; --accent-soft: #1d2b47; --agent: #a78bfa;
+    --agent-soft: #2c2342; --human: #f08a55; --human-soft: #3d2618; --ok: #4ade80; --ok-soft: #173322;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 1160px; margin: 0 auto; padding: 48px 24px 80px; }
+a.back { color: var(--accent); text-decoration: none; font-size: 14px; }
+h1 { font-size: 36px; margin: 8px 0 8px; letter-spacing: -0.02em; }
+p.lead { font-size: 18px; color: var(--muted); max-width: 820px; margin: 0 0 24px; }
+code { font-family: var(--mono); font-size: 0.9em; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 14px; font-size: 14px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { width: 22px; height: 14px; border-radius: 4px; border: 1.5px solid var(--line); background: var(--soft); }
+.legend i.agent { background: var(--agent-soft); border-color: var(--agent); }
+.legend i.human { background: var(--human-soft); border-color: var(--human); }
+.legend i.out { background: var(--ok-soft); border-color: var(--ok); }
+.legend i.loop { height: 0; border: 0; border-top: 2px dashed var(--agent); border-radius: 0; background: none; }
+.legend i.alt { height: 0; border: 0; border-top: 2px dashed var(--muted); border-radius: 0; background: none; }
+.graph { padding: 16px; }
+.graph svg { width: 100%; height: auto; display: block; }
+.band { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; }
+.side { fill: none; stroke: var(--human); stroke-width: 1.4; stroke-dasharray: 6 5; }
+.bt { font: 700 13px -apple-system, sans-serif; fill: var(--accent); letter-spacing: .04em; }
+.box { fill: var(--soft); stroke: var(--line); stroke-width: 1.5; }
+.box.agent { fill: var(--agent-soft); stroke: var(--agent); }
+.box.human { fill: var(--human-soft); stroke: var(--human); }
+.box.out { fill: var(--ok-soft); stroke: var(--ok); }
+.box.hub { fill: var(--accent-soft); stroke: var(--accent); }
+.t { font: 600 13px var(--mono); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+.ts { font: 12px -apple-system, sans-serif; fill: var(--muted); text-anchor: middle; }
+.tl { font: 12px -apple-system, sans-serif; fill: var(--muted); }
+.rt { font: 600 12.5px var(--mono); fill: var(--ink); }
+.e { fill: none; stroke: var(--muted); stroke-width: 1.6; marker-end: url(#a); }
+.alt { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-dasharray: 4 4; marker-end: url(#a); }
+.loop { fill: none; stroke: var(--agent); stroke-width: 1.6; stroke-dasharray: 5 4; marker-end: url(#aa); }
+.back { fill: none; stroke: var(--human); stroke-width: 1.6; stroke-dasharray: 5 4; marker-end: url(#ah); }
+.phases { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 24px; }
+@media (max-width: 760px) { .phases { grid-template-columns: 1fr; } }
+.phase { padding: 18px 22px; }
+.phase .n { font: 600 12px var(--mono); color: var(--accent); }
+.phase h2 { margin: 2px 0 8px; font-size: 19px; }
+.phase ul { margin: 0; padding-left: 20px; color: var(--muted); font-size: 15px; }
+.phase li { margin: 3px 0; }
+.note { margin-top: 24px; padding: 16px 22px; font-size: 14.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<a class="back" href="index.html">← floop explainers</a>
+<h1>A two-repo flow</h1>
+<p class="lead">One ticket, two repos: a library (<code>shared-lib</code>) and a BFF (backend for frontend) that depends on it
+(<code>bff</code>). The flow plans the change across both, builds and reviews each repo in its own
+loop, checks them together, and opens one pull request per repo. You decide at two gates.</p>
+
+<div class="legend">
+  <span><i></i>step (code, no agent)</span>
+  <span><i class="agent"></i>agent call</span>
+  <span><i class="human"></i>your gate</span>
+  <span><i class="out"></i>result</span>
+  <span><i class="loop"></i>agent loop</span>
+  <span><i class="alt"></i>one of these</span>
+</div>
+
+<section class="card graph">
+<svg viewBox="0 0 1100 935" role="img" aria-label="Plan, gate 1, a build loop per repo, a cross check, gate 2, push and two pull requests; a help gate for any stuck loop">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+    <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--agent)"/></marker>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--human)"/></marker>
+  </defs>
+  <!-- the bands first, so every arrow is drawn on top of them -->
+  <rect class="band" x="10" y="12" width="860" height="203" rx="14"/>
+  <rect class="band" x="10" y="235" width="860" height="375" rx="14"/>
+  <rect class="band" x="10" y="630" width="860" height="130" rx="14"/>
+  <rect class="band" x="10" y="790" width="860" height="132" rx="14"/>
+  <rect class="side" x="890" y="235" width="200" height="525" rx="14"/>
+
+  <!-- 1 · Plan -->
+  <text class="bt" x="28" y="38">1 · PLAN</text>
+  <rect class="box" x="150" y="58" width="110" height="44" rx="9"/><text class="t" x="205" y="80">setup</text>
+  <text class="ts" x="205" y="118">a worktree per repo</text>
+  <path class="e" d="M260,80 L288,80"/>
+  <rect class="box" x="290" y="58" width="110" height="44" rx="9"/><text class="t" x="345" y="80">read inputs</text>
+  <text class="ts" x="345" y="118">ticket + API spec</text>
+  <path class="e" d="M400,80 L428,80"/>
+  <rect class="box agent" x="430" y="58" width="110" height="44" rx="9"/><text class="t" x="485" y="80">planner</text>
+  <path class="e" d="M540,80 L568,80"/>
+  <rect class="box" x="570" y="58" width="110" height="44" rx="9"/><text class="t" x="625" y="80">plan check</text>
+  <path class="loop" d="M625,58 C625,32 485,32 485,56"/>
+  <text class="ts" x="555" y="28">errors: fix the page</text>
+  <path class="e" d="M680,80 L708,80"/>
+  <rect class="box" x="710" y="58" width="110" height="44" rx="9"/><text class="t" x="765" y="80">plan page</text>
+  <text class="ts" x="765" y="118">HTML, diagrams first</text>
+  <path class="e" d="M765,124 L765,148"/>
+  <rect class="box human" x="710" y="150" width="110" height="44" rx="9"/><text class="t" x="765" y="172">gate 1</text>
+  <text class="tl" x="830" y="168">abort</text><text class="tl" x="830" y="184">→ end</text>
+  <path class="back" d="M710,172 C600,172 485,160 485,104"/>
+  <text class="ts" x="590" y="190">reject + note: plan again</text>
+
+  <!-- approve: down to prepare -->
+  <path class="e" d="M765,194 L765,226 L205,226 L205,250"/>
+  <text class="tl" x="775" y="214">approve</text>
+
+  <!-- 2 · Build: shared-lib first, then bff -->
+  <text class="bt" x="28" y="261">2 · BUILD</text>
+  <text class="tl" x="28" y="279">one repo</text>
+  <text class="tl" x="28" y="295">after the other</text>
+  <rect class="box" x="150" y="252" width="110" height="44" rx="9"/><text class="t" x="205" y="274">prepare</text>
+  <text class="tl" x="272" y="270">branch in both repos;</text>
+  <text class="tl" x="272" y="286">bff pins the next shared-lib version</text>
+  <path class="e" d="M205,296 L205,346"/>
+  <text class="rt" x="220" y="330">① shared-lib</text><text class="tl" x="322" y="330">the library, first</text>
+  <rect class="box agent" x="150" y="348" width="110" height="44" rx="9"/><text class="t" x="205" y="370">implement</text>
+  <path class="e" d="M260,370 L284,370"/>
+  <rect class="box" x="286" y="348" width="110" height="44" rx="9"/><text class="t" x="341" y="370">test</text>
+  <path class="e" d="M396,370 L420,370"/>
+  <rect class="box" x="422" y="348" width="110" height="44" rx="9"/><text class="t" x="477" y="370">commit</text>
+  <path class="e" d="M532,370 L556,370"/>
+  <rect class="box agent" x="558" y="348" width="110" height="44" rx="9"/><text class="t" x="613" y="370">review</text>
+  <path class="e" d="M668,370 L692,370"/>
+  <rect class="box" x="694" y="348" width="110" height="44" rx="9"/><text class="t" x="749" y="370">ledger</text>
+  <path class="loop" d="M749,392 C749,424 205,424 205,394"/>
+  <text class="ts" x="477" y="430">revise: findings go back</text>
+  <!-- shared-lib approved: bff starts -->
+  <path class="e" d="M804,370 L836,370 L836,452 L205,452 L205,486"/>
+  <text class="rt" x="220" y="474">② bff</text><text class="tl" x="272" y="474">waits for shared-lib, builds against its worktree</text>
+  <text class="tl" x="846" y="414" style="fill: var(--ok)">✓</text>
+  <text class="tl" x="826" y="446" text-anchor="end" style="fill: var(--ok)">approved → bff starts</text>
+  <rect class="box agent" x="150" y="488" width="110" height="44" rx="9"/><text class="t" x="205" y="510">implement</text>
+  <path class="e" d="M260,510 L284,510"/>
+  <rect class="box" x="286" y="488" width="110" height="44" rx="9"/><text class="t" x="341" y="510">test</text>
+  <path class="e" d="M396,510 L420,510"/>
+  <rect class="box" x="422" y="488" width="110" height="44" rx="9"/><text class="t" x="477" y="510">commit</text>
+  <path class="e" d="M532,510 L556,510"/>
+  <rect class="box agent" x="558" y="488" width="110" height="44" rx="9"/><text class="t" x="613" y="510">review</text>
+  <path class="e" d="M668,510 L692,510"/>
+  <rect class="box" x="694" y="488" width="110" height="44" rx="9"/><text class="t" x="749" y="510">ledger</text>
+  <path class="loop" d="M749,532 C749,564 205,564 205,534"/>
+  <text class="ts" x="477" y="570">revise: findings go back</text>
+  <!-- bff approved: cross review -->
+  <path class="e" d="M804,510 L836,510 L836,682 L806,682"/>
+  <text class="tl" x="846" y="560" style="fill: var(--ok)">✓</text>
+  <text class="tl" x="826" y="600" text-anchor="end" style="fill: var(--ok)">approved → cross review</text>
+
+  <!-- 3 · Check together -->
+  <text class="bt" x="28" y="656">3 · CHECK</text>
+  <text class="tl" x="28" y="674">both repos</text>
+  <text class="tl" x="28" y="690">together</text>
+  <rect class="box agent" x="694" y="660" width="110" height="44" rx="9"/><text class="t" x="749" y="682">cross review</text>
+  <path class="alt" d="M694,682 L536,682"/>
+  <text class="ts" x="615" y="674">blocking findings</text>
+  <rect class="box" x="422" y="660" width="112" height="44" rx="9"/><text class="t" x="478" y="682">send back</text>
+  <!-- send back: to either repo -->
+  <path class="back" d="M422,682 L128,682 L128,510 L146,510"/>
+  <path class="back" d="M128,510 L128,370 L146,370"/>
+  <text class="ts" x="276" y="674">to the repo that must fix it</text>
+  <text class="tl" x="134" y="446" style="fill: var(--human)">or</text>
+
+  <!-- 4 · Ship -->
+  <path class="alt" d="M749,704 L749,775 L205,775 L205,806"/>
+  <text class="tl" x="759" y="745">no blocking findings</text>
+  <text class="bt" x="28" y="816">4 · SHIP</text>
+  <rect class="box agent" x="150" y="808" width="110" height="44" rx="9"/><text class="t" x="205" y="830">write PRs</text>
+  <text class="ts" x="205" y="868">the texts only;</text>
+  <text class="ts" x="205" y="884">gate 2 shows them</text>
+  <path class="e" d="M260,830 L298,830"/>
+  <rect class="box human" x="300" y="808" width="110" height="44" rx="9"/><text class="t" x="355" y="830">gate 2</text>
+  <text class="ts" x="355" y="868">abort → end</text>
+  <!-- gate 2 reject: back through send back -->
+  <path class="back" d="M355,808 C355,752 478,762 478,708"/>
+  <text class="tl" x="488" y="742" style="fill: var(--human)">reject + note</text>
+  <path class="e" d="M410,830 L448,830"/>
+  <rect class="box" x="450" y="808" width="110" height="44" rx="9"/><text class="t" x="505" y="830">push</text>
+  <text class="ts" x="505" y="868">from the host</text>
+  <path class="e" d="M560,830 L598,830"/>
+  <rect class="box out" x="600" y="808" width="150" height="44" rx="9"/><text class="t" x="675" y="830">2 pull requests</text>
+  <text class="ts" x="675" y="868">shared-lib first; bff links it</text>
+
+  <!-- help gate -->
+  <text class="bt" x="908" y="261" style="fill: var(--human)">HELP</text>
+  <text class="tl" x="908" y="284">any loop that is stuck:</text>
+  <text class="tl" x="908" y="302">· the implementer is blocked</text>
+  <text class="tl" x="908" y="320">· out of rounds</text>
+  <text class="tl" x="908" y="338">· cross review cannot finish</text>
+  <rect class="box human" x="920" y="398" width="140" height="44" rx="9"/><text class="t" x="990" y="420">help gate</text>
+  <text class="ts" x="990" y="460">you give a hint</text>
+  <path class="e" d="M990,468 L990,506"/>
+  <rect class="box" x="920" y="508" width="140" height="44" rx="9"/><text class="t" x="990" y="530">apply hint</text>
+  <text class="ts" x="990" y="570">↺ the stuck loop</text>
+  <text class="ts" x="990" y="600">or abort → end</text>
+</svg>
+</section>
+
+<div class="phases">
+  <section class="card phase">
+    <div class="n">1</div><h2>Plan</h2>
+    <ul>
+      <li>One planner sees both repos read-only, the ticket and the API spec.</li>
+      <li>It decides which repos change: one or both. A repo with no part gets no loop and no PR.</li>
+      <li>A check renders the plan as an HTML page; on errors the planner fixes it.</li>
+      <li>Gate 1: approve, reject with a note (plan again), or abort.</li>
+    </ul>
+  </section>
+  <section class="card phase">
+    <div class="n">2</div><h2>Build</h2>
+    <ul>
+      <li>One loop per repo, the library first: implement, test, commit, review, ledger.</li>
+      <li>The BFF builds against the library's worktree, not a released version.</li>
+      <li>The BFF pins the library version that the library's PR will release.</li>
+      <li>If only the library changed under the BFF, the BFF runs a test-and-review round without the implementer.</li>
+    </ul>
+  </section>
+  <section class="card phase">
+    <div class="n">3</div><h2>Check</h2>
+    <ul>
+      <li>A cross review reads both diffs together: does the BFF use the library as changed?</li>
+      <li>Blocking findings go back to the loop of the repo that must fix them.</li>
+      <li>With one repo, the flow skips this phase.</li>
+    </ul>
+  </section>
+  <section class="card phase">
+    <div class="n">4</div><h2>Ship</h2>
+    <ul>
+      <li>An agent writes a short PR description per repo; the flow adds the test line and the ticket.</li>
+      <li>Gate 2 shows both descriptions: approve, reject with a note (back to a loop), or abort.</li>
+      <li>The host pushes (the sandboxes have no credentials) and opens the PRs, library first.</li>
+    </ul>
+  </section>
+</div>
+
+<p class="card note">The names on this page (<code>shared-lib</code>, <code>bff</code>) are made up.
+The real flow is a project flow: it lives in the project's own repo, on <code>flow_paths</code>, not in
+floop. Agents are compacted before each gate, so a loop resumes cheaply after a long wait.</p>
+</main>
+</body>
+</html>

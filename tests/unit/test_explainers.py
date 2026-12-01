@@ -73,10 +73,11 @@ def test_local_links_drop_fragments_and_skip_remote_and_anchors():
     assert local_links(html) == ["run-flow.html"]
 
 
-def test_there_are_six_pages():
+def test_there_are_seven_pages():
     assert sorted(p.name for p in EXPLAINERS) == [
         "architecture.html",
         "index.html",
+        "multi-repo-flow.html",
         "new-flow.html",
         "run-flow.html",
         "setup.html",
