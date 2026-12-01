@@ -30,13 +30,31 @@ EDGES = [
 ORDER = ["implement", "test", "review", "merge"]
 
 
+# plan fans out to left and right, which join.
+FAN_NODES = ["__start__", "plan", "left", "right", "join", "__end__"]
+FAN_EDGES = [
+    edge("__start__", "plan"),
+    edge("plan", "left"),
+    edge("plan", "right"),
+    edge("left", "join"),
+    edge("right", "join"),
+    edge("join", "__end__"),
+]
+
+
 def marks(steps, status):
-    return track_marks(track_order(NODES, EDGES), EDGES, steps, status)
+    return track_marks(NODES, EDGES, steps, status)
 
 
 def test_order_is_the_run_screen_graph_order():
     nodes = ["__start__", "merge", "review", "test", "implement", "__end__"]
     assert track_order(nodes, EDGES) == ORDER
+
+
+def test_marks_come_in_the_track_order_whatever_the_node_order():
+    nodes = ["__start__", "merge", "review", "test", "implement", "__end__"]
+    steps = [step(1, "implement"), step(2, "test", "running", ended=False)]
+    assert track_marks(nodes, EDGES, steps, "running") == ["✓", "▶", "·", "·"]
 
 
 def test_linear_done_run_is_all_done():
@@ -103,32 +121,38 @@ def test_failed_run_whose_last_step_is_done_marks_that_node_failed():
     assert marks(steps, "failed") == ["✓", "✗", "·", "·"]
 
 
-def test_open_step_of_a_done_run_is_never_done():
+def test_open_step_of_a_done_run_is_waiting_or_running():
     steps = [step(1, "implement", "running", ended=False)]
-    assert marks(steps, "done")[0] != "✓"
+    assert marks(steps, "done")[0] == "●"
 
 
-def test_parallel_siblings_that_interleave_do_not_go_stale():
-    nodes = ["__start__", "plan", "left", "right", "join", "__end__"]
-    edges = [
-        edge("__start__", "plan"),
-        edge("plan", "left"),
-        edge("plan", "right"),
-        edge("left", "join"),
-        edge("right", "join"),
-        edge("join", "__end__"),
-    ]
+def test_status_mark_falls_back_to_the_last_step_of_a_node_on_the_track():
+    # The last step is of a node the flow no longer has.
+    steps = [step(1, "implement"), step(2, "test"), step(3, "gone", "running", ended=False)]
+    assert marks(steps, "failed") == ["✓", "✗", "·", "·"]
+
+
+def test_asleep_run_marks_every_killed_node_asleep():
     steps = [
         step(1, "plan"),
-        step(2, "left", task_id="l1"),
-        step(3, "right", task_id="r1"),
-        step(4, "left", "failed", task_id="l1"),
-        step(5, "left", task_id="l1"),
-        step(6, "right", "running", task_id="r1", ended=False),
+        step(2, "left", "killed", task_id="l1"),
+        step(3, "right", "killed", task_id="r1"),
     ]
-    order = track_order(nodes, edges)
-    assert order == ["plan", "left", "right", "join"]
-    assert track_marks(order, edges, steps, "running") == ["✓", "✓", "▶", "·"]
+    assert track_marks(FAN_NODES, FAN_EDGES, steps, "asleep") == ["✓", "z", "z", "·"]
+
+
+@pytest.mark.parametrize("first, second", [("left", "right"), ("right", "left")])
+def test_parallel_siblings_that_interleave_do_not_go_stale(first, second):
+    # The sibling that started first retries as a new execution after the other one started.
+    steps = [
+        step(1, "plan"),
+        step(2, first, "failed", task_id="a1"),
+        step(3, second, task_id="b1"),
+        step(4, first, task_id="a2"),
+        step(5, "join", "running", ended=False),
+    ]
+    assert track_order(FAN_NODES, FAN_EDGES) == ["plan", "left", "right", "join"]
+    assert track_marks(FAN_NODES, FAN_EDGES, steps, "running") == ["✓", "✓", "✓", "▶"]
 
 
 def test_text_of_no_marks_is_empty():
