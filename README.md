@@ -1,3 +1,10 @@
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/logo/floop-dark.svg">
+<img src="docs/logo/floop-light.svg" alt="floop">
+</picture>
+</p>
+
 # floop
 
 A small, fully local "software factory". It runs **flows**: chains of agent calls (a local coding

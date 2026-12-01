@@ -48,20 +48,6 @@ reviews.
     validated by the model before the start. It starts detached (as `run --detach`) and
     opens the new run's run screen. Reuse the gate form's model-to-form code.
   - The run inherits the TUI's environment, like `floop run` from the same terminal.
-- **A better logo.** Today the TUI header shows `fl∞p` (`tui/app.py`, `#logo`). The `∞` says
-  "loops forever", but a floop run ends, at a gate or with a PR. Candidates (pick one, then use it
-  in the TUI header, `floop --help` and the README):
-  - **Two-tone `oo`**: plain `floop`, with the first `o` in the "implement" colour and the
-    second in the "review" colour (two sides of one loop). Needs no special glyph, so it works in
-    every terminal; true colour in Ghostty, 16-colour fallback.
-  - **A mark as the `oo`**: `fl●○p`, the TUI's `●` (running) next to an empty `○` (next). It
-    reads as "this step, then the next".
-  - **Box-drawing wordmark** for the README and the empty overview screen (3 lines):
-    ```
-    ┌─╴╷  ╭─╮╭─╮┌─╮
-    ├╴ │  │ ││ │├─╯
-    ╵  └─╴╰─╯╰─╯╵
-    ```
 - **`docker` executor** (needed on WSL if sbx does not run there).
 - **Network rules per isolation profile** (e.g. `network_deny = [...]`, applied with
   `sbx create --deny-network`, which can only narrow the global policy). Today every sandbox
