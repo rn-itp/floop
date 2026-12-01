@@ -40,16 +40,30 @@ def _ancestors(nodes: list[str], edges: list[GraphEdge]) -> dict[str, set[str]]:
     return found
 
 
+def _stale(node: str, starts: dict[str, float], ancestors: dict[str, set[str]]) -> bool:
+    """Whether the node is of an earlier pass: a forward ancestor started its latest execution
+    after the node's latest started, and no node off the node's path (neither a forward ancestor
+    nor a forward descendant) started after that ancestor, so the run has not left the path."""
+    start = starts[node]
+    off_path = [
+        n for n in starts if n != node and n not in ancestors[node] and node not in ancestors[n]
+    ]
+    return any(
+        starts[a] > start and not any(starts[n] > starts[a] for n in off_path)
+        for a in ancestors[node]
+        if a in starts
+    )
+
+
 def track_marks(
     nodes: list[str], edges: list[GraphEdge], steps: list[StepRow], status: str
 ) -> list[str]:
     """One mark per node in the track order (`track_order`); `nodes` is the flow's own node list
     (as `run_graph.flow_graph` gives it), so the back edges are the run screen's. `✓` done, `✗`
     failed or killed (`z` for killed in an asleep run), the run status's mark
-    (`overview.STATUS_MARKS`) for an open step, `·` for a node not executed or stale (a forward
-    ancestor started its latest execution after the node's latest started). Then, if the run is
-    not done and no node has the status mark, the node of the last step on the track (or the
-    first node, with none) gets it."""
+    (`overview.STATUS_MARKS`) for an open step, `·` for a node not executed or stale (`_stale`).
+    Then, if the run is not done and no node has the status mark, the node of the last step on
+    the track (or the first node, with none) gets it."""
     order = track_order(nodes, edges)
     status_mark = overview.STATUS_MARKS.get(status)
     starts: dict[str, float] = {}
@@ -73,8 +87,8 @@ def track_marks(
         else:
             marks[node] = "●"  # as the run screen marks an open step
     ancestors = _ancestors(nodes, edges)
-    for node, start in starts.items():
-        if any(starts.get(a, start) > start for a in ancestors[node]):
+    for node in starts:
+        if _stale(node, starts, ancestors):
             marks[node] = NOT_REACHED
     if status != "done" and status_mark is not None and status_mark not in marks.values():
         on_track = [s for s in sorted(steps, key=lambda s: s.seq) if s.node in marks]

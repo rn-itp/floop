@@ -281,7 +281,10 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   steps as `killed`), the run status's mark for an open step (`✓` never), `·` not executed. A
   node is `·` too when a forward ancestor (along edges that are not back edges) started its
   latest execution after the node's latest started: after a loop goes back, the nodes after it
-  show the current pass only. Siblings of a fan-out are not ancestors of each other. If the run
+  show the current pass only. Unless a node off the node's path (neither a forward ancestor nor
+  a forward descendant) started after that ancestor: the run left the node's path (a loop head
+  went on to its exit, or to another branch), so the node keeps its mark. Siblings of a fan-out
+  are not ancestors of each other. If the run
   is not done and no node has the status mark, the node of the last step on the track (the
   first node, with none) gets it. `track_text`: up to 6 marks joined by `─` (`✓─✓─▶─·─·─·`),
   more side by side.

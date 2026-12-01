@@ -93,6 +93,52 @@ def test_loop_back_second_pass_marks_what_it_reached():
     assert marks(steps, "running") == ["✓", "▶", "·", "·"]
 
 
+def test_loop_back_third_round_at_the_head_leaves_the_body_not_reached():
+    steps = [
+        step(1, "implement"),
+        step(2, "test"),
+        step(3, "review"),
+        step(4, "implement"),
+        step(5, "test"),
+        step(6, "review"),
+        step(7, "implement", "running", ended=False),
+    ]
+    assert marks(steps, "running") == ["▶", "·", "·", "·"]
+
+
+# head loops over body and leaves to exit (as a flow that loops over a list of items).
+LOOP_NODES = ["__start__", "head", "body", "exit", "__end__"]
+LOOP_EDGES = [
+    edge("__start__", "head"),
+    edge("head", "body", conditional=True),
+    edge("head", "exit", conditional=True),
+    edge("body", "head"),
+    edge("exit", "__end__"),
+]
+
+
+def test_loop_body_keeps_done_once_the_run_left_the_loop():
+    steps = [step(1, "head"), step(2, "body"), step(3, "head"), step(4, "exit")]
+    assert track_marks(LOOP_NODES, LOOP_EDGES, steps, "done") == ["✓", "✓", "✓"]
+
+
+# head loops over two branches: a, then b.
+BRANCH_NODES = ["__start__", "head", "a", "b", "__end__"]
+BRANCH_EDGES = [
+    edge("__start__", "head"),
+    edge("head", "a", conditional=True),
+    edge("head", "b", conditional=True),
+    edge("head", "__end__", conditional=True),
+    edge("a", "head"),
+    edge("b", "head"),
+]
+
+
+def test_loop_over_branches_keeps_a_done_branch_once_another_started():
+    steps = [step(1, "head"), step(2, "a"), step(3, "head"), step(4, "b", "running", ended=False)]
+    assert track_marks(BRANCH_NODES, BRANCH_EDGES, steps, "running") == ["✓", "✓", "▶"]
+
+
 def test_failed_node():
     steps = [step(1, "implement"), step(2, "test", "failed")]
     assert marks(steps, "failed") == ["✓", "✗", "·", "·"]
