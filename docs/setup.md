@@ -31,6 +31,10 @@ An editable install follows the repo, so code changes apply at once. Reinstall a
 changes (`uv tool install --editable . --reinstall`). Without it, use `uv run floop …` from
 the repo.
 
+If you commit to floop, install the secret check once: `brew install gitleaks`, then `just hooks`
+(a pre-commit hook that refuses a commit with a secret in it). `just secrets` scans the whole
+history and the working tree.
+
 ## sbx
 
 Every sandbox logs in with one global `anthropic` secret. Set it once and check it:

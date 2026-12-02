@@ -10,6 +10,15 @@ default:
 setup:
     scripts/setup.sh
 
+# Scan the whole git history and the working tree for secrets (needs gitleaks)
+secrets:
+    gitleaks git --redact --no-banner .
+    gitleaks dir --redact --no-banner .
+
+# Install the git pre-commit hook that refuses commits with secrets (gitleaks)
+hooks:
+    ln -sf ../../scripts/git-hooks/pre-commit .git/hooks/pre-commit
+
 # Create a scratch git repo from demo/ for flows to target (FORCE=1 to replace an existing one)
 demo-reset target="~/scratch/floop-demo":
     scripts/demo_reset.sh {{target}}

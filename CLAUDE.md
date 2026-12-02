@@ -35,6 +35,8 @@ start a milestone before the previous one's "done when" checks pass.
 - `just e2e-demo`: implement-review on a copy of the demo project in sbx (Haiku, ~1.5 min, costs money;
   not part of `just test`)
 - `just lint`: `ruff check` + `ruff format --check`
+- `just secrets`: gitleaks over the whole history and the working tree; `just hooks` installs the
+  pre-commit hook that refuses staged secrets
 - `uv run floop …`: the CLI. `FLOOP_HOME` overrides `~/.floop`.
 
 ## Scratch

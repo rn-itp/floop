@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# ABOUTME: Git pre-commit hook: refuses a commit whose staged changes contain a secret (gitleaks).
+# ABOUTME: Install it with `just hooks`. Without gitleaks it warns and lets the commit through.
+set -euo pipefail
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks not found, secret check skipped (brew install gitleaks)" >&2
+  exit 0
+fi
+exec gitleaks git --pre-commit --staged --redact --no-banner .
