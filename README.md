@@ -39,10 +39,10 @@ Milestone 7 (personal workflows for Acme and Trellis) is in progress.
 Quick start (the full steps are in [`docs/setup.md`](docs/setup.md)):
 
 ```bash
-uv sync
+just setup                # tools and logins, uv sync, checks ~/.floop/config.toml
 uv tool install --editable .     # floop on your PATH
 sbx secret set anthropic         # once: agents in sandboxes log in with it
-mkdir -p ~/.floop         # then write ~/.floop/config.toml, see docs/setup.md
+# no config yet? `just setup` prints docs/setup-agent.md: make the file with it, then run it again
 floop list                # the flows, what they do and their arguments
 floop run implement-review --project ~/scratch/floop-demo \
   --plan path/to/plan.mdx --key LIB-1 --test-cmd "mvn -B -q test"

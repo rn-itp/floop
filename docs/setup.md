@@ -15,9 +15,17 @@ The same visually, with a checklist and an annotated config: [`explainers/setup.
 
 ```bash
 git clone <this repo> && cd floop
-uv sync                          # Python 3.12 and the pinned dependencies
+just setup                       # checks tools and logins, runs uv sync, checks the config
 uv tool install --editable .     # puts `floop` on your PATH
 ```
+
+`just setup` is the first step after cloning, and you can run it again at any time; it changes
+nothing that is already set up. It checks the tools and logins above (for each one missing it
+prints the fix), runs `uv sync` (Python 3.12 and the pinned dependencies), and checks
+`~/.floop/config.toml` with floop's own loader. It never writes that file: when the file is
+missing it prints [`setup-agent.md`](setup-agent.md), a guide for you or your coding agent to make
+it with you, and stops. With a valid file it runs `floop list` and a short toy run (see "Check
+that it works"). `FLOOP_SETUP_SKIP_SMOKE=1 just setup` skips that last part.
 
 An editable install follows the repo, so code changes apply at once. Reinstall after dependency
 changes (`uv tool install --editable . --reinstall`). Without it, use `uv run floop …` from
@@ -162,8 +170,9 @@ add_dirs = ["~/Repos/WorkRepos/Acme"]
 
 ## Templates
 
-A project without a `[project."<path>"]` table uses the stock sbx image (Python and uv). For Java
-projects build the Java image once (JDK 25, Maven) and name it in the project's table:
+A project without a `template` uses the stock sbx image (Python and uv). `template = "..."` takes
+any sbx image name. For Java projects build the Java image once (JDK 25, Maven) and name it in
+the project's table:
 
 ```bash
 just sbx-template java           # builds floop-java:latest
@@ -174,6 +183,19 @@ just sbx-template java-node floop-acme:latest   # JDK 25, Maven and Node 24, und
 checks need Node (Acme admin's `spec-check.sh`). A project whose `.npmrc` points at a registry
 the sandbox cannot reach sets `npm_config_registry = "https://registry.npmjs.org/"` in its
 `env`.
+
+For another stack, write your own script. `custom` runs it as root in the stock image (Debian)
+and saves the result under your tag:
+
+```bash
+cat > ~/floop-go.sh <<'EOF'
+apt-get update -qq
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends golang-go
+EOF
+just sbx-template custom ~/floop-go.sh floop-go:latest
+```
+
+Then `template = "floop-go:latest"` in the project's table. Rebuild to update it.
 
 A Python project that you also run from the host sets `UV_PROJECT_ENVIRONMENT`, so the sandbox
 and the host do not share one `.venv`:
@@ -190,6 +212,10 @@ Add `.venv-sbx/` to that project's `.gitignore`.
 ```bash
 floop list                # the flows, what they do and their arguments
 ```
+
+`just setup` runs `floop list` too, then the `toy` flow when it is on your `flow_paths` (this
+repo's `flows/`): one counting step and a gate, without an LLM or a sandbox. It deletes that run
+at once.
 
 Then the demo: a small Java project, copied to its own git repo.
 
