@@ -620,9 +620,10 @@ loop, checks them together, and opens one pull request per repo. You decide at t
   </section>
 </div>
 
-<p class="card note">The names on this page (<code>shared-lib</code>, <code>bff</code>) are made up.
-The real flow is a project flow: it lives in the project's own repo, on <code>flow_paths</code>, not in
-floop. Agents are compacted before each gate, so a loop resumes cheaply after a long wait.</p>
+<p class="card note">This is an example shape. floop does not ship this flow, and the names on this page
+(<code>shared-lib</code>, <code>bff</code>) are made up. A flow like this is a project flow: it lives in the
+project's own repo, on <code>flow_paths</code>, not in floop. A big agent session (above 50k tokens by
+default) is compacted before a gate, so a loop resumes cheaply after a long wait.</p>
 </div>
 
 <footer>

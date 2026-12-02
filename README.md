@@ -12,6 +12,18 @@ gate can wait for days.
 First flow: `implement ⇄ review → human check`, starting from a visual plan (`plan.mdx`) and a Jira
 key.
 
+## Explainers
+
+Visual, interactive pages about floop. GitHub shows HTML as source, so clone the repo and open
+[`docs/explainers/index.html`](docs/explainers/index.html) in a browser. They load nothing from the
+network.
+
+| | |
+|---|---|
+| **Start here:** [index](docs/explainers/index.html)<br>[![index](docs/explainers/img/index.png)](docs/explainers/index.html) | **1.** [Architecture & isolation](docs/explainers/architecture.html)<br>[![architecture](docs/explainers/img/architecture.png)](docs/explainers/architecture.html) |
+| **2.** [Setup walkthrough](docs/explainers/setup.html)<br>[![setup](docs/explainers/img/setup.png)](docs/explainers/setup.html) | **3.** [Day-to-day usage](docs/explainers/usage.html)<br>[![usage](docs/explainers/img/usage.png)](docs/explainers/usage.html) |
+| **4.** [Example flows](docs/explainers/example-flows.html): one repo, then two<br>[![example flows](docs/explainers/img/example-flows.png)](docs/explainers/example-flows.html) | **5.** [Writing a new flow](docs/explainers/new-flow.html)<br>[![new flow](docs/explainers/img/new-flow.png)](docs/explainers/new-flow.html) |
+
 ## Ground rules
 
 1. **The factory is generic.** It runs flows and knows nothing about "approve", branches, plans or
@@ -62,7 +74,7 @@ isolation, for debugging the factory (`min_executor = "sbx"` refuses it).
 
 See:
 
-- [`docs/explainers/index.html`](docs/explainers/index.html): visual explainers (open in a browser):
+- [`docs/explainers/index.html`](docs/explainers/index.html): the visual explainers above:
   architecture and isolation, setup, day-to-day usage, example flows, writing a new flow
 - [`docs/examples/flows/`](docs/examples/flows/): example flows from that explainer, with their tests
 - [`docs/setup.md`](docs/setup.md): installing, sbx and `config.toml`

@@ -253,7 +253,7 @@ translated.</p>
       <!-- sandboxes -->
       <g id="vm-rw"><rect class="vm agentvm" x="560" y="30" width="420" height="150" rx="14"/>
         <text class="tb" x="580" y="56">floop-my-project-…-workspace-readwrite</text>
-        <text class="ts" x="580" y="76">implementer · verify · commit · finish (all deterministic steps)</text>
+        <text class="ts" x="580" y="76">implementer · setup · verify · commit · finish (deterministic steps)</text>
         <text class="tm" x="580" y="108">~/code/my-project/</text><text class="ts" x="800" y="108">read-write</text>
         <text class="tm" x="580" y="134">/home/agent</text><text class="ts" x="800" y="134">its own $HOME, ~/.claude</text>
         <text class="tm" x="580" y="160">/home/agent/floop-call/…</text><text class="ts" x="800" y="160">per-call config (sbx cp)</text></g>
@@ -314,7 +314,7 @@ result coming back.</p>
     <li class="host"><h3>Stage the config<span class="side s-host">host</span></h3>
       <p>A fresh copy of the config goes into the sandbox, to a random folder outside the project (<code>sbx cp</code>), so an agent can't edit what its next call reads.</p></li>
     <li class="vmside"><h3>Run Claude Code<span class="side s-vm">sandbox</span></h3>
-      <p><code>sbx exec -w &lt;worktree&gt; -e FLOOP_TAG=… &lt;sandbox&gt; claude -p --output-format stream-json …</code>, with the prompt on stdin and its own process group.</p></li>
+      <p><code>sbx exec -w &lt;worktree&gt; -e FLOOP_TAG=… &lt;sandbox&gt; -- claude -p --output-format stream-json …</code>, with the prompt on stdin and its own process group.</p></li>
     <li class="host"><h3>Stream and record<span class="side s-host">host</span></h3>
       <p>Each event goes to <code>calls/NNN-review-r2.jsonl</code> as it arrives, and the latest tool use shows in <code>status</code>.</p></li>
     <li class="host"><h3>Validate the output<span class="side s-host">host</span></h3>
@@ -378,7 +378,7 @@ const LAYERS = {
     "owns everything flow-specific: arguments, gate schema, review page",
     "optional <code>delete(ctx, state)</code> hook for cleanup" ] },
   runner: { title: "ctx.agent", where: "src/floop/agents/", items: [
-    "<code>ctx.agent.run(role, inputs, cwd, session, schema)</code>",
+    "<code>ctx.agent.run(role, inputs, cwd, session, output_schema)</code>",
     "the role's profile picks the prompt, model, tools and isolation profile",
     "every call names its session: a new one or a resumed one",
     "validates structured output; compacts big sessions when asked" ] },

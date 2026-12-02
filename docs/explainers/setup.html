@@ -165,7 +165,7 @@ progress is saved in this browser.</p>
 <span class="p">$ </span>uv sync                       <span class="c"># Python 3.12, pinned deps</span>
 <span class="p">$ </span>uv tool install --editable .  <span class="c"># floop on your PATH</span></pre></div>
         <div>
-          <div class="see"><b>You should see</b> <code>floop --help</code> list the commands: list, run, status, show, respond, resume, graph, delete.</div>
+          <div class="see"><b>You should see</b> <code>floop --help</code> list the commands: list, run, status, show, respond, resume, sleep, wake, tui, graph, delete.</div>
           <div class="fail tip"><b>After a dependency change</b> reinstall it with <code>uv tool install --editable . --reinstall</code>. Without the install, use <code>uv run floop …</code> inside the repo.</div>
         </div>
       </div>
@@ -371,8 +371,8 @@ const CHOICES = {
     "No template needed: the stock image has Python 3 and uv.<ul><li>The env line keeps the sandbox's Linux venv in <code>.venv-sbx</code> and your host's in <code>.venv</code>, so they stop replacing each other.</li><li>Add <code>.venv-sbx/</code> to the project's <code>.gitignore</code>.</li><li><code>--test-cmd \"uv run pytest\"</code></li></ul>"],
   java: ['[project."~/code/my-service"]\ntemplate = "floop-java:latest"',
     "Build the template once with <code>just sbx-template java</code> (JDK 25, Maven, Java's CA store so Maven can download through the sbx proxy, and a warm Maven cache).<ul><li>A sandbox from it is ready in about 10 s.</li><li><code>--test-cmd \"mvn -B -q test\"</code></li></ul>"],
-  node: ['[project."~/code/my-web-app"]\ntemplate = "floop-<stack>:latest"',
-    "Only Java has a template today. A stack the stock image lacks needs its own <code>sbx-template &lt;stack&gt;</code> recipe first: the stock image plus that toolchain.<ul><li>Give each project only the toolchain it needs, never a Java toolchain for a Python project.</li><li>Rebuild a template to update it; the next run gets a fresh sandbox.</li></ul>"],
+  node: ['[project."~/code/my-web-app"]\ntemplate = "floop-java-node:latest"',
+    "Three templates exist: <code>java</code>, <code>java-node</code> (adds Node 24) and <code>python</code> (adds just). Build one with <code>just sbx-template &lt;stack&gt;</code>. A stack none of them covers needs its own recipe in <code>scripts/sbx_template.sh</code>: the stock image plus that toolchain.<ul><li>Give each project only the toolchain it needs, never a Java toolchain for a Python project.</li><li>Rebuild a template to update it; the next run gets a fresh sandbox.</li></ul>"],
 };
 function choose(c) {
   document.querySelectorAll("#choices button").forEach((b) => b.classList.toggle("on", b.dataset.c === c));
