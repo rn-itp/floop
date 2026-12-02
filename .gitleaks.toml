@@ -1,0 +1,8 @@
+# ABOUTME: gitleaks settings for `just secrets` and the pre-commit hook: the default rules, minus
+# ABOUTME: the vendored minified Mermaid bundle, at any path (its variable names look like API keys).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "vendored third-party bundle"
+paths = ['''(^|/)vendor/mermaid\.min\.js$''']

@@ -11,3 +11,8 @@ __pycache__/
 .worktrees/
 .DS_Store
 /.idea/
+# Secrets never belong in the repo
+.env
+.env.*
+*.pem
+*.key
