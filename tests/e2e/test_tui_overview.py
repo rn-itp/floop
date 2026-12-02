@@ -2,8 +2,11 @@
 # ABOUTME: FLOOP_HOME with toy runs: tabs, counts, search, next waiting, answer, resume, delete.
 
 import pytest
+from rich.color import Color
 
 from floop import db
+from floop.overview import title_text
+from floop.tui import styles
 from floop.tui.app import FloopApp
 
 from .cli_support import run_id_of
@@ -34,6 +37,15 @@ def runs(ff):
     return {"waiting": waiting, "done": done, "failed": failed}
 
 
+def test_the_app_uses_the_floop_theme(ff_home):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        assert app.theme == "floop"
+
+    drive(app, steps)
+
+
 def test_needs_attention_lists_waiting_and_failed_but_not_done(ff_home, runs):
     app = make_app(ff_home)
 
@@ -41,10 +53,13 @@ def test_needs_attention_lists_waiting_and_failed_but_not_done(ff_home, runs):
         assert keys_in_table(app) == [runs["waiting"], runs["failed"]]
         title = str(app.screen.query_one("#counts").content)
         assert "1 waiting" in title and "1 failed" in title and "0 running" in title
+        assert title == title_text(app.rows)
         counts = app.screen.query_one("#counts")
-        assert title.count("\n") == 2 and counts.region.height == 3
+        assert "\n" not in title and counts.region.height == 3
         assert counts.region.right == app.screen.region.right
-        assert counts.region.width == max(len(line) for line in title.splitlines()) + 2
+        assert counts.region.width == len(title) + 2
+        assert counts.render_line(1).text.strip() == title
+        assert counts.render_line(0).text.strip() == counts.render_line(2).text.strip() == ""
         tabs = str(app.screen.query_one("#tabline").content)
         assert "Needs attention (2)" in tabs and "All runs (3)" in tabs
 
@@ -82,7 +97,32 @@ def test_rows_show_alias_status_and_node(ff_home, runs):
     async def steps(pilot):
         table = app.screen.query_one("#runs")
         cells = [str(c) for c in table.get_row(runs["waiting"])]
-        assert cells[:4] == ["gate-me", "toy", "● waiting", "human_check"]
+        assert cells[:4] == ["gate-me", "toy", "✓─✓─●", "human_check"]
+
+    drive(app, steps)
+
+
+def test_headers_are_lowercase_with_symbols_and_a_done_run_is_one_done_mark(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("right")
+        table = app.screen.query_one("#runs")
+        headers = " ".join(str(c.label) for c in table.ordered_columns)
+        assert headers == "alias flow status node created updated ↺ time $"
+        status = table.get_row(runs["done"])[2]
+        assert status.plain == "✓"
+        assert {str(s.style) for s in status.spans if status.plain[s.start] == "✓"} == {styles.DONE}
+
+    drive(app, steps)
+
+
+def test_the_selected_row_is_purple(ff_home, runs):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        cursor = app.screen.query_one("#runs").get_component_rich_style("datatable--cursor")
+        assert cursor.bgcolor == Color.parse(styles.SELECTED_ROW)
 
     drive(app, steps)
 

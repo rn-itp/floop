@@ -27,6 +27,7 @@ from floop.overview import (
     resume_key,
     short_duration,
     status_text,
+    step_order_graph,
 )
 from floop.run_detail import (
     RUN_TABS,
@@ -60,6 +61,7 @@ from floop.run_graph import (
 from floop.run_graph import start_node as first_node
 from floop.run_status import run_display_status
 from floop.step_rows import executions
+from floop.tui.styles import styled_track
 
 RUN_ENTRY = "__run__"
 MAX_LINES = 5000
@@ -117,6 +119,8 @@ class RunScreen(Screen):
         self.pane = "graph"
         """The left pane shown: `graph` (the default) or `timeline`."""
         self.timeline_keys: list[str | None] = []
+        self.graph_loaded = False
+        """False when the flow could not load: its graph is then the step order, which grows."""
         self.nodes: list[str] = []
         self.edges: list[GraphEdge] = []
         self.mermaid = ""
@@ -128,6 +132,7 @@ class RunScreen(Screen):
     def compose(self) -> ComposeResult:
         with Horizontal(id="run-top"):
             yield Static(id="header")
+            yield Static(id="header-track")
             yield Static("esc back", id="header-keys")
         with Horizontal(id="run-body"):
             graph = OptionList(id="graph")
@@ -186,14 +191,17 @@ class RunScreen(Screen):
     def load_graph(self, run: db.RunRow | None) -> tuple[list[str], list[GraphEdge]]:
         """The flow's graph from its folder; without it (gone or broken), the nodes the run went
         through, in order, without edges."""
+        self.graph_loaded = False
         try:
             spec = load_flow(run.flow, run.flow_dir)
             drawn = spec.build(FlowContext(None, None, None)).compile().get_graph()
             self.mermaid = graph_view.mermaid_text(drawn)
-            return flow_graph(spec)
+            graph = flow_graph(spec)
+            self.graph_loaded = True
+            return graph
         except Exception:  # any broken flow still shows the steps it ran
             steps = db.list_steps(self.conn, self.run_id)
-            return list(dict.fromkeys(s.node for s in steps)), []
+            return step_order_graph(steps)
 
     def run_prompt(self) -> str:
         return f"◆ run{'':<{NAME_WIDTH - 4}} log·files"
@@ -230,7 +238,8 @@ class RunScreen(Screen):
         self.calls = db.list_calls(self.conn, self.run_id)
         self.commands = db.list_commands(self.conn, self.run_id)
         self.run = run
-        self.row = build_row(run, run_display_status(run, now), self.steps, self.calls, now)
+        graph = (self.nodes, self.edges) if self.graph_loaded else None
+        self.row = build_row(run, run_display_status(run, now), self.steps, self.calls, now, graph)
         return True
 
     def tick(self) -> None:
@@ -408,6 +417,7 @@ class RunScreen(Screen):
             f"{row.alias or row.run_id} · {row.flow} · {status_text(row.status)}{rounds} · "
             f"{short_duration(row.time_s)}{cost}"
         )
+        self.query_one("#header-track", Static).update(styled_track(row.marks, row.status))
         current = self.tab()
         tabs = Text()
         for name in self.tabs():

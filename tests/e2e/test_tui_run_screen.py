@@ -1,11 +1,19 @@
 # ABOUTME: E2E tests for `floop tui`'s run screen, driven by Textual's headless pilot on a real
 # ABOUTME: FLOOP_HOME with toy runs: the graph, a node's tabs and rounds, live logs, actions.
+import asyncio
+import shutil
 import sys
+from pathlib import Path
 
 import pytest
+from rich.color import Color
+
+from floop import db
+from floop.tui import styles
 
 from .cli_support import run_id_of
 from .tui_support import (
+    SIZE,
     drive,
     make_app,
     notifications,
@@ -75,6 +83,111 @@ def test_enter_opens_the_run_screen_and_esc_goes_back(ff_home, waiting):
         assert app.screen.query_one("#runs")
 
     drive(app, steps)
+
+
+def test_the_graph_and_timeline_cursors_are_purple(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        for pane in ("#graph", "#timeline"):  # the graph has the focus, the timeline not
+            cursor = app.screen.query_one(pane).get_component_rich_style(
+                "option-list--option-highlighted"
+            )
+            assert cursor.bgcolor == Color.parse(styles.SELECTED_ROW)
+
+    drive(app, steps)
+
+
+def test_the_header_shows_the_runs_track_at_its_right_end(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        track = app.screen.query_one("#header-track")
+        assert track.content.plain == "✓─✓─●"
+        right = app.screen.query_one("#header-keys")
+        assert track.region.right <= right.region.x
+        assert right.region.right <= app.size.width
+
+    drive(app, steps)
+
+
+def test_the_track_of_a_flow_that_cannot_load_follows_new_steps(ff_home, waiting):
+    conn = db.open_db(ff_home / "factory.db")
+    conn.execute("UPDATE runs SET flow_dir = ? WHERE id = ?", (str(ff_home / "gone"), waiting))
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        track = app.screen.query_one("#header-track")
+        before = len(track.content.plain)
+        db.step_started(conn, waiting, "extra")
+        await wait_until(pilot, lambda: len(track.content.plain) > before)
+
+    try:
+        drive(app, steps)
+    finally:
+        conn.close()
+
+
+SECOND_BUILD_FAILS = """
+
+_build = build
+_builds = 0
+
+
+def build(ctx):
+    global _builds
+    _builds += 1
+    if _builds > 1:
+        raise RuntimeError("second build")
+    return _build(ctx)
+"""
+
+
+def test_the_track_follows_new_steps_when_the_flow_graph_fails_after_the_drawing(
+    ff_home, waiting, tmp_path
+):
+    # The run screen builds the flow twice: once to draw it, once for its graph.
+    flow_dir = tmp_path / "toy_second_build_fails"
+    shutil.copytree(Path(__file__).parents[2] / "flows" / "toy", flow_dir)
+    with (flow_dir / "flow.py").open("a") as source:
+        source.write(SECOND_BUILD_FAILS)
+    conn = db.open_db(ff_home / "factory.db")
+    conn.execute("UPDATE runs SET flow_dir = ? WHERE id = ?", (str(flow_dir), waiting))
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        track = app.screen.query_one("#header-track")
+        before = len(track.content.plain)
+        db.step_started(conn, waiting, "extra")
+        await wait_until(pilot, lambda: len(track.content.plain) > before)
+
+    try:
+        drive(app, steps)
+    finally:
+        conn.close()
+
+
+def test_the_header_text_and_the_track_fit_at_104_columns(ff, ff_home):
+    alias = "a-long-alias-for-this-toy-run"
+    run_id = run_id_of(ff("run", "toy", "--rounds", "2", "--alias", alias))
+    app = make_app(ff_home)
+
+    async def main():
+        async with app.run_test(size=(104, SIZE[1])) as pilot:
+            await pilot.pause()
+            await open_run(app, run_id)(pilot)
+            header = app.screen.query_one("#header")
+            track = app.screen.query_one("#header-track")
+            assert alias in text_of(app, "#header")
+            assert header.region.width >= len(text_of(app, "#header")) + 2
+            assert track.content.plain == "✓─✓─●"
+            assert track.region.width > 0 and track.region.right <= 104
+
+    asyncio.run(main())
 
 
 def test_the_graph_lists_the_flows_nodes_and_starts_on_the_gate(ff_home, waiting):

@@ -28,6 +28,7 @@ from floop.overview import (
     SORT_KEYS,
     STATUS_MARKS,
     STATUS_ORDER,
+    TITLE_SEPARATOR,
     OverviewRow,
     Summary,
     ago,
@@ -39,11 +40,11 @@ from floop.overview import (
     resume_key,
     short_duration,
     sort_rows,
-    status_text,
     summarise,
-    title_text,
+    title_parts,
 )
 from floop.run_status import run_display_status
+from floop.tui.flow_graphs import FlowGraphs
 from floop.tui.logo_view import LogoView
 from floop.tui.popups import (
     ALL,
@@ -55,19 +56,19 @@ from floop.tui.popups import (
 )
 from floop.tui.run_screen import RunScreen
 from floop.tui.sleep_screen import SleepScreen
-from floop.tui.styles import STATUS_STYLES
+from floop.tui.styles import PUPIL, STATUS_STYLES, THEME, styled_track
 
 REFRESH_S = 1.0
 COLUMNS = (
-    ("alias", "ALIAS"),
-    ("flow", "FLOW"),
-    ("status", "STATUS"),
-    ("node", "NODE"),
-    ("created", "CREATED"),
-    ("updated", "UPDATED"),
-    ("rnd", "RND"),
-    ("time", "TIME"),
-    ("cost", "COST"),
+    ("alias", "alias"),
+    ("flow", "flow"),
+    ("status", "status"),
+    ("node", "node"),
+    ("created", "created"),
+    ("updated", "updated"),
+    ("rnd", "↺"),
+    ("time", "time"),
+    ("cost", "$"),
 )
 RIGHT_ALIGNED = ("updated", "rnd", "time", "cost")
 # All runs' age filter: label → seconds (None: any age). The summary strip covers the same period.
@@ -101,7 +102,7 @@ def cells(row: OverviewRow, now: float) -> tuple[Text, ...]:
     return (
         name_cell(row),
         Text(row.flow),
-        Text(status_text(row.status), style=STATUS_STYLES.get(row.status, "")),
+        styled_track(row.marks, row.status),
         Text(row.node),
         Text(created_text(row.created_at)),
         right(ago(now - row.updated_at)),
@@ -152,30 +153,39 @@ class FloopApp(App):
     #tabbar { height: 1; }
     #titlebar { height: 3; background: $panel; }
     #logo { margin: 0 1; }
-    #counts { dock: right; width: auto; padding: 0 1; }
+    #counts { dock: right; width: auto; height: 100%; padding: 0 1; content-align: right middle; }
     #tabline { width: auto; padding: 0 1; }
+    #runs > .datatable--cursor, #runs:focus > .datatable--cursor {
+        background: $selected-row; color: $foreground; text-style: none;
+    }
     #filters { width: 1fr; text-align: right; padding: 0 1; color: $text-muted; }
     #search { display: none; }
     #search.shown { display: block; }
     #runs-area { height: 1fr; layers: base top; }
-    #runs { layer: base; height: 1fr; border: round $primary-darken-2; }
+    #runs { layer: base; height: 1fr; border: round $line-dim; }
     #empty {
         layer: top; display: none; width: 100%; height: 100%; align: center middle;
-        background: $background; border: round $primary-darken-2;
+        background: $background; border: round $line-dim;
     }
     #empty.shown { display: block; }
     #empty-box { width: auto; height: auto; align-horizontal: center; }
     #empty-hint { width: auto; color: $text-muted; margin-top: 1; }
-    #summary { height: 4; border: round $primary-darken-2; padding: 0 1; }
+    #summary { height: 4; border: round $line-dim; padding: 0 1; }
     #keys { height: 1; color: $text-muted; padding: 0 1; }
     ModalScreen { align: center middle; }
     #run-top { height: 1; background: $panel; }
     #header { width: 1fr; text-style: bold; padding: 0 1; }
+    #header-track { width: auto; padding: 0 1; }
     #header-keys { width: auto; color: $text-muted; padding: 0 1; }
     #run-body { height: 1fr; }
-    #graph, #timeline { width: 42; height: 1fr; border: round $primary-darken-2; }
-    #graph:focus, #timeline:focus { border: round $primary; }
-    #panel { width: 1fr; height: 1fr; border: round $primary-darken-2; padding: 0 1; }
+    #graph, #timeline { width: 42; height: 1fr; border: round $line-dim; }
+    #graph:focus, #timeline:focus { border: round $focus-border; }
+    #graph > .option-list--option-highlighted, #graph:focus > .option-list--option-highlighted,
+    #timeline > .option-list--option-highlighted,
+    #timeline:focus > .option-list--option-highlighted {
+        background: $selected-row; color: $foreground; text-style: none;
+    }
+    #panel { width: 1fr; height: 1fr; border: round $line-dim; padding: 0 1; }
     #tabs { height: 1; }
     #title { height: 1; margin-bottom: 1; color: $text-muted; }
     #content {
@@ -184,7 +194,7 @@ class FloopApp(App):
     }
     #panel { background: $surface; }
     #run-keys { height: 1; color: $text-muted; padding: 0 1; }
-    #sleep-body { height: 1fr; border: round $primary-darken-2; padding: 1 2; }
+    #sleep-body { height: 1fr; border: round $line-dim; padding: 1 2; }
     #sleep-runs { height: auto; margin-bottom: 1; }
     #sleep-progress { margin-bottom: 1; }
     #sleep-end { text-style: bold; }
@@ -219,6 +229,8 @@ class FloopApp(App):
 
     def __init__(self, config: Config) -> None:
         super().__init__()
+        self.register_theme(THEME)
+        self.theme = THEME.name
         self.config = config
         self.conn = db.open_db(engine.db_path(config))
         self.tab = ATTENTION
@@ -227,6 +239,7 @@ class FloopApp(App):
         self.steps: dict = {}
         self.calls: dict = {}
         self.shown: dict[str, tuple[Text, ...]] = {}
+        self.graphs = FlowGraphs()
         self.stale = False
         """A database read failed; the data shown is from before it."""
 
@@ -278,7 +291,7 @@ class FloopApp(App):
         now = time.time()
         try:
             self.rows, self.steps, self.calls = load_rows(
-                self.conn, now, lambda r: run_display_status(r, now)
+                self.conn, now, lambda r: run_display_status(r, now), self.graphs
             )
         except sqlite3.Error as exc:
             self.database_failed(exc)
@@ -310,19 +323,32 @@ class FloopApp(App):
         )
         return sort_rows(rows, f.sort, f.descending)
 
+    def counts_text(self) -> Text:
+        """The title bar's counts (`overview.title_text`), each part in its status style."""
+        text = Text()
+        for i, (status, part) in enumerate(title_parts(self.rows)):
+            text.append(TITLE_SEPARATOR if i else "")
+            text.append(part, style=STATUS_STYLES[status])
+        return text
+
     def render_all(self, now: float) -> None:
         rows = self.visible(now)
         self.fill_table(rows, now)
-        self.query_one("#counts", Static).update(title_text(self.rows))
+        self.query_one("#counts", Static).update(self.counts_text())
         # The logo shows only when there are no runs at all, not when a filter hides them.
         self.query_one("#empty").set_class(not self.rows, "shown")
         self.query_one("#keys", Static).update(self.keys_text())
         attention = len(needs_attention(self.rows))
         all_runs = len(filter_rows(self.rows, None, None, AGES[self.filters.age], "", now))
         names = (f"Needs attention ({attention})", f"All runs ({all_runs})")
-        tabline = "   ".join(
-            f"[ {name} ]" if i == self.tab else f"  {name}  " for i, name in enumerate(names)
-        )
+        tabline = Text()
+        for i, name in enumerate(names):
+            if i:
+                tabline.append("   ")
+            if i == self.tab:
+                tabline.append(f"[ {name} ]", style=f"bold underline {PUPIL}")
+            else:
+                tabline.append(f"  {name}  ")
         self.query_one("#tabline", Static).update(tabline)
         self.query_one("#filters", Static).update(self.filter_text())
         self.render_summary(now)

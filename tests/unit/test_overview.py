@@ -23,8 +23,10 @@ from floop.overview import (
     status_text,
     summarise,
     title_counts,
+    title_parts,
     title_text,
 )
+from floop.run_graph import GraphEdge
 
 pytestmark = pytest.mark.unit
 
@@ -99,7 +101,9 @@ def row(
 
 def test_build_row_without_steps_or_calls():
     r = build_row(run(alias="fix-it"), "waiting", [], [], NOW)
-    assert r == OverviewRow("r1", "fix-it", "toy", "waiting", "", 1000.0, 2000.0, None, 0.0, None)
+    assert r == OverviewRow(
+        "r1", "fix-it", "toy", "waiting", "", 1000.0, 2000.0, None, 0.0, None, ("●",)
+    )
 
 
 def test_node_text_without_steps_is_empty():
@@ -174,6 +178,25 @@ def test_cost_sums_known_costs():
 
 def test_cost_is_none_when_no_call_has_one():
     assert build_row(run(), "done", [], [call(1, 0, 1, None)], NOW).cost is None
+
+
+def test_track_marks_come_from_the_given_graph():
+    graph = (
+        ["__start__", "start", "implement", "review", "__end__"],
+        [
+            GraphEdge("__start__", "start", False),
+            GraphEdge("start", "implement", False),
+            GraphEdge("implement", "review", False),
+            GraphEdge("review", "__end__", False),
+        ],
+    )
+    steps = [step(1, "start", 0.0, 1.0), step(2, "implement", NOW - 5, None, "running")]
+    assert build_row(run(), "running", steps, [], NOW, graph).marks == ("✓", "▶", "·")
+
+
+def test_track_marks_without_a_graph_are_the_nodes_the_run_went_through():
+    steps = [step(1, "start", 0.0, 1.0), step(2, "implement", 1.0, 2.0, "failed")]
+    assert build_row(run(), "failed", steps, [], NOW).marks == ("✓", "✗")
 
 
 # needs_attention, filter_rows, sort_rows, title_counts
@@ -260,18 +283,24 @@ def test_title_counts_puts_dead_with_failed():
     assert title_counts(rows) == {"waiting": 2, "running": 1, "failed": 2, "asleep": 1}
 
 
-def test_title_text_stacks_the_counts_with_the_status_marks():
+def test_title_text_is_one_line_with_the_status_marks():
     rows = [row(status="waiting"), row(status="dead"), row(status="failed")]
-    assert title_text(rows) == "● 1 waiting\n▶ 0 running\n✗ 2 failed"
+    assert title_text(rows) == "● 1 waiting   ▶ 0 running   ✗ 2 failed"
 
 
-def test_title_text_puts_asleep_on_the_failed_line():
-    assert title_text([row(status="asleep")]) == "● 0 waiting\n▶ 0 running\n✗ 0 failed  z 1 asleep"
+def test_title_text_adds_asleep_only_when_there_is_one():
+    assert (
+        title_text([row(status="asleep")]) == "● 0 waiting   ▶ 0 running   ✗ 0 failed   z 1 asleep"
+    )
 
 
-def test_title_text_right_aligns_the_numbers():
-    rows = [row(status="waiting")] * 12 + [row(status="running")]
-    assert title_text(rows) == "● 12 waiting\n▶  1 running\n✗  0 failed"
+def test_title_parts_name_the_status_of_each_part():
+    parts = title_parts([row(status="running")])
+    assert parts == [
+        ("waiting", "● 0 waiting"),
+        ("running", "▶ 1 running"),
+        ("failed", "✗ 0 failed"),
+    ]
 
 
 def test_status_order_is_needs_attention_then_done():

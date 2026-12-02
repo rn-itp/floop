@@ -4,6 +4,8 @@ import re
 
 import pytest
 
+from floop import logo
+
 from ..explainers import (
     EXAMPLE_FLOWS,
     EXPLAINERS,
@@ -144,3 +146,12 @@ def test_the_index_links_every_other_page():
 def test_every_page_has_a_dark_scheme():
     for page in EXPLAINERS:
         assert re.search(r"prefers-color-scheme:\s*dark", page.read_text()), page.name
+
+
+def test_the_usage_mockup_draws_a_connector_after_done_in_the_line_colour():
+    page = next(p for p in EXPLAINERS if p.name == "usage.html").read_text()
+    classes = set(re.findall(r'<span class="ok">✓</span><span class="(\w+)">─', page))
+    assert classes
+    for name in classes:
+        colour = re.search(rf"\.term \.{name} \{{ color: (#[0-9a-f]{{6}}); \}}", page)
+        assert colour and colour[1] == logo.COLOURS["dark"]["line"], name

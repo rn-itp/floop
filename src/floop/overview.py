@@ -6,8 +6,9 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from floop import db
+from floop import db, progress  # a module import: progress imports this module too
 from floop.db import CallRow, RunRow, StepRow
+from floop.run_graph import GraphEdge
 from floop.step_rows import executions, merge_gates
 
 # The needs-attention statuses, in the order that list shows them. A sleeping run waits on a
@@ -43,6 +44,18 @@ class OverviewRow:
     time_s: float
     """Machine time: the run's step durations, human waits left out."""
     cost: float | None
+    marks: tuple[str, ...] = ()
+    """The progress track's marks (`progress.track_marks`)."""
+
+
+Graph = tuple[list[str], list[GraphEdge]]
+"""A flow's nodes and edges, as `run_graph.flow_graph` gives them."""
+
+
+def step_order_graph(steps: list[StepRow]) -> Graph:
+    """The graph of a run whose flow cannot load: the nodes it went through, in step order,
+    without edges."""
+    return list(dict.fromkeys(s.node for s in steps)), []
 
 
 def node_text(steps: list[StepRow], status: str, now: float) -> str:
@@ -56,8 +69,15 @@ def node_text(steps: list[StepRow], status: str, now: float) -> str:
 
 
 def build_row(
-    run: RunRow, status: str, steps: list[StepRow], calls: list[CallRow], now: float
+    run: RunRow,
+    status: str,
+    steps: list[StepRow],
+    calls: list[CallRow],
+    now: float,
+    graph: Graph | None = None,
 ) -> OverviewRow:
+    """The run's row; the track follows `graph`, or `step_order_graph` without one."""
+    nodes, edges = graph if graph is not None else step_order_graph(steps)
     return OverviewRow(
         run_id=run.id,
         alias=run.alias,
@@ -69,6 +89,7 @@ def build_row(
         rounds=_rounds(steps),
         time_s=_machine_time(steps, status == "running", now),
         cost=_cost(calls),
+        marks=tuple(progress.track_marks(nodes, edges, steps, status)),
     )
 
 
@@ -161,16 +182,21 @@ def title_counts(rows: list[OverviewRow]) -> dict[str, int]:
     }
 
 
-def title_text(rows: list[OverviewRow]) -> str:
-    """The title bar: waiting, running and failed counts, one per line with the numbers
-    right-aligned, plus asleep on the failed line when there is one (the bar has three rows)."""
+TITLE_SEPARATOR = "   "
+"""What stands between the title bar's parts."""
+
+
+def title_parts(rows: list[OverviewRow]) -> list[tuple[str, str]]:
+    """The title bar's parts as (status, text): waiting, running and failed always, asleep only
+    when there is one."""
     counts = title_counts(rows)
-    stacked = ("waiting", "running", "failed")
-    width = len(str(max(counts[s] for s in stacked)))
-    lines = [f"{STATUS_MARKS[s]} {counts[s]:>{width}} {s}" for s in stacked]
-    if counts["asleep"]:
-        lines[-1] += f"  {STATUS_MARKS['asleep']} {counts['asleep']} asleep"
-    return "\n".join(lines)
+    statuses = ("waiting", "running", "failed") + (("asleep",) if counts["asleep"] else ())
+    return [(s, f"{STATUS_MARKS[s]} {counts[s]} {s}") for s in statuses]
+
+
+def title_text(rows: list[OverviewRow]) -> str:
+    """The title bar's text: the parts of `title_parts` on one line, `TITLE_SEPARATOR` apart."""
+    return TITLE_SEPARATOR.join(text for _, text in title_parts(rows))
 
 
 @dataclass(frozen=True)
@@ -235,10 +261,14 @@ def _slowest_node(steps: list[StepRow]) -> tuple[str, float] | None:
 
 
 def load_rows(
-    conn: sqlite3.Connection, now: float, status_of: Callable[[RunRow], str]
+    conn: sqlite3.Connection,
+    now: float,
+    status_of: Callable[[RunRow], str],
+    graph_of: Callable[[RunRow], Graph | None] = lambda run: None,
 ) -> tuple[list[OverviewRow], dict[str, list[StepRow]], dict[str, list[CallRow]]]:
     """Every run's row, newest first, plus its steps and calls by run id (for `summarise`).
-    `status_of` gives a run's displayed status."""
+    `status_of` gives a run's displayed status, `graph_of` its flow's graph (None: the
+    `step_order_graph` fallback)."""
     steps_by_run: dict[str, list[StepRow]] = defaultdict(list)
     for s in db.list_all_steps(conn):
         steps_by_run[s.run_id].append(s)
@@ -247,7 +277,12 @@ def load_rows(
         calls_by_run[c.run_id].append(c)
     rows = [
         build_row(
-            run, status_of(run), steps_by_run.get(run.id, []), calls_by_run.get(run.id, []), now
+            run,
+            status_of(run),
+            steps_by_run.get(run.id, []),
+            calls_by_run.get(run.id, []),
+            now,
+            graph_of(run),
         )
         for run in db.list_runs(conn)
     ]

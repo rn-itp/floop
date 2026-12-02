@@ -45,7 +45,7 @@ def flow_graph(spec: FlowSpec) -> tuple[list[str], list[GraphEdge]]:
     return list(drawn.nodes), edges
 
 
-def _successors(nodes: list[str], edges: list[GraphEdge]) -> dict[str, list[str]]:
+def graph_successors(nodes: list[str], edges: list[GraphEdge]) -> dict[str, list[str]]:
     known = set(nodes)
     successors: dict[str, list[str]] = {n: [] for n in nodes}
     for e in edges:
@@ -57,7 +57,7 @@ def _successors(nodes: list[str], edges: list[GraphEdge]) -> dict[str, list[str]
     return successors
 
 
-def _back_edges(successors: dict[str, list[str]]) -> set[tuple[str, str]]:
+def back_edges(successors: dict[str, list[str]]) -> set[tuple[str, str]]:
     """Edges that go back to a node still being visited in a depth-first walk from the start."""
     back: set[tuple[str, str]] = set()
     visiting: set[str] = set()
@@ -78,13 +78,13 @@ def _back_edges(successors: dict[str, list[str]]) -> set[tuple[str, str]]:
     return back
 
 
-def _order(nodes: list[str], edges: list[GraphEdge]) -> list[str]:
+def graph_order(nodes: list[str], edges: list[GraphEdge]) -> list[str]:
     """Nodes reachable from the start, depth first: after a node comes its first successor whose
     forward predecessors are all placed, and so on along the chain, before a sibling starts. A
     node is always after every node with a forward edge into it. Then the unreached ones in
     `nodes` order."""
-    successors = _successors(nodes, edges)
-    back = _back_edges(successors)
+    successors = graph_successors(nodes, edges)
+    back = back_edges(successors)
     reachable: set[str] = set()
     pending = [START] if START in successors else []
     while pending:
@@ -181,7 +181,7 @@ def layout(nodes: list[str], edges: list[GraphEdge]) -> list[GraphLine]:
     """One line per drawn node in run order, plus a `loop` line after each node that loops back.
     The prefix is the loop columns (one per loop, two at most; the outer loops share the outer
     one) then a sibling column (when there are siblings or alternatives)."""
-    order = _order(nodes, edges)
+    order = graph_order(nodes, edges)
     position = {n: i for i, n in enumerate(order)}
     loop_edges = [
         e

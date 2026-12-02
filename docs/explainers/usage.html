@@ -9,19 +9,21 @@
 <style>
 :root {
   --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #6b6560; --line: #d6d3d1;
-  --soft: #f1efed; --accent: #2563eb; --accent-soft: #dbe7fd; --agent: #7c3aed;
-  --agent-soft: #ede5fd; --human: #c2410c; --human-soft: #fde8dc; --ok: #15803d;
+  --soft: #f1efed; --accent: #0e8f86; --accent-soft: #d9f1ee; --agent: #7a4cf0;
+  --agent-soft: #ece4fd; --human: #c2410c; --human-soft: #fde8dc; --ok: #15803d;
   --ok-soft: #dcf3e3; --warn: #b45309; --warn-soft: #fdf0d5; --bad: #b91c1c; --bad-soft: #fde2e2;
-  --term: #1c1917; --term-ink: #ecebea; --term-muted: #a29d98;
+  --on-accent: #ffffff; --accent-fill: #0b7a72;
+  --term: #0a0f1c; --term-edge: transparent; --term-ink: #d8e1ee; --term-muted: #8a97ab;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #161514; --panel: #1f1d1c; --ink: #ecebea; --muted: #a29d98; --line: #3a3735;
-    --soft: #282624; --accent: #6b9bf7; --accent-soft: #1d2b47; --agent: #a78bfa;
-    --agent-soft: #2c2342; --human: #f08a55; --human-soft: #3d2618; --ok: #4ade80;
-    --ok-soft: #173322; --warn: #f2b84b; --warn-soft: #3a2c12; --bad: #f87171; --bad-soft: #3d1c1c;
-    --term: #0f0e0d;
+    --bg: #0a0f1c; --panel: #0f1626; --ink: #d8e1ee; --muted: #8a97ab; --line: #1f2a3d;
+    --soft: #141c2b; --accent: #2ee6d6; --accent-soft: #0f2e30; --agent: #c39bff;
+    --agent-soft: #241c3d; --human: #f08a55; --human-soft: #3d2618; --ok: #5fd49a;
+    --ok-soft: #12301f; --warn: #f2b84b; --warn-soft: #3a2c12; --bad: #ff7a85; --bad-soft: #3d1c24;
+    --on-accent: #0a0f1c; --accent-fill: #2ee6d6;
+    --term: #060a14; --term-edge: #1d4f55;
   }
 }
 * { box-sizing: border-box; }
@@ -59,14 +61,19 @@ footer a { color: var(--accent); }
 /* annotated terminal */
 .annot { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 @media (max-width: 900px) { .annot { grid-template-columns: 1fr; } }
-.term { background: var(--term); color: var(--term-ink); border-radius: 12px 0 0 12px; padding: 16px 18px; font: 12.5px/1.7 var(--mono); overflow-x: auto; }
+.term { background: var(--term); border: 1px solid var(--term-edge); color: var(--term-ink); border-radius: 12px 0 0 12px; padding: 16px 18px; font: 12.5px/1.7 var(--mono); overflow-x: auto; }
 @media (max-width: 900px) { .term { border-radius: 12px 12px 0 0; } }
 .term pre { margin: 0; white-space: pre; }
+.term pre.tui { line-height: 1.15; }
+.term .bar { background: #0f1a30; } .term .lg, .term .rn { color: #2ee6d6; } .term .wt { color: #c39bff; }
+.term .fl { color: #ff7a85; } .term .zz { color: #7d8fbf; } .term .ok { color: #5fd49a; } .term .ln { color: #2a8f8a; }
+.term .lc { color: #2ee6d6; }
+.term .hd { color: #8a97ab; } .term .tb { color: #c39bff; font-weight: 700; } .term .sel { background: #241c3d; }
 .term .m { color: var(--term-muted); } .term .g { color: #86efac; } .term .y { color: #fcd34d; }
 .term .r { color: #fca5a5; } .term .b { color: #93c5fd; } .term .v { color: #c4b5fd; } .term .o { color: #fdba74; }
 .pin {
   display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
-  background: #6b9bf7; color: #0b1220; font: 700 11px -apple-system, sans-serif; vertical-align: 1px;
+  background: #2ee6d6; color: #0a0f1c; font: 700 11px -apple-system, sans-serif; vertical-align: 1px;
   margin: 0 2px; cursor: pointer; user-select: none; transition: transform .15s;
 }
 .pin.on { background: #fcd34d; transform: scale(1.25); }
@@ -78,7 +85,7 @@ footer a { color: var(--accent); }
 .note { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: 14.5px; }
 .note:hover { background: var(--soft); }
 .note.on { background: var(--accent-soft); }
-.note .num { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 12px -apple-system, sans-serif; margin-top: 1px; }
+.note .num { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-fill); color: var(--on-accent); font: 700 12px -apple-system, sans-serif; margin-top: 1px; }
 .note p { margin: 0; }
 .note b { display: block; }
 
@@ -125,10 +132,13 @@ footer a { color: var(--accent); }
 .case .cmd { font: 12.5px/1.7 var(--mono); background: var(--term); color: var(--term-ink); padding: 10px 12px; border-radius: 8px; white-space: pre; overflow-x: auto; }
 .case .cmd .m { color: var(--term-muted); }
 .case p { margin: 10px 0 0; font-size: 14px; }
+a.logo { display: inline-block; margin-bottom: 12px; }
+a.logo img { height: 40px; width: auto; display: block; }
 </style>
 </head>
 <body>
 <main>
+<a class="logo" href="index.html"><img src="../logo/floop.svg" alt="floop"></a>
 <nav class="top"><a href="index.html">floop explainers</a> › Day-to-day usage</nav>
 <h1>Day-to-day usage</h1>
 <p class="lead">Write a plan, start a run, get on with something else, answer the gate. This page shows
@@ -261,8 +271,19 @@ refreshed every second. <b>Needs attention</b> lists the runs that are waiting, 
 dead or asleep; <b>All runs</b> lists everything. One key does what a command does. The TUI only
 reads the database and starts floop commands: closing it never touches a run.</p>
 <section class="card" style="padding: 16px 18px">
-  <div class="term" style="border-radius: 10px"><pre><span class="g">$</span> floop tui
-<span class="y">enter</span>  open a run: its graph, and per node the gate, the agent's trace, commands, state and files
+  <div class="term" style="border-radius: 10px"><pre class="tui"><span class="g">$</span> floop tui
+<span class="bar"> <span class="lg">╭</span><span class="lg">╴</span><span class="lg">╷</span> <span class="lg">╭</span><span class="lg">─</span><span class="lg">─</span><span class="lg">╮</span><span class="lg">╭</span><span class="lg">─</span><span class="lg">─</span><span class="lg">╮</span><span class="lg">╭</span><span class="lg">─</span><span class="lg">╮</span>                                                                                                </span>
+<span class="bar"> <span class="lg">┼</span><span class="lg">╴</span><span class="lg">│</span> <span class="lg">│</span> <span class="wt">●</span><span class="lg">╰</span><span class="lg">╯</span> <span class="wt">●</span><span class="lg">│</span><span class="lg">├</span><span class="lg">─</span><span class="lg">╯</span>                                           <span class="wt">● 2 waiting</span>   <span class="rn">▶ 3 running</span>   <span class="fl">✗ 1 failed</span>   <span class="zz">z 1 asleep</span>  </span>
+<span class="bar"> <span class="lg">╵</span> <span class="lg">╰</span><span class="lg">╴</span><span class="lg">╰</span><span class="lg">─</span><span class="lg">─</span><span class="lg">╯</span><span class="lg">╰</span><span class="lg">─</span><span class="lg">─</span><span class="lg">╯</span><span class="lg">╵</span>                                                                                                  </span>
+ <span class="tb">Needs attention</span>   <span class="m">All runs</span>
+<span class="hd"> alias        flow              status        node             ↺        $                                       </span>
+<span class="sel"> ABC-123     acme-ticket     <span class="ok">✓</span><span class="lc">─</span><span class="wt">●</span><span class="ln">─</span><span class="ln">·</span><span class="ln">─</span><span class="ln">·</span><span class="ln">─</span><span class="ln">·</span><span class="ln">─</span><span class="ln">·</span>   approve_plan     1    $3.12                                       </span>
+ FF-24        implement-review  <span class="ok">✓</span><span class="lc">─</span><span class="ok">✓</span><span class="lc">─</span><span class="rn">▶</span><span class="ln">─</span><span class="ln">·</span><span class="ln">─</span><span class="ln">·</span><span class="ln">─</span><span class="ln">·</span>   implement        3    $4.87                                       
+ multi-auth   multi-repo        <span class="ok">✓</span><span class="lc">─</span><span class="ok">✓</span><span class="lc">─</span><span class="ok">✓</span><span class="lc">─</span><span class="rn">▶</span><span class="ln">─</span><span class="ln">·</span><span class="ln">─</span><span class="ln">·</span>   review           1    $1.40                                       
+ ABC-118     acme-ticket     <span class="ok">✓</span><span class="lc">─</span><span class="ok">✓</span><span class="lc">─</span><span class="ok">✓</span><span class="lc">─</span><span class="fl">✗</span><span class="ln">─</span><span class="ln">·</span><span class="ln">─</span><span class="ln">·</span>   test             4    $7.66                                       
+ docs-sweep   implement-review  <span class="ok">✓</span><span class="lc">─</span><span class="ln">·</span><span class="ln">─</span><span class="ln">·</span><span class="ln">─</span><span class="ln">·</span><span class="ln">─</span><span class="ln">·</span><span class="ln">─</span><span class="ln">·</span>   plan             1    $0.22                                       
+</pre>
+<pre style="margin-top: 14px"><span class="y">enter</span>  open a run: its graph, and per node the gate, the agent's trace, commands, state and files
 <span class="y">a</span>      answer the gate of a waiting run, in a form built from the gate
 <span class="y">r</span>      resume a failed or dead run, or wake an asleep one
 <span class="y">d</span>      delete a run (the popup names the sandboxes that go with it)

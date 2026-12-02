@@ -234,6 +234,9 @@ each action starts a floop command (`gate_form.respond_argv`/`resume_argv`/`dele
 runs a flow, so closing it or a bug in it never touches a run. A failed database read (a
 `sqlite3.Error`) does not stop it: it says once that the data shown is stale and goes on reading;
 a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
+- Theme (`tui/styles.py`): one palette, taken from the logo (line turquoise, pupil purple); `FloopApp`
+  registers it as the Textual theme `floop`. Purple means "needs you": waiting runs, the selected
+  row (and the run screen's graph and timeline cursors), the active tab. Status colours (`STATUS_STYLES`) follow the palette.
 - Logo (`src/floop/logo.py`, pure data and functions; `tui/logo_view.py` widget): lowercase `floop`
   in box-drawing characters whose joined `oo` are goggles with eyes (lines turquoise, pupils
   purple). The title bar is 3 rows with the mini logo, animated by the frame list (one timer,
@@ -251,20 +254,44 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   `1d`/`7d`/`30d`/`all` on the update time, default `7d`; sort by updated, created, alias,
   flow, status, cost or time; search over alias, run id, flow and node). Search applies to both tabs, the filters to
   All runs only.
-- Columns ALIAS (a run without one: its id without the `<flow>-` prefix, dimmed) FLOW STATUS NODE
-  (the last step's node; for a running run with that step open, `node 1m12`) CREATED UPDATED RND
-  (the most executions, i.e. distinct task ids, of any one node) TIME (the steps' durations,
-  `waiting` rows left out; an open step counts only while the run is running) COST (the calls'
-  `cost_usd`, `-` without any).
+- Columns, headers lowercase: `alias` (a run without one: its id without the `<flow>-` prefix,
+  dimmed) `flow` `status` (the run's progress track, `progress.track_marks`, coloured by
+  `styles.styled_track`: `✓` done colour, the run status's mark in its status style, `·` and the
+  connectors after a mark that is not `✓` dim line colour, connectors after `✓` line colour; the
+  status filter and sort use the run status) `node` (the last step's node; for a running run with
+  that step open, `node 1m12`) `created` `updated` `↺` (rounds: the most executions, i.e.
+  distinct task ids, of any one node) `time` (the steps' durations, `waiting` rows left out; an
+  open step counts only while the run is running) `$` (the calls' `cost_usd`, `-` without any).
+  The track needs each run's flow graph: the TUI loads each flow (name, folder) once per session
+  (`tui.flow_graphs.FlowGraphs`) and remembers a flow that cannot load; such a run's track has
+  the nodes it went through, in step order (`overview.step_order_graph`).
 - Cells are updated in place, keyed by run id; the table is rebuilt only when its rows or their
   order change, keeping the cursor on the same run. The overview is not read while another screen
   (a run, a popup) is on top; it is read again as soon as it shows.
-- Title bar: waiting, running, failed (failed + dead) counts, one per row at the right edge
-  (numbers right-aligned), plus asleep on the failed row when there is one.
+- Title bar: waiting, running, failed (failed + dead) counts on one line, on the bar's middle
+  row at the right edge, each part in its status style, plus asleep when there is one.
   Status order and marks (`● ▶ ✗ ✓ z`) have one source: `overview.STATUS_ORDER`/`STATUS_MARKS`.
   Summary strip over the runs created in the period (Needs attention: 7 days; All runs: its age
   filter): runs by outcome, agent time (calls' durations), cost, gates answered (merged gate rows
   as in `show`), the slowest node on average and the run with the most rounds.
+- Progress track (`src/floop/progress.py`, pure): `track_marks` takes the flow's own nodes and
+  edges (as `run_graph.flow_graph` gives them, so the back edges are the run screen's). A done
+  run is one `✓`: its marks would show the branches it did not take as `·`. Other runs get
+  one mark per node in the run screen's graph order (`track_order`), from the node's latest
+  execution: `✓` done, `✗` failed or killed (`z` for killed in an asleep run: sleep closes open
+  steps as `killed`), the run status's mark for an open step (`✓` never), `·` not executed. A
+  node is `·` too when a forward ancestor (along edges that are not back edges) started its
+  latest execution after the node's latest started: after a loop goes back, the nodes after it
+  show the current pass only. But the node keeps its mark when a node off its path (neither a
+  forward ancestor nor a forward descendant) started after that ancestor: the run left the
+  node's path (a loop head went on to its exit, or to another branch). Siblings of a fan-out
+  are not ancestors of each other. If no node has the status mark, the node of the last step on
+  the track (the first node, with none) gets it; without nodes (a flow that cannot load, no steps), the track
+  is just the status mark. `track_text`: the track's cells (`track_cells`), up to 6 joined by
+  `─` (`✓─✓─▶─·─·─·`), more side by side. At most 12 cells: with more marks, `track_cells`
+  splits them in order into 12 buckets as even as possible (earlier buckets get the extra mark)
+  and shows each bucket's most important mark: the run status's mark (`progress.status_mark`),
+  then `✗`, then any other mark, then `·`, then `✓`. `styles.styled_track` styles the same cells.
 - `a` answers a waiting run: `engine.waiting_gate` gives the payload and the schema;
   `gate_form.form_fields` makes `Literal` fields radio buttons (the default, else the first,
   selected) and the others text inputs (`ctrl+e`: `$VISUAL`, else `$EDITOR`, else `vi`, named in the form's hint; a priority key, as a text input binds `ctrl+e` itself; newlines shown as `⏎`).
@@ -273,7 +300,7 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   as `sbx ls` can be slow: `checking…` until then, `unknown (<error>)` when sbx fails). Each confirms
   once (`enter`), `esc` cancels.
 - **The run screen** (`enter` on a row; `esc` back; `src/floop/tui/run_screen.py`, pure parts in
-  `run_graph.py` and `run_detail.py`). Header: alias, flow, status, rounds, time, cost. Left, the
+  `run_graph.py` and `run_detail.py`). Header: alias, flow, status, rounds, time, cost, then the run's progress track (`progress.track_marks` on the loaded graph, styled as in the overview, refreshed each tick) and the header keys. Left, the
   graph as a list built from the flow's `get_graph()` (loaded from the run's `flow_dir`; a flow
   that cannot load shows the nodes the run went through): nodes in a depth-first order (after a
   node comes its successors along the chain before a sibling starts, so each chain is one block;
