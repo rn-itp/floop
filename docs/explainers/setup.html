@@ -163,9 +163,11 @@ progress is saved in this browser.</p>
       <div class="cols">
         <div class="term"><button class="copy">copy</button><pre><span class="p">$ </span>cd floop
 <span class="p">$ </span>uv sync                       <span class="c"># Python 3.12, pinned deps</span>
-<span class="p">$ </span>uv tool install --editable .  <span class="c"># floop on your PATH</span></pre></div>
+<span class="p">$ </span>uv tool install --editable .  <span class="c"># floop on your PATH</span>
+<span class="p">$ </span>just setup                    <span class="c"># checks it all</span></pre></div>
         <div>
           <div class="see"><b>You should see</b> <code>floop --help</code> list the commands: list, run, status, show, respond, resume, sleep, wake, tui, graph, delete.</div>
+          <div class="see"><b><code>just setup</code></b> prints <code>ok</code> or a fix line per check. It changes nothing that is already set up, and it never writes your config.</div>
           <div class="fail tip"><b>After a dependency change</b> reinstall it with <code>uv tool install --editable . --reinstall</code>. Without the install, use <code>uv run floop …</code> inside the repo.</div>
         </div>
       </div>
@@ -193,13 +195,13 @@ progress is saved in this browser.</p>
     <button class="check" aria-label="mark step 4 done"><span>4</span></button>
     <div class="card body">
       <h3>Write <code>~/.floop/config.toml</code></h3>
-      <p class="why">The one file that decides isolation on this machine. The annotated example below explains every line; start from it.</p>
+      <p class="why">The one file that decides isolation on this machine. floop never writes it: you do, or a coding agent does with you. When it is missing, <code>just setup</code> prints <code>docs/setup-agent.md</code>, a guide for that. The annotated example below explains every line.</p>
       <div class="cols">
         <div class="term"><button class="copy">copy</button><pre><span class="p">$ </span>mkdir -p ~/.floop
 <span class="p">$ </span>$EDITOR ~/.floop/config.toml
-<span class="p">$ </span>floop list</pre></div>
+<span class="p">$ </span>just setup                <span class="c"># validates it, then a toy run</span></pre></div>
         <div>
-          <div class="see"><b>You should see</b> <code>implement-review</code> with its description and arguments.</div>
+          <div class="see"><b>You should see</b> <code>config: … is valid</code>, the flows (<code>implement-review</code> and the toy flows) and <code>toy run … reached its gate; deleted</code>.</div>
           <div class="fail"><b>Typical first errors</b>
             <span class="msg">no config file at ~/.floop/config.toml</span>
             <span class="msg">…: flow path … does not exist</span>
@@ -216,6 +218,7 @@ progress is saved in this browser.</p>
       <p class="why">The stock sandbox image has Python and uv. Anything else comes from a template, chosen per project in config.toml. Use the chooser below.</p>
       <div class="cols">
         <div class="term"><button class="copy">copy</button><pre><span class="p">$ </span>just sbx-template java   <span class="c"># floop-java:latest</span>
+<span class="p">$ </span>just sbx-template custom ./my.sh my:latest
 <span class="p">$ </span>sbx ls                   <span class="c"># sandboxes appear on first use</span></pre></div>
         <div>
           <div class="see"><b>Sandboxes</b> are named <code>floop-&lt;project&gt;-&lt;hash&gt;-&lt;profile&gt;</code>, made on first use and reused. A changed template gets a new one.</div>
