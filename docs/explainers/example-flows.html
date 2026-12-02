@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<!-- ABOUTME: Two example flows to step through: a simple one-repo implement-review run (graph, ledger,
+     ABOUTME: commits, artifacts, gate) and a more complex two-repo flow from ticket to two pull requests. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>floop · Example flows</title>
+<style>
+:root {
+  --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #6b6560; --line: #d6d3d1;
+  --soft: #f1efed; --accent: #0e8f86; --accent-soft: #d9f1ee; --agent: #7a4cf0;
+  --agent-soft: #ece4fd; --human: #c2410c; --human-soft: #fde8dc; --ok: #15803d;
+  --ok-soft: #dcf3e3; --warn: #b45309; --warn-soft: #fdf0d5; --bad: #b91c1c; --bad-soft: #fde2e2;
+  --on-accent: #ffffff; --accent-fill: #0b7a72;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0f1c; --panel: #0f1626; --ink: #d8e1ee; --muted: #8a97ab; --line: #1f2a3d;
+    --soft: #141c2b; --accent: #2ee6d6; --accent-soft: #0f2e30; --agent: #c39bff;
+    --agent-soft: #241c3d; --human: #f08a55; --human-soft: #3d2618; --ok: #5fd49a;
+    --ok-soft: #12301f; --warn: #f2b84b; --warn-soft: #3a2c12; --bad: #ff7a85; --bad-soft: #3d1c24;
+    --on-accent: #0a0f1c; --accent-fill: #2ee6d6;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 1160px; margin: 0 auto; padding: 32px 24px 80px; }
+nav.top { font-size: 14px; color: var(--muted); margin-bottom: 24px; }
+nav.top a { color: var(--accent); text-decoration: none; }
+h1 { font-size: 34px; margin: 0 0 8px; letter-spacing: -0.02em; }
+p.intro { font-size: 18px; color: var(--muted); max-width: 820px; margin: 0 0 24px; }
+code { font-family: var(--mono); font-size: 0.9em; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+footer { margin-top: 64px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+footer a { color: var(--accent); }
+a.logo { display: inline-block; margin-bottom: 12px; }
+a.logo img { height: 40px; width: auto; display: block; }
+
+/* switcher between the two parts */
+.tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 28px; border-bottom: 1px solid var(--line); }
+.tabs button {
+  font: inherit; font-size: 15px; font-weight: 600; padding: 8px 18px; cursor: pointer;
+  border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0;
+  background: var(--soft); color: var(--muted); margin-bottom: -1px;
+}
+.tabs button[aria-selected="true"] { background: var(--panel); color: var(--accent); border-color: var(--accent); }
+.part[hidden] { display: none; }
+h2.part-title { font-size: 28px; margin: 0 0 8px; letter-spacing: -0.015em; }
+
+/* part 1: Simple, one repo */
+#simple h2 { font-size: 24px; margin: 56px 0 8px; letter-spacing: -0.01em; }
+#simple p.lead { font-size: 18px; color: var(--muted); max-width: 760px; margin: 0 0 28px; }
+#simple p.sub { color: var(--muted); max-width: 760px; margin: 0 0 20px; }
+#simple code { white-space: nowrap; font-family: var(--mono); font-size: 0.9em; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+#simple .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+#simple .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+#simple .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; border: 1.5px solid; }
+#simple .legend .l-step::before { background: var(--soft); border-color: var(--line); }
+#simple .legend .l-agent::before { background: var(--agent-soft); border-color: var(--agent); }
+#simple .legend .l-human::before { background: var(--human-soft); border-color: var(--human); }
+#simple .below { display: grid; grid-template-columns: minmax(0, 1fr) 330px; border-top: 1px solid var(--line); }
+@media (max-width: 860px) {
+  #simple .below { grid-template-columns: 1fr; }
+}
+#simple .below .state { border-left: 1px solid var(--line); }
+#simple .graph { padding: 12px; }
+#simple .graph svg { width: 100%; height: auto; display: block; }
+#simple .node rect { fill: var(--soft); stroke: var(--line); stroke-width: 1.5; transition: all .25s; }
+#simple .node.agent rect { fill: var(--agent-soft); stroke: var(--agent); }
+#simple .node.human rect { fill: var(--human-soft); stroke: var(--human); }
+#simple .node.end rect { fill: var(--panel); stroke-dasharray: 4 3; }
+#simple .node text { font: 600 14px var(--mono); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+#simple .node .who { font: 10px -apple-system, sans-serif; fill: var(--muted); }
+#simple .node.active rect { stroke: var(--accent); stroke-width: 3; filter: drop-shadow(0 0 6px var(--accent)); }
+#simple .node.visited rect { stroke-width: 2.2; }
+#simple .edge { fill: none; stroke: var(--line); stroke-width: 1.6; marker-end: url(#arrow); transition: stroke .25s; }
+#simple .edge.taken { stroke: var(--accent); stroke-width: 2.4; marker-end: url(#arrow-on); }
+#simple .elabel { font: 12.5px -apple-system, sans-serif; fill: var(--muted); }
+#simple .controls { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); }
+#simple .controls button {
+  font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+}
+#simple .controls button.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+#simple .controls button:disabled { opacity: .4; cursor: default; }
+#simple .controls .count { margin-left: auto; font-size: 13px; color: var(--muted); font-family: var(--mono); }
+#simple .narration { padding: 18px 22px; }
+#simple .narration p { font-size: 16.5px; }
+#simple .narration h3 { margin: 0 0 4px; font-size: 17px; }
+#simple .narration .tag { display: inline-block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 2px 7px; border-radius: 999px; margin-right: 8px; vertical-align: 2px; }
+#simple .tag.t-step { background: var(--soft); color: var(--muted); }
+#simple .tag.t-agent { background: var(--agent-soft); color: var(--agent); }
+#simple .tag.t-human { background: var(--human-soft); color: var(--human); }
+#simple .narration p { margin: 6px 0 0; color: var(--ink); }
+#simple .state { padding: 16px; font-size: 14px; }
+#simple .state h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+#simple .state h4:first-child { margin-top: 0; }
+#simple .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-family: var(--mono); font-size: 13px; }
+#simple .kv dt { color: var(--muted); }
+#simple .kv dd { margin: 0; }
+#simple .status { display: inline-block; font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 999px; }
+#simple .s-running { background: var(--accent-soft); color: var(--accent); }
+#simple .s-waiting { background: var(--human-soft); color: var(--human); }
+#simple .s-done { background: var(--ok-soft); color: var(--ok); }
+#simple ul.list { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 12.5px; }
+#simple ul.list li { padding: 3px 0; border-bottom: 1px dashed var(--line); }
+#simple ul.list li.new { color: var(--accent); font-weight: 600; }
+#simple ul.list li.empty { color: var(--muted); border: 0; font-family: inherit; }
+#simple .chip { display: inline-block; font-family: var(--mono); font-size: 12px; padding: 2px 8px; border-radius: 6px; margin: 2px 4px 2px 0; border: 1px solid; }
+#simple .c-open { background: var(--warn-soft); color: var(--warn); }
+#simple .c-fixed { background: var(--ok-soft); color: var(--ok); }
+#simple .ledger { padding: 20px; }
+#simple .ledger svg { width: 100%; height: auto; max-height: 300px; }
+#simple .lnode rect { stroke-width: 1.6; }
+#simple .lnode text { font: 600 13px var(--mono); text-anchor: middle; dominant-baseline: central; }
+#simple .ln-open rect { fill: var(--warn-soft); stroke: var(--warn); }
+#simple .ln-open text { fill: var(--warn); }
+#simple .ln-fixed rect { fill: var(--ok-soft); stroke: var(--ok); }
+#simple .ln-fixed text { fill: var(--ok); }
+#simple .ln-rejected rect { fill: var(--soft); stroke: var(--muted); }
+#simple .ln-rejected text { fill: var(--ink); }
+#simple .ln-accepted rect { fill: var(--panel); stroke: var(--ok); stroke-dasharray: 4 3; }
+#simple .ln-accepted text { fill: var(--ok); }
+#simple .ln-disputed rect { fill: var(--bad-soft); stroke: var(--bad); }
+#simple .ln-disputed text { fill: var(--bad); }
+#simple .ledge { fill: none; stroke-width: 1.6; }
+#simple .by-impl { stroke: var(--agent); marker-end: url(#a-agent); }
+#simple .by-rev { stroke: var(--accent); marker-end: url(#a-accent); }
+#simple .ltext { font: 11.5px -apple-system, sans-serif; fill: var(--muted); }
+#simple .notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+@media (max-width: 800px) {
+  #simple .notes { grid-template-columns: 1fr; }
+}
+#simple .note { font-size: 14px; padding: 12px 14px; background: var(--soft); border-radius: 8px; }
+#simple .note b { display: block; margin-bottom: 2px; }
+#simple .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+#simple .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+@media (max-width: 900px) {
+  #simple .grid3, #simple .grid4 { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 560px) {
+  #simple .grid3, #simple .grid4 { grid-template-columns: 1fr; }
+}
+#simple .answer { padding: 18px; border-top: 4px solid; }
+#simple .answer h3 { margin: 0 0 4px; font-family: var(--mono); font-size: 16px; }
+#simple .answer .cmd { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; margin-bottom: 10px; }
+#simple .answer ul { margin: 0; padding-left: 18px; font-size: 14px; }
+#simple .a-approve { border-top-color: var(--ok); }
+#simple .a-reject { border-top-color: var(--warn); }
+#simple .a-abort { border-top-color: var(--bad); }
+#simple .path { padding: 16px; }
+#simple .path h3 { margin: 0 0 6px; font-size: 15px; }
+#simple .path .route { font-family: var(--mono); font-size: 12px; color: var(--accent); margin-bottom: 8px; }
+#simple .path p { margin: 0; font-size: 14px; color: var(--muted); }
+#simple .where { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+@media (max-width: 860px) {
+  #simple .where { grid-template-columns: 1fr; }
+}
+#simple .place { padding: 16px 18px; }
+#simple .place h3 { margin: 0 0 2px; font-size: 15px; }
+#simple .place .loc { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+#simple .place pre { margin: 0; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; }
+#simple .place .life { margin-top: 10px; font-size: 13px; color: var(--muted); }
+
+/* part 2: More complex, two repos */
+#complex p.lead { font-size: 18px; color: var(--muted); max-width: 820px; margin: 0 0 24px; }
+#complex code { font-family: var(--mono); font-size: 0.9em; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+#complex .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+#complex .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 14px; font-size: 14px; color: var(--muted); }
+#complex .legend span { display: inline-flex; align-items: center; gap: 7px; }
+#complex .legend i { width: 22px; height: 14px; border-radius: 4px; border: 1.5px solid var(--line); background: var(--soft); }
+#complex .legend i.agent { background: var(--agent-soft); border-color: var(--agent); }
+#complex .legend i.human { background: var(--human-soft); border-color: var(--human); }
+#complex .legend i.out { background: var(--ok-soft); border-color: var(--ok); }
+#complex .legend i.loop { height: 0; border: 0; border-top: 2px dashed var(--agent); border-radius: 0; background: none; }
+#complex .legend i.alt { height: 0; border: 0; border-top: 2px dashed var(--muted); border-radius: 0; background: none; }
+#complex .graph { padding: 16px; }
+#complex .graph svg { width: 100%; height: auto; display: block; }
+#complex .band { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; }
+#complex .side { fill: none; stroke: var(--human); stroke-width: 1.4; stroke-dasharray: 6 5; }
+#complex .bt { font: 700 13px -apple-system, sans-serif; fill: var(--accent); letter-spacing: .04em; }
+#complex .box { fill: var(--soft); stroke: var(--line); stroke-width: 1.5; }
+#complex .box.agent { fill: var(--agent-soft); stroke: var(--agent); }
+#complex .box.human { fill: var(--human-soft); stroke: var(--human); }
+#complex .box.out { fill: var(--ok-soft); stroke: var(--ok); }
+#complex .box.hub { fill: var(--accent-soft); stroke: var(--accent); }
+#complex .t { font: 600 13px var(--mono); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+#complex .ts { font: 12px -apple-system, sans-serif; fill: var(--muted); text-anchor: middle; }
+#complex .tl { font: 12px -apple-system, sans-serif; fill: var(--muted); }
+#complex .rt { font: 600 12.5px var(--mono); fill: var(--ink); }
+#complex .e { fill: none; stroke: var(--muted); stroke-width: 1.6; marker-end: url(#a); }
+#complex .alt { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-dasharray: 4 4; marker-end: url(#a); }
+#complex .loop { fill: none; stroke: var(--agent); stroke-width: 1.6; stroke-dasharray: 5 4; marker-end: url(#aa); }
+#complex .back { fill: none; stroke: var(--human); stroke-width: 1.6; stroke-dasharray: 5 4; marker-end: url(#ah); }
+#complex .phases { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 24px; }
+@media (max-width: 760px) {
+  #complex .phases { grid-template-columns: 1fr; }
+}
+#complex .phase { padding: 18px 22px; }
+#complex .phase .n { font: 600 12px var(--mono); color: var(--accent); }
+#complex .phase h2 { margin: 2px 0 8px; font-size: 19px; }
+#complex .phase ul { margin: 0; padding-left: 20px; color: var(--muted); font-size: 15px; }
+#complex .phase li { margin: 3px 0; }
+#complex .note { margin-top: 24px; padding: 16px 22px; font-size: 14.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<a class="logo" href="index.html"><img src="../logo/floop.svg" alt="floop"></a>
+<nav class="top"><a href="index.html">floop explainers</a> › Example flows</nav>
+<h1>Example flows</h1>
+<p class="intro">Two example flows: a simple one that works on one repo, and a more complex one that works
+on two repos at once. Pick one below.</p>
+
+<div class="tabs" role="tablist">
+  <button id="tab-simple" role="tab" aria-controls="simple" aria-selected="true">Simple: one repo</button>
+  <button id="tab-complex" role="tab" aria-controls="complex" aria-selected="false">More complex: two repos</button>
+</div>
+
+<div class="part" id="simple" role="tabpanel" aria-labelledby="tab-simple">
+<h2 class="part-title">Simple: one repo</h2>
+<p class="lead">One run of <code>implement-review</code>: an implementer agent works through your plan in a
+git worktree, the flow tests and commits every round, a fresh reviewer agent reviews it, and the
+loop ends at a gate where you decide.</p>
+
+<div class="legend">
+  <span class="l-step">deterministic step (the flow's own code)</span>
+  <span class="l-agent">agent call (Claude Code in a sandbox)</span>
+  <span class="l-human">gate (waits for you)</span>
+</div>
+
+<section class="stepper card">
+    <div class="graph">
+      <svg viewBox="0 0 950 290" role="img" aria-label="The implement-review graph">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--line)"/></marker>
+          <marker id="arrow-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker>
+        </defs>
+        <!-- edges -->
+        <path id="e-setup-implement" class="edge" d="M120,70 L158,70"/>
+        <path id="e-implement-verify" class="edge" d="M270,70 L308,70"/>
+        <path id="e-verify-commit" class="edge" d="M420,70 L458,70"/>
+        <path id="e-commit-review" class="edge" d="M570,70 L608,70"/>
+        <path id="e-review-update_ledger" class="edge" d="M720,70 L738,70"/>
+        <path id="e-update_ledger-implement" class="edge" d="M797,50 L797,24 L215,24 L215,46"/>
+        <text class="elabel" x="506" y="17" text-anchor="middle">revise, rounds left</text>
+        <path id="e-update_ledger-compact" class="edge" d="M835,90 L835,198"/>
+        <text class="elabel" x="845" y="140">approve, or</text>
+        <text class="elabel" x="845" y="155">no rounds left</text>
+        <path id="e-implement-compact" class="edge" d="M195,92 L195,132 L775,132 L775,198"/>
+        <text class="elabel" x="500" y="126" text-anchor="middle">blocked: a question for you</text>
+        <path id="e-compact-render" class="edge" d="M745,220 L692,220"/>
+        <path id="e-render-human_check" class="edge" d="M580,220 L527,220"/>
+        <path id="e-human_check-finish" class="edge" d="M413,224 L362,224"/>
+        <text class="elabel" x="388" y="208" text-anchor="middle">approve</text>
+        <path id="e-human_check-implement" class="edge" d="M470,198 L470,166 L240,166 L240,94"/>
+        <text class="elabel" x="355" y="160" text-anchor="middle">reject + note</text>
+        <path id="e-human_check-end" class="edge" d="M470,242 L470,272 L135,272 L135,244"/>
+        <text class="elabel" x="300" y="266" text-anchor="middle">abort</text>
+        <path id="e-finish-end2" class="edge" d="M250,220 L192,220"/>
+        <!-- nodes -->
+        <g class="node" id="n-setup"><rect x="10" y="50" width="110" height="40" rx="8"/><text x="65" y="70">setup</text></g>
+        <g class="node agent" id="n-implement"><rect x="160" y="48" width="110" height="44" rx="8"/><text x="215" y="64">implement</text><text class="who" x="215" y="80">implementer</text></g>
+        <g class="node" id="n-verify"><rect x="310" y="50" width="110" height="40" rx="8"/><text x="365" y="70">verify</text></g>
+        <g class="node" id="n-commit"><rect x="460" y="50" width="110" height="40" rx="8"/><text x="515" y="70">commit</text></g>
+        <g class="node agent" id="n-review"><rect x="610" y="48" width="110" height="44" rx="8"/><text x="665" y="64">review</text><text class="who" x="665" y="80">reviewer</text></g>
+        <g class="node" id="n-update_ledger"><rect x="740" y="50" width="130" height="40" rx="8"/><text x="805" y="70">update_ledger</text></g>
+        <g class="node" id="n-compact"><rect x="745" y="200" width="110" height="40" rx="8"/><text x="800" y="220">compact</text></g>
+        <g class="node" id="n-render"><rect x="580" y="200" width="110" height="40" rx="8"/><text x="635" y="220">render</text></g>
+        <g class="node human" id="n-human_check"><rect x="415" y="198" width="110" height="44" rx="8"/><text x="470" y="214">human_check</text><text class="who" x="470" y="230">you</text></g>
+        <g class="node" id="n-finish"><rect x="250" y="200" width="110" height="40" rx="8"/><text x="305" y="220">finish</text></g>
+        <g class="node end" id="n-end"><rect x="80" y="200" width="110" height="40" rx="20"/><text x="135" y="220">END</text></g>
+      </svg>
+    </div>
+    <div class="controls">
+      <button id="prev">← Back</button>
+      <button id="next" class="primary">Next →</button>
+      <button id="restart">Restart</button>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="below">
+    <div class="narration">
+      <h3 id="n-title"></h3>
+      <p id="n-text"></p>
+    </div>
+
+  <aside class="state" aria-live="polite">
+    <h4>Run</h4>
+    <dl class="kv">
+      <dt>status</dt><dd><span id="s-status" class="status"></span></dd>
+      <dt>round</dt><dd id="s-round"></dd>
+      <dt>rounds since reset</dt><dd id="s-since"></dd>
+      <dt>branch</dt><dd>floop/LIB-1-…</dd>
+    </dl>
+    <h4>Findings ledger</h4>
+    <div id="s-ledger"></div>
+    <h4>Commits on the branch</h4>
+    <ul class="list" id="s-commits"></ul>
+    <h4>Artifacts (run folder)</h4>
+    <ul class="list" id="s-artifacts"></ul>
+  </aside>
+  </div>
+</section>
+
+<h2>Where things live</h2>
+<p class="sub">A run touches three places. Your own checkout is never changed.</p>
+<div class="where">
+  <div class="card place">
+    <h3>The worktree</h3>
+    <div class="loc">&lt;project&gt;/.worktrees/&lt;run&gt;</div>
+    <pre>a full checkout of branch
+floop/&lt;KEY&gt;-&lt;date&gt;-&lt;time&gt;-&lt;hex&gt;
+made from --base (main)</pre>
+    <div class="life">The agents work here and the tests run here. Removed on approve; kept on abort.
+      Listed in <code>.git/info/exclude</code>, so git ignores it.</div>
+  </div>
+  <div class="card place">
+    <h3>The branch</h3>
+    <div class="loc">floop/&lt;KEY&gt;-…</div>
+    <pre>&lt;KEY&gt;: round 1
+&lt;KEY&gt;: round 2
+…</pre>
+    <div class="life">One commit per round, made by the flow, not the agent. Always kept: merging it or
+      opening an MR is up to you. Nothing is pushed.</div>
+  </div>
+  <div class="card place">
+    <h3>The run folder</h3>
+    <div class="loc">~/.floop/runs/&lt;run&gt;/</div>
+    <pre>artifacts/plan.mdx
+artifacts/test-rN.txt
+artifacts/diff-rN.patch
+artifacts/review-rN.md
+calls/NNN-….jsonl  (transcripts)</pre>
+    <div class="life">Write-once files per round. The flow state in <code>factory.db</code> only holds
+      small data and paths to these. Removed by <code>floop delete</code>.</div>
+  </div>
+</div>
+
+<h2>The findings ledger</h2>
+<p class="sub">Every problem the reviewer finds gets an id (F1, F2, …) and stays in the ledger for the
+whole run, so nothing is raised twice and every argument is on record. Each round, the implementer
+answers the open findings and the reviewer settles the answers.</p>
+<div class="card ledger">
+  <svg viewBox="0 0 860 260" role="img" aria-label="Finding statuses and transitions">
+    <defs>
+      <marker id="a-agent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--agent)"/></marker>
+      <marker id="a-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker>
+    </defs>
+    <path class="ledge by-rev" d="M20,130 L118,130"/>
+    <text class="ltext" x="20" y="118">reviewer finds it</text>
+    <path class="ledge by-impl" d="M230,115 C290,60 330,50 388,52"/>
+    <text class="ltext" x="250" y="38">implementer: fixed</text>
+    <path class="ledge by-impl" d="M230,145 C290,200 330,210 388,208"/>
+    <text class="ltext" x="170" y="236">implementer: rejected + argument</text>
+    <path class="ledge by-rev" d="M390,72 C330,100 290,118 232,124"/>
+    <text class="ltext" x="300" y="128">reviewer: reopen</text>
+    <path class="ledge by-rev" d="M500,198 C560,170 600,160 648,156"/>
+    <text class="ltext" x="534" y="150">reviewer: accept</text>
+    <path class="ledge by-rev" d="M500,218 C560,240 600,246 648,244"/>
+    <text class="ltext" x="540" y="258">reviewer: dispute</text>
+    <g class="lnode ln-open"><rect x="120" y="110" width="110" height="40" rx="8"/><text x="175" y="130">open</text></g>
+    <g class="lnode ln-fixed"><rect x="390" y="32" width="110" height="40" rx="8"/><text x="445" y="52">fixed</text></g>
+    <g class="lnode ln-rejected"><rect x="390" y="188" width="110" height="40" rx="8"/><text x="445" y="208">rejected</text></g>
+    <g class="lnode ln-accepted"><rect x="650" y="136" width="120" height="40" rx="8"/><text x="710" y="156">accepted</text></g>
+    <g class="lnode ln-disputed"><rect x="650" y="224" width="120" height="34" rx="8"/><text x="710" y="241">disputed</text></g>
+    <text class="ltext" x="790" y="160">settled</text>
+    <text class="ltext" x="790" y="245">settled → you</text>
+  </svg>
+  <div class="notes">
+    <div class="note"><b>Severity</b>Each finding is <code>blocking</code> or <code>non-blocking</code>. The reviewer
+      only approves when no blocking finding is open.</div>
+    <div class="note"><b>Disputed findings come to you</b>The gate's question says how many are open, and the
+      review page lists them first. You decide: steer with a reject note, or approve as it is.</div>
+    <div class="note"><b>The tests checklist</b>The reviewer checks that every planned test exists, tests real
+      behaviour and is run by <code>--test-cmd</code>, and that the output is clean.</div>
+  </div>
+</div>
+
+<h2>Your answer at the gate</h2>
+<p class="sub">The run stops at <code>human_check</code> and waits, for minutes or days. Its process can be
+gone in the meantime; <code>respond</code> picks the run up from its checkpoint.</p>
+<div class="grid3">
+  <div class="card answer a-approve">
+    <h3>approve</h3>
+    <div class="cmd">respond &lt;run&gt; --set decision=approve</div>
+    <ul>
+      <li>commits anything left uncommitted</li>
+      <li>removes the worktree</li>
+      <li>keeps the branch for you to merge</li>
+      <li>run → <span class="status s-done">done</span></li>
+    </ul>
+  </div>
+  <div class="card answer a-reject">
+    <h3>reject</h3>
+    <div class="cmd">respond &lt;run&gt; --set decision=reject --set note="…"</div>
+    <ul>
+      <li>your note goes to the implementer</li>
+      <li>the round limit starts again: up to <code>--max-rounds</code> more rounds</li>
+      <li>then the gate comes back</li>
+    </ul>
+  </div>
+  <div class="card answer a-abort">
+    <h3>abort</h3>
+    <div class="cmd">respond &lt;run&gt; --set decision=abort</div>
+    <ul>
+      <li>stops the run here</li>
+      <li>keeps the worktree and the branch, so you can look around</li>
+      <li><code>delete</code> removes the run and the worktree later</li>
+    </ul>
+  </div>
+</div>
+
+<h2>Why a run stops at the gate</h2>
+<p class="sub">The gate's question starts with one of three outcomes.</p>
+<div class="grid3">
+  <div class="card path">
+    <h3>approved</h3>
+    <div class="route">review → update_ledger → compact → render → human_check</div>
+    <p>The reviewer's verdict was <code>approve</code>: the plan is implemented, the tests pass, the planned
+      tests exist and run, and no blocking finding is open.</p>
+  </div>
+  <div class="card path">
+    <h3>round limit reached</h3>
+    <div class="route">update_ledger → compact (rounds since reset = max)</div>
+    <p>Still <code>revise</code> after <code>--max-rounds</code> rounds (default 3). You decide: reject with a
+      note to steer it, approve as it is, or abort.</p>
+  </div>
+  <div class="card path">
+    <h3>blocked</h3>
+    <div class="route">implement → compact (no tests, no review)</div>
+    <p>The implementer could not continue and asked you a question. Answer it in a reject note; approving
+      keeps its edits as that round's commit.</p>
+  </div>
+</div>
+
+</div>
+
+<div class="part" id="complex" role="tabpanel" aria-labelledby="tab-complex" hidden>
+<h2 class="part-title">More complex: two repos</h2>
+<p class="lead">One ticket, two repos: a library (<code>shared-lib</code>) and a BFF (backend for frontend) that depends on it
+(<code>bff</code>). The flow plans the change across both, builds and reviews each repo in its own
+loop, checks them together, and opens one pull request per repo. You decide at two gates.</p>
+<div class="legend">
+  <span><i></i>step (code, no agent)</span>
+  <span><i class="agent"></i>agent call</span>
+  <span><i class="human"></i>your gate</span>
+  <span><i class="out"></i>result</span>
+  <span><i class="loop"></i>agent loop</span>
+  <span><i class="alt"></i>one of these</span>
+</div>
+
+<section class="card graph">
+<svg viewBox="0 0 1100 935" role="img" aria-label="Plan, gate 1, a build loop per repo, a cross check, gate 2, push and two pull requests; a help gate for any stuck loop">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+    <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--agent)"/></marker>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--human)"/></marker>
+  </defs>
+  <!-- the bands first, so every arrow is drawn on top of them -->
+  <rect class="band" x="10" y="12" width="860" height="203" rx="14"/>
+  <rect class="band" x="10" y="235" width="860" height="375" rx="14"/>
+  <rect class="band" x="10" y="630" width="860" height="130" rx="14"/>
+  <rect class="band" x="10" y="790" width="860" height="132" rx="14"/>
+  <rect class="side" x="890" y="235" width="200" height="525" rx="14"/>
+
+  <!-- 1 · Plan -->
+  <text class="bt" x="28" y="38">1 · PLAN</text>
+  <rect class="box" x="150" y="58" width="110" height="44" rx="9"/><text class="t" x="205" y="80">setup</text>
+  <text class="ts" x="205" y="118">a worktree per repo</text>
+  <path class="e" d="M260,80 L288,80"/>
+  <rect class="box" x="290" y="58" width="110" height="44" rx="9"/><text class="t" x="345" y="80">read inputs</text>
+  <text class="ts" x="345" y="118">ticket + API spec</text>
+  <path class="e" d="M400,80 L428,80"/>
+  <rect class="box agent" x="430" y="58" width="110" height="44" rx="9"/><text class="t" x="485" y="80">planner</text>
+  <path class="e" d="M540,80 L568,80"/>
+  <rect class="box" x="570" y="58" width="110" height="44" rx="9"/><text class="t" x="625" y="80">plan check</text>
+  <path class="loop" d="M625,58 C625,32 485,32 485,56"/>
+  <text class="ts" x="555" y="28">errors: fix the page</text>
+  <path class="e" d="M680,80 L708,80"/>
+  <rect class="box" x="710" y="58" width="110" height="44" rx="9"/><text class="t" x="765" y="80">plan page</text>
+  <text class="ts" x="765" y="118">HTML, diagrams first</text>
+  <path class="e" d="M765,124 L765,148"/>
+  <rect class="box human" x="710" y="150" width="110" height="44" rx="9"/><text class="t" x="765" y="172">gate 1</text>
+  <text class="tl" x="830" y="168">abort</text><text class="tl" x="830" y="184">→ end</text>
+  <path class="back" d="M710,172 C600,172 485,160 485,104"/>
+  <text class="ts" x="590" y="190">reject + note: plan again</text>
+
+  <!-- approve: down to prepare -->
+  <path class="e" d="M765,194 L765,226 L205,226 L205,250"/>
+  <text class="tl" x="775" y="214">approve</text>
+
+  <!-- 2 · Build: shared-lib first, then bff -->
+  <text class="bt" x="28" y="261">2 · BUILD</text>
+  <text class="tl" x="28" y="279">one repo</text>
+  <text class="tl" x="28" y="295">after the other</text>
+  <rect class="box" x="150" y="252" width="110" height="44" rx="9"/><text class="t" x="205" y="274">prepare</text>
+  <text class="tl" x="272" y="270">branch in both repos;</text>
+  <text class="tl" x="272" y="286">bff pins the next shared-lib version</text>
+  <path class="e" d="M205,296 L205,346"/>
+  <text class="rt" x="220" y="330">① shared-lib</text><text class="tl" x="322" y="330">the library, first</text>
+  <rect class="box agent" x="150" y="348" width="110" height="44" rx="9"/><text class="t" x="205" y="370">implement</text>
+  <path class="e" d="M260,370 L284,370"/>
+  <rect class="box" x="286" y="348" width="110" height="44" rx="9"/><text class="t" x="341" y="370">test</text>
+  <path class="e" d="M396,370 L420,370"/>
+  <rect class="box" x="422" y="348" width="110" height="44" rx="9"/><text class="t" x="477" y="370">commit</text>
+  <path class="e" d="M532,370 L556,370"/>
+  <rect class="box agent" x="558" y="348" width="110" height="44" rx="9"/><text class="t" x="613" y="370">review</text>
+  <path class="e" d="M668,370 L692,370"/>
+  <rect class="box" x="694" y="348" width="110" height="44" rx="9"/><text class="t" x="749" y="370">ledger</text>
+  <path class="loop" d="M749,392 C749,424 205,424 205,394"/>
+  <text class="ts" x="477" y="430">revise: findings go back</text>
+  <!-- shared-lib approved: bff starts -->
+  <path class="e" d="M804,370 L836,370 L836,452 L205,452 L205,486"/>
+  <text class="rt" x="220" y="474">② bff</text><text class="tl" x="272" y="474">waits for shared-lib, builds against its worktree</text>
+  <text class="tl" x="846" y="414" style="fill: var(--ok)">✓</text>
+  <text class="tl" x="826" y="446" text-anchor="end" style="fill: var(--ok)">approved → bff starts</text>
+  <rect class="box agent" x="150" y="488" width="110" height="44" rx="9"/><text class="t" x="205" y="510">implement</text>
+  <path class="e" d="M260,510 L284,510"/>
+  <rect class="box" x="286" y="488" width="110" height="44" rx="9"/><text class="t" x="341" y="510">test</text>
+  <path class="e" d="M396,510 L420,510"/>
+  <rect class="box" x="422" y="488" width="110" height="44" rx="9"/><text class="t" x="477" y="510">commit</text>
+  <path class="e" d="M532,510 L556,510"/>
+  <rect class="box agent" x="558" y="488" width="110" height="44" rx="9"/><text class="t" x="613" y="510">review</text>
+  <path class="e" d="M668,510 L692,510"/>
+  <rect class="box" x="694" y="488" width="110" height="44" rx="9"/><text class="t" x="749" y="510">ledger</text>
+  <path class="loop" d="M749,532 C749,564 205,564 205,534"/>
+  <text class="ts" x="477" y="570">revise: findings go back</text>
+  <!-- bff approved: cross review -->
+  <path class="e" d="M804,510 L836,510 L836,682 L806,682"/>
+  <text class="tl" x="846" y="560" style="fill: var(--ok)">✓</text>
+  <text class="tl" x="826" y="600" text-anchor="end" style="fill: var(--ok)">approved → cross review</text>
+
+  <!-- 3 · Check together -->
+  <text class="bt" x="28" y="656">3 · CHECK</text>
+  <text class="tl" x="28" y="674">both repos</text>
+  <text class="tl" x="28" y="690">together</text>
+  <rect class="box agent" x="694" y="660" width="110" height="44" rx="9"/><text class="t" x="749" y="682">cross review</text>
+  <path class="alt" d="M694,682 L536,682"/>
+  <text class="ts" x="615" y="674">blocking findings</text>
+  <rect class="box" x="422" y="660" width="112" height="44" rx="9"/><text class="t" x="478" y="682">send back</text>
+  <!-- send back: to either repo -->
+  <path class="back" d="M422,682 L128,682 L128,510 L146,510"/>
+  <path class="back" d="M128,510 L128,370 L146,370"/>
+  <text class="ts" x="276" y="674">to the repo that must fix it</text>
+  <text class="tl" x="134" y="446" style="fill: var(--human)">or</text>
+
+  <!-- 4 · Ship -->
+  <path class="alt" d="M749,704 L749,775 L205,775 L205,806"/>
+  <text class="tl" x="759" y="745">no blocking findings</text>
+  <text class="bt" x="28" y="816">4 · SHIP</text>
+  <rect class="box agent" x="150" y="808" width="110" height="44" rx="9"/><text class="t" x="205" y="830">write PRs</text>
+  <text class="ts" x="205" y="868">the texts only;</text>
+  <text class="ts" x="205" y="884">gate 2 shows them</text>
+  <path class="e" d="M260,830 L298,830"/>
+  <rect class="box human" x="300" y="808" width="110" height="44" rx="9"/><text class="t" x="355" y="830">gate 2</text>
+  <text class="ts" x="355" y="868">abort → end</text>
+  <!-- gate 2 reject: back through send back -->
+  <path class="back" d="M355,808 C355,752 478,762 478,708"/>
+  <text class="tl" x="488" y="742" style="fill: var(--human)">reject + note</text>
+  <path class="e" d="M410,830 L448,830"/>
+  <rect class="box" x="450" y="808" width="110" height="44" rx="9"/><text class="t" x="505" y="830">push</text>
+  <text class="ts" x="505" y="868">from the host</text>
+  <path class="e" d="M560,830 L598,830"/>
+  <rect class="box out" x="600" y="808" width="150" height="44" rx="9"/><text class="t" x="675" y="830">2 pull requests</text>
+  <text class="ts" x="675" y="868">shared-lib first; bff links it</text>
+
+  <!-- help gate -->
+  <text class="bt" x="908" y="261" style="fill: var(--human)">HELP</text>
+  <text class="tl" x="908" y="284">any loop that is stuck:</text>
+  <text class="tl" x="908" y="302">· the implementer is blocked</text>
+  <text class="tl" x="908" y="320">· out of rounds</text>
+  <text class="tl" x="908" y="338">· cross review cannot finish</text>
+  <rect class="box human" x="920" y="398" width="140" height="44" rx="9"/><text class="t" x="990" y="420">help gate</text>
+  <text class="ts" x="990" y="460">you give a hint</text>
+  <path class="e" d="M990,468 L990,506"/>
+  <rect class="box" x="920" y="508" width="140" height="44" rx="9"/><text class="t" x="990" y="530">apply hint</text>
+  <text class="ts" x="990" y="570">↺ the stuck loop</text>
+  <text class="ts" x="990" y="600">or abort → end</text>
+</svg>
+</section>
+
+<div class="phases">
+  <section class="card phase">
+    <div class="n">1</div><h2>Plan</h2>
+    <ul>
+      <li>One planner sees both repos read-only, the ticket and the API spec.</li>
+      <li>It decides which repos change: one or both. A repo with no part gets no loop and no PR.</li>
+      <li>A check renders the plan as an HTML page; on errors the planner fixes it.</li>
+      <li>Gate 1: approve, reject with a note (plan again), or abort.</li>
+    </ul>
+  </section>
+  <section class="card phase">
+    <div class="n">2</div><h2>Build</h2>
+    <ul>
+      <li>One loop per repo, the library first: implement, test, commit, review, ledger.</li>
+      <li>The BFF builds against the library's worktree, not a released version.</li>
+      <li>The BFF pins the library version that the library's PR will release.</li>
+      <li>If only the library changed under the BFF, the BFF runs a test-and-review round without the implementer.</li>
+    </ul>
+  </section>
+  <section class="card phase">
+    <div class="n">3</div><h2>Check</h2>
+    <ul>
+      <li>A cross review reads both diffs together: does the BFF use the library as changed?</li>
+      <li>Blocking findings go back to the loop of the repo that must fix them.</li>
+      <li>With one repo, the flow skips this phase.</li>
+    </ul>
+  </section>
+  <section class="card phase">
+    <div class="n">4</div><h2>Ship</h2>
+    <ul>
+      <li>An agent writes a short PR description per repo; the flow adds the test line and the ticket.</li>
+      <li>Gate 2 shows both descriptions: approve, reject with a note (back to a loop), or abort.</li>
+      <li>The host pushes (the sandboxes have no credentials) and opens the PRs, library first.</li>
+    </ul>
+  </section>
+</div>
+
+<p class="card note">The names on this page (<code>shared-lib</code>, <code>bff</code>) are made up.
+The real flow is a project flow: it lives in the project's own repo, on <code>flow_paths</code>, not in
+floop. Agents are compacted before each gate, so a loop resumes cheaply after a long wait.</p>
+</div>
+
+<footer>
+  The reasoning behind the simple flow is in <code>docs/design.md</code> §10. Commands in detail:
+  <code>docs/usage.md</code>. Previous: <a href="usage.html">Day-to-day usage</a> · Next:
+  <a href="new-flow.html">Writing a new flow</a> · <a href="index.html">All explainers</a>.
+</footer>
+</main>
+
+<script>
+const STEPS = [
+  { node: "setup", kind: "step", title: "setup",
+    text: "Creates the worktree <code>&lt;project&gt;/.worktrees/&lt;run&gt;</code> on a new branch <code>floop/LIB-1-…</code> from <code>main</code>, notes the base commit, and copies your plan into the run folder.",
+    status: "running", round: 0, since: 0, add: { artifacts: ["artifacts/plan.mdx"] } },
+  { node: "implement", edge: "setup-implement", kind: "agent", title: "implement · round 1",
+    text: "The implementer (Sonnet, read-write sandbox) gets the plan in a new session and edits the worktree. It may run any shell command there, but never commits. It answers with a summary, its assumptions, and an optional question if it is blocked.",
+    round: 1, since: 1, add: { artifacts: ["calls/001-implement-r1.jsonl"] } },
+  { node: "verify", edge: "implement-verify", kind: "step", title: "verify · round 1",
+    text: "The flow, not the agent, runs your <code>--test-cmd</code> in the worktree, inside the same sandbox. The output is kept, whether the tests pass or fail.",
+    add: { artifacts: ["artifacts/test-r1.txt"] } },
+  { node: "commit", edge: "verify-commit", kind: "step", title: "commit · round 1",
+    text: "Everything in the worktree is committed as <code>LIB-1: round 1</code>. If a run is resumed here, it finds that commit and doesn't make a second one.",
+    add: { commits: ["LIB-1: round 1"] } },
+  { node: "review", edge: "commit-review", kind: "agent", title: "review · round 1",
+    text: "A <b>fresh</b> reviewer (read-only sandbox, can only read files and run <code>git diff/log/show</code>) gets the plan, the diff since the base, the test command and output, and the ledger. Verdict: <code>revise</code>, with one new blocking finding.",
+    add: { artifacts: ["artifacts/diff-r1.patch", "calls/002-review-r1.jsonl"] } },
+  { node: "update_ledger", edge: "review-update_ledger", kind: "step", title: "update_ledger · round 1",
+    text: "The new finding becomes <b>F1</b> (open). The verdict is <code>revise</code> and only 1 of 3 rounds is used, so the loop goes back to the implementer.",
+    ledger: [["F1", "open"]] },
+  { node: "implement", edge: "update_ledger-implement", kind: "agent", title: "implement · round 2",
+    text: "The implementer <b>resumes its own session</b>, so it already has the plan, and gets the open findings. It fixes the code and answers <code>F1: fixed</code>. It could also have answered <code>rejected</code>, with an argument.",
+    round: 2, since: 2, ledger: [["F1", "fixed"]], add: { artifacts: ["calls/003-implement-r2.jsonl"] } },
+  { node: "verify", edge: "implement-verify", kind: "step", title: "verify · round 2",
+    text: "The tests run again on the new state of the worktree.", add: { artifacts: ["artifacts/test-r2.txt"] } },
+  { node: "commit", edge: "verify-commit", kind: "step", title: "commit · round 2",
+    text: "Commit <code>LIB-1: round 2</code>.", add: { commits: ["LIB-1: round 2"] } },
+  { node: "review", edge: "commit-review", kind: "agent", title: "review · round 2",
+    text: "Another fresh reviewer checks the whole diff again and sees that F1 is fixed. It finds nothing new. Verdict: <code>approve</code>.",
+    add: { artifacts: ["artifacts/diff-r2.patch", "calls/004-review-r2.jsonl"] } },
+  { node: "update_ledger", edge: "review-update_ledger", kind: "step", title: "update_ledger · round 2",
+    text: "The verdict is <code>approve</code>, so the loop ends and the flow heads for your gate." },
+  { node: "compact", edge: "update_ledger-compact", kind: "step", title: "compact",
+    text: "You may answer hours later, when the prompt cache is cold. If the implementer's session is big (50k+ tokens), it is compacted now, so a reject resumes a smaller session." },
+  { node: "render", edge: "compact-render", kind: "step", title: "render",
+    text: "Writes the review page for you: the outcome, the tests, the diff stat, the summary, the findings (disputes first) and both agents' assumptions.",
+    add: { artifacts: ["artifacts/review-r2.md"] } },
+  { node: "human_check", edge: "render-human_check", kind: "human", title: "human_check · the gate",
+    text: "The run stops: <i>“LIB-1 round 2: approved. Open disputes: 0.”</i> <code>status</code> lists it under <b>waiting</b>. Read <code>review-r2.md</code> and the worktree's diff, then <code>floop respond &lt;run&gt; --set decision=approve</code>.",
+    status: "waiting" },
+  { node: "finish", edge: "human_check-finish", kind: "step", title: "finish",
+    text: "Commits anything left uncommitted (nothing here), removes the worktree and keeps the branch. The run is done, and the branch is yours to merge.",
+    status: "done" },
+];
+
+const TAGS = { step: ["t-step", "step"], agent: ["t-agent", "agent"], human: ["t-human", "gate"] };
+let at = 0;
+let tab = "simple";
+const $ = (id) => document.getElementById(id);
+
+function stateAt(i) {
+  const s = { status: "running", round: 0, since: 0, ledger: [], commits: [], artifacts: [], fresh: new Set() };
+  for (let k = 0; k <= i; k++) {
+    const st = STEPS[k];
+    if (st.status) s.status = st.status;
+    if (st.round !== undefined) s.round = st.round;
+    if (st.since !== undefined) s.since = st.since;
+    if (st.ledger) s.ledger = st.ledger;
+    for (const key of ["commits", "artifacts"]) {
+      for (const item of (st.add && st.add[key]) || []) {
+        s[key].push(item);
+        if (k === i) s.fresh.add(item);
+      }
+    }
+  }
+  return s;
+}
+
+function list(el, items, fresh, empty) {
+  el.innerHTML = items.length
+    ? items.map((x) => `<li class="${fresh.has(x) ? "new" : ""}">${x}</li>`).join("")
+    : `<li class="empty">${empty}</li>`;
+}
+
+function render() {
+  const st = STEPS[at];
+  document.querySelectorAll(".node").forEach((n) => n.classList.remove("active", "visited"));
+  document.querySelectorAll(".edge").forEach((e) => e.classList.remove("taken"));
+  for (let k = 0; k <= at; k++) {
+    $("n-" + STEPS[k].node).classList.add("visited");
+    if (STEPS[k].edge) $("e-" + STEPS[k].edge).classList.add("taken");
+  }
+  $("n-" + st.node).classList.add("active");
+  const [cls, label] = TAGS[st.kind];
+  $("n-title").innerHTML = `<span class="tag ${cls}">${label}</span>${st.title}`;
+  $("n-text").innerHTML = st.text;
+  $("count").textContent = `${at + 1} / ${STEPS.length}`;
+  writeHash();
+  $("prev").disabled = at === 0;
+  $("next").disabled = at === STEPS.length - 1;
+  const s = stateAt(at);
+  $("s-status").textContent = s.status;
+  $("s-status").className = "status s-" + s.status;
+  $("s-round").textContent = s.round;
+  $("s-since").textContent = `${s.since} of 3`;
+  $("s-ledger").innerHTML = s.ledger.length
+    ? s.ledger.map(([id, status]) => `<span class="chip c-${status}">${id} ${status}</span>`).join("")
+    : '<span style="color:var(--muted)">empty</span>';
+  list($("s-commits"), s.commits, s.fresh, "none yet");
+  list($("s-artifacts"), s.artifacts, s.fresh, "none yet");
+}
+
+$("next").onclick = () => { if (at < STEPS.length - 1) { at++; render(); } };
+$("prev").onclick = () => { if (at > 0) { at--; render(); } };
+$("restart").onclick = () => { at = 0; render(); };
+document.addEventListener("keydown", (e) => {
+  if (tab !== "simple") return;
+  if (e.key === "ArrowRight") $("next").click();
+  if (e.key === "ArrowLeft") $("prev").click();
+});
+
+function writeHash() {
+  history.replaceState(null, "", tab === "complex" ? "#complex" : "#simple&step=" + (at + 1));
+}
+
+function showTab(name) {
+  tab = name;
+  for (const part of ["simple", "complex"]) {
+    $(part).hidden = part !== name;
+    const button = $("tab-" + part);
+    button.setAttribute("aria-selected", part === name);
+    button.tabIndex = part === name ? 0 : -1;
+  }
+  writeHash();
+}
+
+function fromLocation() {
+  const step = /step=(\d+)/.exec(location.hash);
+  if (step) at = Math.min(Math.max(+step[1] - 1, 0), STEPS.length - 1);
+  tab = /complex/.test(location.hash) ? "complex" : "simple";
+  render();
+  showTab(tab);
+}
+
+for (const part of ["simple", "complex"]) $("tab-" + part).onclick = () => showTab(part);
+window.addEventListener("hashchange", fromLocation);
+fromLocation();
+</script>
+</body>
+</html>
