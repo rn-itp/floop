@@ -236,7 +236,7 @@ runs a flow, so closing it or a bug in it never touches a run. A failed database
 a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
 - Theme (`tui/styles.py`): one palette, taken from the logo (line turquoise, pupil purple); `FloopApp`
   registers it as the Textual theme `floop`. Purple means "needs you": waiting runs, the selected
-  row, the active tab. Status colours (`STATUS_STYLES`) follow the palette.
+  row (and the run screen's graph and timeline cursors), the active tab. Status colours (`STATUS_STYLES`) follow the palette.
 - Logo (`src/floop/logo.py`, pure data and functions; `tui/logo_view.py` widget): lowercase `floop`
   in box-drawing characters whose joined `oo` are goggles with eyes (lines turquoise, pupils
   purple). The title bar is 3 rows with the mini logo, animated by the frame list (one timer,
@@ -275,23 +275,23 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   filter): runs by outcome, agent time (calls' durations), cost, gates answered (merged gate rows
   as in `show`), the slowest node on average and the run with the most rounds.
 - Progress track (`src/floop/progress.py`, pure): `track_marks` takes the flow's own nodes and
-  edges (as `run_graph.flow_graph` gives them, so the back edges are the run screen's) and gives
+  edges (as `run_graph.flow_graph` gives them, so the back edges are the run screen's). A done
+  run is one `✓`: its marks would show the branches it did not take as `·`. Other runs get
   one mark per node in the run screen's graph order (`track_order`), from the node's latest
   execution: `✓` done, `✗` failed or killed (`z` for killed in an asleep run: sleep closes open
   steps as `killed`), the run status's mark for an open step (`✓` never), `·` not executed. A
   node is `·` too when a forward ancestor (along edges that are not back edges) started its
   latest execution after the node's latest started: after a loop goes back, the nodes after it
-  show the current pass only. Unless a node off the node's path (neither a forward ancestor nor
-  a forward descendant) started after that ancestor: the run left the node's path (a loop head
-  went on to its exit, or to another branch), so the node keeps its mark. Siblings of a fan-out
-  are not ancestors of each other. If the run
-  is not done and no node has the status mark, the node of the last step on the track (the
-  first node, with none) gets it; without nodes (a flow that cannot load, no steps), the track
+  show the current pass only. But the node keeps its mark when a node off its path (neither a
+  forward ancestor nor a forward descendant) started after that ancestor: the run left the
+  node's path (a loop head went on to its exit, or to another branch). Siblings of a fan-out
+  are not ancestors of each other. If no node has the status mark, the node of the last step on
+  the track (the first node, with none) gets it; without nodes (a flow that cannot load, no steps), the track
   is just the status mark. `track_text`: the track's cells (`track_cells`), up to 6 joined by
   `─` (`✓─✓─▶─·─·─·`), more side by side. At most 12 cells: with more marks, `track_cells`
   splits them in order into 12 buckets as even as possible (earlier buckets get the extra mark)
   and shows each bucket's most important mark: the run status's mark (`progress.status_mark`),
-  then `✗`, then `·` if any, then `✓`. `styles.styled_track` styles the same cells.
+  then `✗`, then any other mark, then `·`, then `✓`. `styles.styled_track` styles the same cells.
 - `a` answers a waiting run: `engine.waiting_gate` gives the payload and the schema;
   `gate_form.form_fields` makes `Literal` fields radio buttons (the default, else the first,
   selected) and the others text inputs (`ctrl+e`: `$VISUAL`, else `$EDITOR`, else `vi`, named in the form's hint; a priority key, as a text input binds `ctrl+e` itself; newlines shown as `⏎`).

@@ -6,8 +6,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from rich.color import Color
 
 from floop import db
+from floop.tui import styles
 
 from .cli_support import run_id_of
 from .tui_support import (
@@ -79,6 +81,20 @@ def test_enter_opens_the_run_screen_and_esc_goes_back(ff_home, waiting):
         await pilot.press("escape")
         assert app.screen.id != "run"
         assert app.screen.query_one("#runs")
+
+    drive(app, steps)
+
+
+def test_the_graph_and_timeline_cursors_are_purple(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        for pane in ("#graph", "#timeline"):  # the graph has the focus, the timeline not
+            cursor = app.screen.query_one(pane).get_component_rich_style(
+                "option-list--option-highlighted"
+            )
+            assert cursor.bgcolor == Color.parse(styles.SELECTED_ROW)
 
     drive(app, steps)
 

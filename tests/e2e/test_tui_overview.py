@@ -102,7 +102,7 @@ def test_rows_show_alias_status_and_node(ff_home, runs):
     drive(app, steps)
 
 
-def test_headers_are_lowercase_with_symbols_and_a_done_run_is_all_done(ff_home, runs):
+def test_headers_are_lowercase_with_symbols_and_a_done_run_is_one_done_mark(ff_home, runs):
     app = make_app(ff_home)
 
     async def steps(pilot):
@@ -111,7 +111,7 @@ def test_headers_are_lowercase_with_symbols_and_a_done_run_is_all_done(ff_home, 
         headers = " ".join(str(c.label) for c in table.ordered_columns)
         assert headers == "alias flow status node created updated ↺ time $"
         status = table.get_row(runs["done"])[2]
-        assert status.plain == "✓─✓─✓"
+        assert status.plain == "✓"
         assert {str(s.style) for s in status.spans if status.plain[s.start] == "✓"} == {styles.DONE}
 
     drive(app, steps)

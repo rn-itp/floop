@@ -180,6 +180,11 @@ class FloopApp(App):
     #run-body { height: 1fr; }
     #graph, #timeline { width: 42; height: 1fr; border: round $line-dim; }
     #graph:focus, #timeline:focus { border: round $focus-border; }
+    #graph > .option-list--option-highlighted, #graph:focus > .option-list--option-highlighted,
+    #timeline > .option-list--option-highlighted,
+    #timeline:focus > .option-list--option-highlighted {
+        background: $selected-row; color: $foreground; text-style: none;
+    }
     #panel { width: 1fr; height: 1fr; border: round $line-dim; padding: 0 1; }
     #tabs { height: 1; }
     #title { height: 1; margin-bottom: 1; color: $text-muted; }

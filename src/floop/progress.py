@@ -1,5 +1,5 @@
 # ABOUTME: A run's progress track: one mark per node of its flow in the run screen's graph order,
-# ABOUTME: nodes of an earlier pass (before a loop went back) shown as not reached, and its text.
+# ABOUTME: earlier-pass nodes (before a loop went back) shown as not reached; a done run is one ✓.
 from floop import overview  # a module import: overview imports this module too
 from floop.db import StepRow
 from floop.run_graph import GraphEdge, back_edges, graph_order, graph_successors
@@ -65,7 +65,10 @@ def track_marks(
     failed or killed (`z` for killed in an asleep run), the run status's mark
     (`overview.STATUS_MARKS`) for an open step, `·` for a node not executed or stale (`_stale`).
     Then, if the run is not done and no node has the status mark, the node of the last step on
-    the track (or the first node, with none) gets it. Without nodes, just the status mark."""
+    the track (or the first node, with none) gets it. Without nodes, just the status mark. A done
+    run is one `✓`: its marks would show the branches it did not take as `·`."""
+    if status == "done":
+        return ["✓"]
     order = track_order(nodes, edges)
     own_mark = status_mark(status)
     if not order:

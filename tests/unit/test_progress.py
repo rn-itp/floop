@@ -57,9 +57,9 @@ def test_marks_come_in_the_track_order_whatever_the_node_order():
     assert track_marks(nodes, EDGES, steps, "running") == ["✓", "▶", "·", "·"]
 
 
-def test_linear_done_run_is_all_done():
+def test_done_run_is_one_done_mark():
     steps = [step(1, "implement"), step(2, "test"), step(3, "review"), step(4, "merge")]
-    assert marks(steps, "done") == ["✓", "✓", "✓", "✓"]
+    assert marks(steps, "done") == ["✓"]
 
 
 def test_waiting_at_a_gate():
@@ -118,8 +118,13 @@ LOOP_EDGES = [
 
 
 def test_loop_body_keeps_done_once_the_run_left_the_loop():
-    steps = [step(1, "head"), step(2, "body"), step(3, "head"), step(4, "exit")]
-    assert track_marks(LOOP_NODES, LOOP_EDGES, steps, "done") == ["✓", "✓", "✓"]
+    steps = [
+        step(1, "head"),
+        step(2, "body"),
+        step(3, "head"),
+        step(4, "exit", "running", ended=False),
+    ]
+    assert track_marks(LOOP_NODES, LOOP_EDGES, steps, "running") == ["✓", "✓", "▶"]
 
 
 # head loops over two branches: a, then b.
@@ -132,6 +137,11 @@ BRANCH_EDGES = [
     edge("a", "head"),
     edge("b", "head"),
 ]
+
+
+def test_done_run_hides_the_branch_it_did_not_take():
+    steps = [step(1, "head"), step(2, "a"), step(3, "head")]
+    assert track_marks(BRANCH_NODES, BRANCH_EDGES, steps, "done") == ["✓"]
 
 
 def test_loop_over_branches_keeps_a_done_branch_once_another_started():
@@ -163,18 +173,13 @@ def test_no_steps_and_no_nodes_gives_just_the_status_mark(status, mark):
     assert track_marks([], [], [], status) == [mark]
 
 
-def test_no_steps_and_no_nodes_of_a_done_run_gives_no_marks():
-    assert track_marks([], [], [], "done") == []
+def test_no_steps_and_no_nodes_of_a_done_run_gives_one_done_mark():
+    assert track_marks([], [], [], "done") == ["✓"]
 
 
 def test_failed_run_whose_last_step_is_done_marks_that_node_failed():
     steps = [step(1, "implement"), step(2, "test")]
     assert marks(steps, "failed") == ["✓", "✗", "·", "·"]
-
-
-def test_open_step_of_a_done_run_is_waiting_or_running():
-    steps = [step(1, "implement", "running", ended=False)]
-    assert marks(steps, "done")[0] == "●"
 
 
 def test_status_mark_falls_back_to_the_last_step_of_a_node_on_the_track():
