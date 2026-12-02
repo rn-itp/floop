@@ -223,8 +223,8 @@ so a remote and an easier install can wait). Details to settle before starting.*
    `main` locally, no MRs). Push `main` to a remote and work through it from then on.
 2. **An easier install.** Today it is `git clone`, then `uv tool install --editable .` (see
    `setup.md`). Offer a one-line install for someone who only wants to use floop, for example
-   `uv tool install git+<remote>` or a published package, plus a first-run step that writes a
-   starting `~/.floop/config.toml`.
+   `uv tool install git+<remote>` or a published package, plus a first-run check like
+   `just setup` (checks tools and config; it never writes `~/.floop/config.toml`, see design.md §9).
 
 Open: which remote (GitLab or GitHub, which group, private or not); which install path (from
 git, a package index, or both); what a first run sets up (config, sbx templates).
