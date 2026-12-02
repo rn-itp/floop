@@ -71,17 +71,18 @@ def test_remote_loads_are_found():
 
 
 def test_local_links_drop_fragments_and_skip_remote_and_anchors():
-    html = '<a href="run-flow.html#step=3">a</a><a href="#gate">b</a><a href="https://x.y">c</a>'
-    assert local_links(html) == ["run-flow.html"]
+    html = (
+        '<a href="example-flows.html#step=3">a</a><a href="#gate">b</a><a href="https://x.y">c</a>'
+    )
+    assert local_links(html) == ["example-flows.html"]
 
 
-def test_there_are_seven_pages():
+def test_there_are_six_pages():
     assert sorted(p.name for p in EXPLAINERS) == [
         "architecture.html",
+        "example-flows.html",
         "index.html",
-        "multi-repo-flow.html",
         "new-flow.html",
-        "run-flow.html",
         "setup.html",
         "usage.html",
     ]
@@ -155,3 +156,28 @@ def test_the_usage_mockup_draws_a_connector_after_done_in_the_line_colour():
     for name in classes:
         colour = re.search(rf"\.term \.{name} \{{ color: (#[0-9a-f]{{6}}); \}}", page)
         assert colour and colour[1] == logo.COLOURS["dark"]["line"], name
+
+
+READING_ORDER = [
+    "index.html",
+    "architecture.html",
+    "setup.html",
+    "usage.html",
+    "example-flows.html",
+    "new-flow.html",
+]
+
+
+def test_the_index_cards_follow_the_reading_order():
+    index = next(p for p in EXPLAINERS if p.name == "index.html")
+    assert local_links(index.read_text()) == READING_ORDER[1:]
+
+
+def test_footers_link_to_the_previous_and_next_page_in_the_reading_order():
+    for i, name in enumerate(READING_ORDER[1:], start=1):
+        page = next(p for p in EXPLAINERS if p.name == name)
+        footer = page.read_text().split("<footer>")[1]
+        links = local_links(footer)
+        assert READING_ORDER[i - 1] in links or i == 1, name
+        if i + 1 < len(READING_ORDER):
+            assert READING_ORDER[i + 1] in links, name

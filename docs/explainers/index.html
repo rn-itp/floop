@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- ABOUTME: Start page of the floop explainers: what floop is in one picture, and
-     ABOUTME: links to the visual explainers (run flow, architecture, setup, usage, new flow, two repos). -->
+     ABOUTME: links to the visual explainers (architecture, setup, usage, example flows, new flow). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -63,8 +63,8 @@ img.logo { display: block; height: 96px; width: auto; margin-bottom: 16px; }
 <img class="logo" src="../logo/floop.svg" alt="floop">
 <h1>floop</h1>
 <p class="lead">A small, fully local software factory. It runs <b>flows</b>: agent calls, deterministic steps,
-review loops and human gates, durably on LangGraph and SQLite, with every agent, test and git command
-inside a Docker Sandbox.</p>
+review loops and human gates, durably on LangGraph and SQLite, with agents, tests and git commands
+in Docker Sandboxes (sbx) when <code>config.toml</code> says so.</p>
 
 <section class="card hero">
   <svg viewBox="0 0 1040 216" role="img" aria-label="A plan goes in, agents loop in a sandbox, you decide at the gate, a branch comes out">
@@ -76,7 +76,7 @@ inside a Docker Sandbox.</p>
     <text class="ts" x="75" y="146">you write it</text>
     <path class="e" d="M140,98 L196,98"/>
     <rect class="sbx" x="200" y="20" width="520" height="186" rx="16"/>
-    <text class="ts" x="460" y="42">a sandbox per project · tests and commits by the flow</text>
+    <text class="ts" x="460" y="42">a sandbox per project and profile · tests and commits by the flow</text>
     <rect class="box agent" x="230" y="70" width="140" height="56" rx="10"/><text class="t" x="300" y="98">implementer</text>
     <path class="e" d="M370,98 L410,98"/>
     <rect class="box" x="414" y="70" width="100" height="56" rx="10"/><text class="t" x="464" y="98">test+commit</text>
@@ -94,35 +94,30 @@ inside a Docker Sandbox.</p>
 </section>
 
 <div class="pages">
-  <a class="card page" href="run-flow.html">
-    <div class="n">1</div><h2>How a run flows</h2>
-    <p>Step through one implement-review run, node by node, and watch the ledger, commits and artifacts change.</p>
-    <div class="has"><span>interactive graph</span><span>findings ledger</span><span>gate answers</span></div>
-  </a>
   <a class="card page" href="architecture.html">
-    <div class="n">2</div><h2>Architecture &amp; isolation</h2>
+    <div class="n">1</div><h2>Architecture &amp; isolation</h2>
     <p>The layers from CLI to sandbox, what each sandbox can see, who decides which setting, and one agent call step by step.</p>
     <div class="has"><span>clickable layers</span><span>sandbox views</span><span>durability</span></div>
   </a>
   <a class="card page" href="setup.html">
-    <div class="n">3</div><h2>Setup walkthrough</h2>
+    <div class="n">2</div><h2>Setup walkthrough</h2>
     <p>From nothing to your first run at a gate: a checklist that saves your progress, plus config.toml line by line.</p>
     <div class="has"><span>checklist</span><span>annotated config</span><span>template chooser</span></div>
   </a>
   <a class="card page" href="usage.html">
-    <div class="n">4</div><h2>Day-to-day usage</h2>
+    <div class="n">3</div><h2>Day-to-day usage</h2>
     <p>Writing a plan, reading <code>status</code> and <code>show</code>, the <code>tui</code>, what to answer at a gate, recovering runs, and <code>sleep</code> and <code>wake</code> at the end of the day.</p>
     <div class="has"><span>annotated output</span><span>gate helper</span><span>recovery</span></div>
+  </a>
+  <a class="card page" href="example-flows.html">
+    <div class="n">4</div><h2>Example flows</h2>
+    <p>Two example flows to step through: a simple implement-review run on one repo, and a more complex example, not shipped with floop, that plans a ticket across two repos and opens two pull requests.</p>
+    <div class="has"><span>interactive graph</span><span>findings ledger</span><span>two repos</span></div>
   </a>
   <a class="card page" href="new-flow.html">
     <div class="n">5</div><h2>Writing a new flow</h2>
     <p>From a one-node flow to agents, gates, loops and parallel steps: each piece on its own, a working example, and how to test it.</p>
     <div class="has"><span>needs picker</span><span>building blocks</span><span>tested example</span></div>
-  </a>
-  <a class="card page" href="multi-repo-flow.html">
-    <div class="n">6</div><h2>A two-repo flow</h2>
-    <p>The shape of a real project flow: one ticket planned across a library and a BFF, a loop per repo, a cross check, two pull requests.</p>
-    <div class="has"><span>one graph</span><span>two gates</span><span>help gate</span></div>
   </a>
 </div>
 

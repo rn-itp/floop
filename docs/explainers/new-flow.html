@@ -286,7 +286,7 @@ approved. The whole flow is <a href="#example">further down</a>.</p>
     <ul class="rules">
       <li><code>ctx.executor(isolation, workspace)</code>: an isolation <b>name</b> from <code>config.toml</code> (<code>[isolation.&lt;name&gt;]</code>), and the folder that gets mounted. Commands run in it or below it.</li>
       <li><code>run_git(ex, cwd, *args)</code> adds the safe flags (repo hooks and fsmonitor off) and raises <code>GitError</code> on a non-zero exit.</li>
-      <li>Anything else: <code>ex.run(["sh", "-c", cmd], cwd=…, timeout=…)</code>. It returns <code>Completed(returncode, stdout, stderr)</code> and doesn't raise on a failing command, so you decide what failure means. Past the timeout (default <code>command_timeout_min</code>) it kills the command and raises <code>ExecutorTimeout</code>.</li>
+      <li>Anything else: <code>ex.run(["sh", "-c", cmd], cwd=…, timeout=…)</code> (<code>timeout</code> is in seconds). It returns <code>Completed(returncode, stdout, stderr)</code> and doesn't raise on a failing command, so you decide what failure means. Past the timeout (default <code>command_timeout_min</code>) it kills the command and raises <code>ExecutorTimeout</code>.</li>
       <li>Your flow names the isolation; <code>config.toml</code> decides what it means (sbx or local, read-only or not). A flow can't make itself less isolated.</li>
     </ul>
   </div>
@@ -757,12 +757,13 @@ tests, and anything that touches git, an agent or the CLI runs for real.</p>
   <div class="card"><h3>Where they run</h3><p>From your flows folder, in the factory's environment: <code>uv run --project ~/Repos/WorkRepos/floop pytest tests</code>. See <code>test_release_notes.py</code> above.</p></div>
 </div>
 <div class="gap"><b>Not tried yet.</b> These LangGraph features may work, but no flow or test uses them
-yet: <code>Send</code> (a dynamic number of parallel branches), subgraphs, agent calls in parallel
-branches, and gates in parallel branches. The factory shows and answers one waiting gate at a time. Try them in a throwaway flow before you rely on them.</div>
+yet: subgraphs, agent calls in parallel branches, and gates in parallel branches. <code>Send</code> (a
+dynamic number of parallel branches) is only tried in the <code>toy-branches</code> test flow, with
+commands and no agent or gate. The factory shows and answers one waiting gate at a time. Try them in a throwaway flow before you rely on them.</div>
 
 <footer>
   The rules behind this page: <code>docs/design.md</code> §4 (flows), §5 (gates), §7 (agents), §8 (executors).
-  Previous: <a href="usage.html">Day-to-day usage</a> · <a href="index.html">All explainers</a>.
+  Previous: <a href="example-flows.html">Example flows</a> · <a href="index.html">All explainers</a>.
 </footer>
 </main>
 <script>
