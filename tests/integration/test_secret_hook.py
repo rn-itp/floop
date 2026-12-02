@@ -12,8 +12,9 @@ pytestmark = [
 ]
 
 HOOKS = Path(__file__).resolve().parents[2] / "scripts" / "git-hooks"
-# Built at run time, so this file itself holds no token-shaped string.
-FAKE_TOKEN = "ghp_" + "Zq7Lm2Xv9Rt4Kp8Wn3Yb6Hc1Jd5Fs0Ga" + "Te4U"
+# Joined at run time (a call, not `+`, which Python folds when it compiles), so neither this file
+# nor its .pyc holds a token-shaped string for `just secrets` to find.
+FAKE_TOKEN = "".join(["ghp_", "Zq7Lm2Xv9Rt4Kp8Wn3Yb6Hc1Jd5Fs0Ga", "Te4U"])
 
 
 def git(repo: Path, *args: str) -> subprocess.CompletedProcess:
