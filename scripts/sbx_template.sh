@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# ABOUTME: Builds a local sbx template for one project stack (`java`, `java-node`, `python`): the stock claude
-# ABOUTME: image plus that stack's toolchain. Projects pick it in config.toml [project."<path>"].
+# ABOUTME: Builds a local sbx template: the stock claude image plus one stack's toolchain (`java`, `java-node`,
+# ABOUTME: `python`) or your own script (`custom`). Projects pick it in config.toml [project."<path>"].
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,15 +10,28 @@ BUILD="floop-template-build"
 NODE_MAJOR=24
 JUST_VERSION=1.59.0
 
+usage() {
+  echo "usage: $0 java|java-node|python [tag]" >&2
+  echo "       $0 custom <script> <tag>" >&2
+  echo "The stock image has Python and uv; \`python\` adds just (for a --test-cmd that uses it)." >&2
+  echo "\`custom\` runs your own shell script as root in the stock image and saves it under <tag>." >&2
+  exit 2
+}
+
 case "$STACK" in
   java) TAG="${2:-floop-java:latest}" ;;
   java-node) TAG="${2:-floop-java-node:latest}" ;;
   python) TAG="${2:-floop-python:latest}" ;;
-  *)
-    echo "usage: $0 java|java-node|python [tag]" >&2
-    echo "The stock image has Python and uv; \`python\` adds just (for a --test-cmd that uses it)." >&2
-    exit 2
+  custom)
+    SCRIPT="${2:-}"
+    TAG="${3:-}"
+    if [ -z "$SCRIPT" ] || [ -z "$TAG" ]; then usage; fi
+    if [ ! -f "$SCRIPT" ]; then
+      echo "no script at $SCRIPT" >&2
+      exit 2
+    fi
     ;;
+  *) usage ;;
 esac
 
 WARM="$(mktemp -d)"
@@ -80,6 +93,19 @@ if [ "$STACK" = python ]; then
     UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin uv tool install rust-just==$JUST_VERSION
     just --version
   " </dev/null
+fi
+
+if [ "$STACK" = custom ]; then
+  echo "==> running $SCRIPT as root"
+  sbx cp "$SCRIPT" "$BUILD:/tmp/floop-custom.sh" </dev/null
+  sbx exec -u root "$BUILD" sh -c '
+    # The image runs `apt-get update` when it boots; wait for it to release the apt lock.
+    while pgrep -x apt-get >/dev/null; do sleep 2; done
+    bash /tmp/floop-custom.sh
+    status=$?
+    rm -f /tmp/floop-custom.sh
+    exit $status
+  ' </dev/null
 fi
 
 echo "==> saving template $TAG"

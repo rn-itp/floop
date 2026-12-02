@@ -5,15 +5,20 @@
 default:
     @just --list
 
+# First-time setup, and a check to run at any time: tools, uv sync, config, a toy run.
+# Never writes ~/.floop/config.toml. FLOOP_SETUP_SKIP_SMOKE=1 skips the floop list and toy run.
+setup:
+    scripts/setup.sh
+
 # Create a scratch git repo from demo/ for flows to target (FORCE=1 to replace an existing one)
 demo-reset target="~/scratch/floop-demo":
     scripts/demo_reset.sh {{target}}
 
 # Build a local sbx template for a project stack (java: JDK 25 + Maven; java-node: also Node 24;
-# python: the stock image plus just),
-# optionally under another tag; see config [project]
-sbx-template stack="java" tag="":
-    scripts/sbx_template.sh {{stack}} {{tag}}
+# python: the stock image plus just), optionally under another tag; or `custom <script> <tag>`
+# (your own script, run as root); see config [project]
+sbx-template stack="java" *args:
+    scripts/sbx_template.sh {{stack}} {{args}}
 
 # Unit tests (pure logic)
 test-unit:

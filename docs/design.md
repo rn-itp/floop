@@ -806,8 +806,9 @@ class Executor(Protocol):
   write the working tree, and every sandbox from the template shares the cache); a sandbox from
   it takes about 10 s (installing
   JDK + Maven per sandbox took 3:45). Other stacks get their own `sbx-template <stack>` when a
-  project needs one. Rebuild a template to update it. A template is a sandbox setting, so it is
-  chosen in `config.toml`, never by the repo.
+  project needs one; a user's own stack uses `sbx-template custom <script> <tag>` (the script runs
+  as root in the stock image). Any image name works in `template`. Rebuild a template to update
+  it. A template is a sandbox setting, so it is chosen in `config.toml`, never by the repo.
 - `stage` for sbx: `sbx cp` the call's generated config folder to
   `/home/agent/floop-call/<run>-<call>-<random>/`, a fresh folder per call. The random part matters:
   the agent is root in its sandbox and could otherwise create the folder ahead of time, and
@@ -991,6 +992,12 @@ the host. It is not for project code: builds, tests and scripts of the repo go t
   profile's. Tests set it to `haiku`; real runs leave it out.
 - Everything in the factory home (`config.toml`, `factory.db`, `runs/`). Nothing security-related
   in a project or a flow.
+- **`config.toml` is written by the user, never by floop.** `just setup` (`scripts/setup.sh`, the
+  first step after cloning, safe to rerun) checks tools and logins, runs `uv sync` and loads the
+  file with `load_config`. When the file is missing it prints `docs/setup-agent.md` (what to ask
+  the user, the safe defaults) and stops; a generated starting config would put security settings
+  in place without the user deciding them. With a valid file it runs `floop list` and a `toy` run
+  (no LLM, no sandbox), then deletes that run.
 - Paths via `pathlib` / `Path.home()` only. Nothing macOS-only on the host side.
 - On WSL, warn when a project is under `/mnt/c/…` (slow git, odd permissions).
 
