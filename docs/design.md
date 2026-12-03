@@ -457,7 +457,8 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
 ```python
 result = ctx.agent.run(
     role="reviewer",            # the profile flows/<flow>/agents/reviewer.toml
-    inputs={...},               # rendered into the role prompt
+    prompt="prompts/reviewer.md",  # the flow's prompt file, relative to the flow folder
+    inputs={...},               # rendered into that prompt
     cwd=worktree,
     session=Session.new() | Session.resume(id),
     output_schema=ReviewVerdict | None,  # optional pydantic model
@@ -470,16 +471,16 @@ result = ctx.agent.run(
 - `ctx.agent` is an `AgentRunner` on the `FlowContext` (`None` when the graph is only drawn). It
   must be called inside a node: the node name for the `calls` row and file names comes from
   LangGraph (`get_config()["metadata"]["langgraph_node"]`).
-- The prompt is the profile's prompt file rendered with `string.Template` (`$name`, `${name}`,
-  `$$` for a literal `$`). A missing input, an unused input and a bare `$` (`$5`, `$(cmd)`) are
-  all errors naming the prompt file, so typos fail loud. Inputs are strings.
-- Which template a call renders depends on its session. `Session.new()`: `prompt`. `Session.resume(id)`:
-  the profile's `resume_prompt` (a short follow-up; inputs it does not use are allowed). A role
-  without `resume_prompt` cannot be resumed: a `ProfileError` naming the profile, before any agent
-  starts. The first resumed call after a compact (the session's last finished call has
-  `kind = compact`) renders `compact_prompt` if the profile has one (unused inputs allowed), else
-  the full `prompt` (every input used), so flows pass the full inputs on every call. The runner's
-  own resumes (interrupted call, schema retry) are unchanged.
+- The prompt is the flow's prompt file (`prompt`, required, a path relative to the flow folder),
+  rendered with `string.Template` (`$name`, `${name}`, `$$` for a literal `$`). A prompt outside
+  the flow folder or missing is a `ProfileError` at the call, before any agent starts. A missing
+  input, an unused input and a bare `$` (`$5`, `$(cmd)`) are all errors naming the prompt file,
+  so typos fail loud; every prompt gets exactly the inputs it uses. Inputs are strings.
+- The flow, not the profile, decides which prompt a call sends: a full one for a new session, a
+  short follow-up for a resumed one. `ctx.agent.was_compacted(session_id)` is true when the
+  session's last finished call was a compact (auto, before a gate, after a sleep), so the flow
+  can send the full prompt again as the first call after a compact (implement-review does).
+  The runner's own resumes (interrupted call, schema retry) are unchanged.
 - `round` means nothing to the factory; it only labels the row and the file name.
 
 - `output_schema` is optional. When given, the output is validated; on failure the adapter resumes
@@ -510,7 +511,6 @@ result = ctx.agent.run(
 ```toml
 # flows/implement_review/agents/reviewer.toml
 adapter   = "claude"               # default
-prompt    = "prompts/reviewer.md"
 model     = "sonnet"
 isolation = "workspace-readonly"   # a name; ~/.floop maps it to an executor
 
@@ -531,9 +531,9 @@ extra_args = []
 ```
 
 - The profile is a strict pydantic model: an unknown key anywhere (a typo such as `[tols]`) is
-  an error, not ignored. `prompt`, `model` and `isolation` are required; paths are relative to the
-  flow folder. Optional `resume_prompt` and `compact_prompt` (flow-folder paths, same checks as
-  `prompt`; `compact_prompt` without `resume_prompt` is an error). `claude.settings` is a JSON file; `claude.permission_mode` defaults to `dontAsk`.
+  an error, not ignored. `model` and `isolation` are required; paths are relative to the
+  flow folder. A profile says how a role runs, never what it is asked: `prompt`, `resume_prompt`
+  and `compact_prompt` are unknown keys (an old profile fails to load, naming the key). `claude.settings` is a JSON file; `claude.permission_mode` defaults to `dontAsk`.
 - Claude mapping (spikes 1–10):
   - Always: `-p --output-format stream-json --verbose --model <m> --permission-mode <mode>`,
     stderr captured separately (the CLI prints warnings there, e.g. login expiry). The prompt goes
@@ -586,12 +586,12 @@ extra_args = []
     --exclude-dynamic-system-prompt-sections`). Other flags can change the session, load plugins
     (even remote ones with `--plugin-url`), add directories or undo the `~/.claude` exclusion.
     Elements not starting with `-` are values; attached short flags such as `-rX` are refused;
-  - a prompt, settings file or skill folder outside the flow folder (absolute or `..`): the host
+  - a settings file or skill folder outside the flow folder (absolute or `..`): the host
     reads these and hands them to the agent, so a profile could otherwise leak any host file into
     a sandbox;
   - a symbolic link anywhere inside a skill folder (the error names the profile, the skill
     folder and the link): the copy for the call would follow it to any host file;
-  - an MCP server without `command` or `url`, a missing prompt, settings file or `SKILL.md`, a
+  - an MCP server without `command` or `url`, a missing settings file or `SKILL.md`, a
     settings file that is not a JSON object, two skill folders with the same name;
   - an `isolation` name that `config.toml` does not define.
 - Generated per-call files (MCP JSON, settings, skills) are copied to a fresh location **outside

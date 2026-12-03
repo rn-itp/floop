@@ -85,6 +85,8 @@ def test_demo_project_review_loop(ff, ff_home, tmp_path, in_sbx):
     assert (artifacts / "review-r2.md").exists()
     prompts = sorted((ff_home / "runs" / run_id / "calls").glob("*-implement-r2.prompt.md"))
     assert prompts and NOTE in prompts[0].read_text()
+    # Round 2 resumes the implementer's session: the short follow-up, not the full task.
+    assert prompts[0].read_text().startswith("Round 2 for ticket LIB-1.")
 
     branch = git(project / ".worktrees" / run_id, "branch", "--show-current").strip()
     done = ff("respond", run_id, "--set", "decision=approve", timeout=120)

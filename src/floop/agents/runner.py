@@ -188,6 +188,7 @@ class AgentRunner:
     def run(
         self,
         role: str,
+        prompt: str,
         inputs: dict[str, str],
         cwd: Path,
         session: Session,
@@ -196,13 +197,15 @@ class AgentRunner:
         compact: str = "never",
         workspace: Path | None = None,
     ) -> AgentResult:
-        """Run one agent call in `cwd`. compact: `never`, `always`, or `auto` (compact the
-        session after the call when its context is at least config compact_above_tokens).
+        """Run one agent call in `cwd`. `prompt` is the flow's prompt file, relative to the flow
+        folder; `inputs` must be exactly the placeholders it uses. compact: `never`, `always`, or
+        `auto` (compact the session after the call when its context is at least config
+        compact_above_tokens).
         `workspace` is the host folder the executor mounts (default: cwd); cwd must be in it."""
         should_compact(compact, None, 1)  # reject an unknown mode before anything runs
         node = _current_node()
         profile, executor = self._prepare(role, workspace or cwd)
-        prompt = self._render(profile, role, inputs, session)
+        prompt = self._render(prompt, inputs)
         schema = None if output_schema is None else output_schema.model_json_schema()
         # This node's previous attempt was cut off mid-call (kill -9, Ctrl-C): continue that
         # session instead of starting the task over. A call that never got going starts over.
@@ -249,27 +252,24 @@ class AgentRunner:
             duration_s=time.monotonic() - started,
         )
 
-    def _render(self, profile: Profile, role: str, inputs: dict[str, str], session: Session) -> str:
-        """The prompt of a call: `prompt` for a new session; for a resumed one `resume_prompt`
-        (or, as the first call after a compact, `compact_prompt`, else the full `prompt`)."""
-        rel, short = profile.prompt, False
-        if session.id is not None:
-            if not profile.resume_prompt:
-                raise ProfileError(
-                    f"{profile_path(self.flow_dir, role)}: role {role!r} cannot be resumed; "
-                    "add resume_prompt to its profile"
-                )
-            rel, short = profile.resume_prompt, True
-            with self._db() as conn:
-                after_compact = db.last_call_kind(conn, self.run_id, session.id) == "compact"
-            if after_compact and profile.compact_prompt:
-                rel = profile.compact_prompt
-            elif after_compact:
-                rel, short = profile.prompt, False
+    def was_compacted(self, session_id: str) -> bool:
+        """Whether the session's last finished call was a compact (auto, before a gate, after
+        a sleep): its next call should carry the full prompt, not a short follow-up."""
+        with self._db() as conn:
+            return db.last_call_kind(conn, self.run_id, session_id) == "compact"
+
+    def _render(self, prompt: str, inputs: dict[str, str]) -> str:
+        """The text of the flow's prompt file `prompt` (relative to the flow folder) filled
+        with `inputs`."""
+        path = self.flow_dir / prompt
+        if not path.resolve().is_relative_to(self.flow_dir.resolve()):
+            raise ProfileError(f"prompt {prompt} is outside the flow folder")
+        if not path.is_file():
+            raise ProfileError(f"prompt file {prompt} does not exist in {self.flow_dir}")
         try:
-            return render_prompt((self.flow_dir / rel).read_text(), inputs, allow_unused=short)
+            return render_prompt(path.read_text(), inputs)
         except ProfileError as exc:
-            raise ProfileError(f"{self.flow_dir / rel}: {exc}") from exc
+            raise ProfileError(f"{path}: {exc}") from exc
 
     def compact_before_gate(
         self,

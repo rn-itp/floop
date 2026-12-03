@@ -35,3 +35,13 @@ def outcome(state: dict[str, Any]) -> str:
     if state.get("verdict") == "approve":
         return "approved"
     return "round limit reached"
+
+
+FULL_PROMPT = "prompts/implementer.md"
+FOLLOW_UP_PROMPT = "prompts/implementer_resume.md"
+
+
+def implementer_prompt(session_id: str | None, compacted: bool) -> str:
+    """The first call and the first after a compact carry the whole task (with the plan);
+    a resumed, uncompacted session gets the short follow-up."""
+    return FULL_PROMPT if session_id is None or compacted else FOLLOW_UP_PROMPT

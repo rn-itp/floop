@@ -15,7 +15,7 @@ SESSION = "11111111-2222-3333-4444-555555555555"
 
 
 def profile(**overrides) -> Profile:
-    data = {"prompt": "prompts/p.md", "model": "haiku", "isolation": "rw", **overrides}
+    data = {"model": "haiku", "isolation": "rw", **overrides}
     return Profile.model_validate(data)
 
 

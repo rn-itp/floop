@@ -114,17 +114,22 @@ def build(ctx: FlowContext) -> StateGraph:
         round_ = state["round"] + 1
         session_id = state["implementer_session"]
         open_findings = ledger_rules.open_findings(state["ledger"])
+        inputs = {
+            "key": args.key,
+            "round": str(round_),
+            "worktree": state["worktree"],
+            "findings": json.dumps(open_findings, indent=2) if open_findings else "None.",
+            "note": state["note"] or "None.",
+            "test_cmd": args.test_cmd,
+        }
+        compacted = session_id is not None and ctx.agent.was_compacted(session_id)
+        prompt = routes.implementer_prompt(session_id, compacted)
+        if prompt == routes.FULL_PROMPT:
+            inputs["plan"] = read(state["plan"])
         result = ctx.agent.run(
             "implementer",
-            {
-                "key": args.key,
-                "round": str(round_),
-                "worktree": state["worktree"],
-                "plan": read(state["plan"]),
-                "findings": json.dumps(open_findings, indent=2) if open_findings else "None.",
-                "note": state["note"] or "None.",
-                "test_cmd": args.test_cmd,
-            },
+            prompt,
+            inputs,
             Path(state["worktree"]),
             Session.new() if session_id is None else Session.resume(session_id),
             ImplementerOutput,
@@ -179,6 +184,7 @@ def build(ctx: FlowContext) -> StateGraph:
         tests = steps.test_excerpt(read(state["test_artifact"]), TEST_LIMIT)
         result = ctx.agent.run(
             "reviewer",
+            "prompts/reviewer.md",
             {
                 "key": args.key,
                 "round": str(state["round"]),

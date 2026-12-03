@@ -11,7 +11,7 @@ pytestmark = pytest.mark.unit
 
 
 def profile(**overrides) -> Profile:
-    data = {"prompt": "p.md", "model": "haiku", "isolation": "rw", **overrides}
+    data = {"model": "haiku", "isolation": "rw", **overrides}
     return Profile.model_validate(data)
 
 

@@ -1,3 +1,0 @@
-prompt    = "prompts/writer_revise.md"
-model     = "haiku"
-isolation = "workspace-readonly"

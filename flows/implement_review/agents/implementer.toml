@@ -1,5 +1,3 @@
-prompt        = "prompts/implementer.md"
-resume_prompt = "prompts/implementer_resume.md"
 model         = "sonnet"
 isolation     = "workspace-readwrite"
 

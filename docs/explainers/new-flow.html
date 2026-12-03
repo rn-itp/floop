@@ -312,12 +312,11 @@ approved. The whole flow is <a href="#example">further down</a>.</p>
 <section class="card block" data-b="agents" id="agents">
   <div class="kicker">AGENTS</div>
   <h3>Calling an agent <span class="chip agent">agent</span></h3>
-  <p class="why">One role = one profile in <code>agents/&lt;role&gt;.toml</code> and a prompt template in <code>prompts/</code>. The node calls <code>ctx.agent.run</code>; the factory handles the sandbox, the transcript, the cost and crash recovery.</p>
+  <p class="why">One role = one profile in <code>agents/&lt;role&gt;.toml</code>; the prompt templates live in <code>prompts/</code> and the node names one on every call. The node calls <code>ctx.agent.run</code>; the factory handles the sandbox, the transcript, the cost and crash recovery.</p>
   <div class="cols">
     <div>
       <div class="label">agents/writer.toml</div>
-<pre class="code" data-file="release_notes/agents/writer.toml">prompt    = "prompts/writer.md"
-model     = "haiku"
+<pre class="code" data-file="release_notes/agents/writer.toml">model     = "haiku"
 isolation = "workspace-readonly"</pre>
       <div class="label">prompts/writer.md</div>
 <pre class="code" data-file="release_notes/prompts/writer.md">Write release notes for $audience from this git log. At most 3 bullets, one short line each.
@@ -325,7 +324,7 @@ isolation = "workspace-readonly"</pre>
 $log</pre>
     </div>
     <ul class="rules">
-      <li><code>prompt</code>, <code>model</code> and <code>isolation</code> are required. An unknown key (a typo like <code>[tols]</code>) is an error, not ignored.</li>
+      <li><code>model</code> and <code>isolation</code> are required. The profile says how a role runs, not what it is asked: the flow names the prompt on each call (a <code>prompt</code> key is an error). An unknown key (a typo like <code>[tols]</code>) is an error, not ignored.</li>
       <li>The prompt's <code>$name</code> placeholders are filled from the call's inputs. A missing input <b>and</b> an unused one are both errors; write a literal dollar sign as <code>$$</code>.</li>
       <li>Every profile in <code>agents/</code> is checked when a run starts, so a bad one stops the run before anything happens.</li>
       <li>This writer allows no tools: everything it needs is in the prompt.</li>
@@ -339,11 +338,18 @@ $log</pre>
             log = ctx.artifact_path(state["log"]).read_text()
             inputs = {"log": log, "audience": args.audience}
             result = ctx.agent.run(
-                "writer", inputs, args.project, Session.new(), Notes, round=current
+                "writer",
+                "prompts/writer.md",
+                inputs,
+                args.project,
+                Session.new(),
+                Notes,
+                round=current,
             )
         else:
             result = ctx.agent.run(
-                "writer_revise",
+                "writer",
+                "prompts/writer_revise.md",
                 {"note": state["note"]},
                 args.project,
                 Session.resume(state["session"]),
@@ -352,9 +358,9 @@ $log</pre>
             )
         return {"round": current, "notes": result.output.model_dump(), "session": result.session_id}</pre>
     <ul class="rules">
-      <li><code>ctx.agent.run(role, inputs, cwd, session, output_schema, round=…)</code>.</li>
+      <li><code>ctx.agent.run(role, prompt, inputs, cwd, session, output_schema, round=…)</code>. <code>prompt</code> is a path in the flow folder; a missing one fails at the call.</li>
       <li><b>Output schema:</b> a pydantic model (<code>Notes</code>). The agent answers in that shape, gets one retry if it doesn't, and <code>result.output</code> is the validated object. Without a schema it's the reply text.</li>
-      <li><b>Sessions are explicit:</b> <code>Session.new()</code>, or <code>Session.resume(id)</code> to continue one. Here round 2 resumes the writer's session with a second role, <code>writer_revise</code>, which only carries the human's note.</li>
+      <li><b>Sessions are explicit:</b> <code>Session.new()</code>, or <code>Session.resume(id)</code> to continue one. Here round 2 resumes the writer's session with a second prompt, <code>writer_revise.md</code>, which only carries the human's note.</li>
       <li><code>round</code> labels the call in <code>show</code> and in its transcript's file name.</li>
       <li>If the process dies mid-call, the next <code>resume</code> continues that session instead of starting over.</li>
       <li>Long sessions: <code>compact="auto"</code> on the call, and <code>ctx.agent.compact_before_gate(role, session_id, cwd)</code> before a gate.</li>
@@ -363,7 +369,6 @@ $log</pre>
   <div class="label">Everything a profile can say</div>
   <div class="cols">
     <pre class="code">adapter   = "claude"             <span class="c"># default; the only adapter so far</span>
-prompt    = "prompts/fixer.md"
 model     = "sonnet"
 isolation = "workspace-readwrite" <span class="c"># a name; config.toml says what it means</span>
 
@@ -512,7 +517,6 @@ the factory's slow test suite. To try it, add that folder to <code>flow_paths</c
     <button data-f="routes">routes.py</button>
     <button data-f="render">render.py</button>
     <button data-f="writer">agents/writer.toml</button>
-    <button data-f="writer_revise">agents/writer_revise.toml</button>
     <button data-f="p_writer">prompts/writer.md</button>
     <button data-f="p_revise">prompts/writer_revise.md</button>
     <div class="grp">tests/</div>
@@ -588,11 +592,18 @@ def build(ctx: FlowContext) -&gt; StateGraph:
             log = ctx.artifact_path(state["log"]).read_text()
             inputs = {"log": log, "audience": args.audience}
             result = ctx.agent.run(
-                "writer", inputs, args.project, Session.new(), Notes, round=current
+                "writer",
+                "prompts/writer.md",
+                inputs,
+                args.project,
+                Session.new(),
+                Notes,
+                round=current,
             )
         else:
             result = ctx.agent.run(
-                "writer_revise",
+                "writer",
+                "prompts/writer_revise.md",
                 {"note": state["note"]},
                 args.project,
                 Session.resume(state["session"]),
@@ -639,11 +650,7 @@ def render_page(notes: dict, authors: list[str]) -&gt; str:
     lines += [f"- {b}" for b in notes["bullets"]]
     lines += ["", "Thanks to: " + ", ".join(authors)]
     return "\n".join(lines) + "\n"</pre>
-<pre class="code" data-tab="writer" data-file="release_notes/agents/writer.toml">prompt    = "prompts/writer.md"
-model     = "haiku"
-isolation = "workspace-readonly"</pre>
-<pre class="code" data-tab="writer_revise" data-file="release_notes/agents/writer_revise.toml">prompt    = "prompts/writer_revise.md"
-model     = "haiku"
+<pre class="code" data-tab="writer" data-file="release_notes/agents/writer.toml">model     = "haiku"
 isolation = "workspace-readonly"</pre>
 <pre class="code" data-tab="p_writer" data-file="release_notes/prompts/writer.md">Write release notes for $audience from this git log. At most 3 bullets, one short line each.
 
@@ -816,10 +823,9 @@ const ABOUT = {
   flow: "Args, the agent's output schema, the gate schema, the state, and build(ctx) with five nodes.",
   routes: "Where to go after the gate. Pure, unit tested.",
   render: "The page the human reads at the gate. Pure, unit tested.",
-  writer: "The first draft: no tools, Haiku, the read-only isolation.",
-  writer_revise: "A second role for revisions. It resumes the writer's session, so its prompt only carries the note.",
+  writer: "How the writer runs: no tools, Haiku, the read-only isolation. The flow picks the prompt of each call.",
   p_writer: "Filled with the call's inputs: $audience and $log.",
-  p_revise: "Filled with the human's note.",
+  p_revise: "The follow-up for round 2, filled with the human's note. It resumes the writer's session, so it only carries the note.",
   tests: "Unit tests for the pure modules, and one real run through the CLI with Haiku.",
 };
 function show(f) {

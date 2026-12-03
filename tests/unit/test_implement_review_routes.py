@@ -59,3 +59,15 @@ def test_approve_and_abort_keep_the_counter():
 )
 def test_outcome(state, expected):
     assert routes.outcome(state) == expected
+
+
+@pytest.mark.parametrize(
+    ("session_id", "compacted", "prompt"),
+    [
+        (None, False, "prompts/implementer.md"),
+        ("s-1", False, "prompts/implementer_resume.md"),
+        ("s-1", True, "prompts/implementer.md"),
+    ],
+)
+def test_implementer_prompt_is_full_for_a_new_or_compacted_session(session_id, compacted, prompt):
+    assert routes.implementer_prompt(session_id, compacted) == prompt

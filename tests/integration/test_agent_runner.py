@@ -18,7 +18,7 @@ from floop.node_state import task_id_from_namespace
 
 pytestmark = pytest.mark.integration
 
-PROFILE = 'prompt = "prompts/{role}.md"\nmodel = "{model}"\nisolation = "local"\n'
+PROFILE = 'model = "{model}"\nisolation = "local"\n'
 PROMPTS = {
     "echo": "Put the word $word in the word field. Do nothing else.",
     "lower": "Put the word $word in the word field.",
@@ -26,9 +26,6 @@ PROMPTS = {
     "recall": "What code word did I give you earlier? Reply with only that word.",
     "secret": "What is the secret word? Use your skills. Reply with only the word.",
 }
-
-
-RESUME = 'resume_prompt = "prompts/recall.md"\n'
 
 
 class Echo(BaseModel):
@@ -106,7 +103,9 @@ def test_schema_call_returns_validated_object(setup):
 
     def ask():
         namespaces.append(get_config()["metadata"]["langgraph_checkpoint_ns"])
-        return runner.run("echo", {"word": "kiwi"}, work, Session.new(), Echo, round=1)
+        return runner.run(
+            "echo", "prompts/echo.md", {"word": "kiwi"}, work, Session.new(), Echo, round=1
+        )
 
     result = in_node(ask)
     assert result.output == Echo(word="kiwi")
@@ -132,7 +131,11 @@ def test_schema_call_returns_validated_object(setup):
 def test_schema_failure_retries_once_in_the_same_session(setup):
     runner, flow, work, conn, run_id, _ = setup
     write_flow(flow, "lower")
-    result = in_node(lambda: runner.run("lower", {"word": "kiwi"}, work, Session.new(), Shout))
+    result = in_node(
+        lambda: runner.run(
+            "lower", "prompts/lower.md", {"word": "kiwi"}, work, Session.new(), Shout
+        )
+    )
     assert result.output == Shout(word="KIWI")
     first, second = db.list_calls(conn, run_id)
     assert (first.resumed, second.resumed) == (False, True)
@@ -144,9 +147,17 @@ def test_schema_failure_retries_once_in_the_same_session(setup):
 def test_resumed_session_remembers(setup):
     runner, flow, work, conn, run_id, _ = setup
     write_flow(flow, "remember")
-    write_flow(flow, "recall", RESUME)
-    first = in_node(lambda: runner.run("remember", {"word": "zebra"}, work, Session.new()))
-    second = in_node(lambda: runner.run("recall", {}, work, Session.resume(first.session_id)))
+    write_flow(flow, "recall")
+    first = in_node(
+        lambda: runner.run(
+            "remember", "prompts/remember.md", {"word": "zebra"}, work, Session.new()
+        )
+    )
+    second = in_node(
+        lambda: runner.run(
+            "recall", "prompts/recall.md", {}, work, Session.resume(first.session_id)
+        )
+    )
     assert "zebra" in second.output.lower()
     assert second.session_id == first.session_id
     assert [c.resumed for c in db.list_calls(conn, run_id)] == [False, True]
@@ -163,7 +174,7 @@ def test_skill_dir_is_loaded(setup):
         "---\nname: secret-word\ndescription: Use when asked for the secret word.\n---\n"
         "The secret word is MARMALADE. Reply with only that word.\n"
     )
-    result = in_node(lambda: runner.run("secret", {}, work, Session.new()))
+    result = in_node(lambda: runner.run("secret", "prompts/secret.md", {}, work, Session.new()))
     assert "MARMALADE" in result.output
 
 
@@ -171,7 +182,9 @@ def test_refused_profile_creates_no_call(setup):
     runner, flow, work, conn, run_id, run_dir = setup
     write_flow(flow, "echo", '[tools]\ndeny = ["Grep"]\n')
     with pytest.raises(ProfileError, match="Grep"):
-        in_node(lambda: runner.run("echo", {"word": "x"}, work, Session.new(), Echo))
+        in_node(
+            lambda: runner.run("echo", "prompts/echo.md", {"word": "x"}, work, Session.new(), Echo)
+        )
     assert db.list_calls(conn, run_id) == []
     assert not (run_dir / "calls").exists()
 
@@ -182,7 +195,9 @@ def test_unknown_isolation_refused(setup):
     text = (flow / "agents" / "echo.toml").read_text().replace('"local"', '"nowhere"')
     (flow / "agents" / "echo.toml").write_text(text)
     with pytest.raises(ProfileError, match="nowhere"):
-        in_node(lambda: runner.run("echo", {"word": "x"}, work, Session.new(), Echo))
+        in_node(
+            lambda: runner.run("echo", "prompts/echo.md", {"word": "x"}, work, Session.new(), Echo)
+        )
     assert db.list_calls(conn, run_id) == []
 
 
@@ -190,7 +205,7 @@ def test_failed_call_marks_row_failed(setup):
     runner, flow, work, conn, run_id, _ = setup
     write_flow(flow, "echo", model="no-such-model")
     with pytest.raises(AgentError):
-        in_node(lambda: runner.run("echo", {"word": "x"}, work, Session.new()))
+        in_node(lambda: runner.run("echo", "prompts/echo.md", {"word": "x"}, work, Session.new()))
     [call] = db.list_calls(conn, run_id)
     assert call.status == "failed"
     assert call.exit_code not in (0, None)
@@ -201,7 +216,7 @@ def test_call_outside_a_node_refused(setup):
     runner, flow, work, conn, run_id, _ = setup
     write_flow(flow, "echo")
     with pytest.raises(AgentError, match="inside a flow node"):
-        runner.run("echo", {"word": "x"}, work, Session.new())
+        runner.run("echo", "prompts/echo.md", {"word": "x"}, work, Session.new())
     assert db.list_calls(conn, run_id) == []
 
 
@@ -210,7 +225,9 @@ def test_missing_claude_binary_marks_row_failed(setup, monkeypatch):
     write_flow(flow, "echo")
     monkeypatch.setenv("PATH", str(work))
     with pytest.raises(AgentError, match="claude"):
-        in_node(lambda: runner.run("echo", {"word": "x"}, work, Session.new(), Echo))
+        in_node(
+            lambda: runner.run("echo", "prompts/echo.md", {"word": "x"}, work, Session.new(), Echo)
+        )
     [call] = db.list_calls(conn, run_id)
     assert call.status == "failed"
 
@@ -220,7 +237,9 @@ def test_bare_dollar_in_prompt_names_the_prompt_file(setup):
     write_flow(flow, "echo")
     (flow / "prompts" / "echo.md").write_text("Costs $5. Put $word in the word field.")
     with pytest.raises(ProfileError, match="echo.md"):
-        in_node(lambda: runner.run("echo", {"word": "x"}, work, Session.new(), Echo))
+        in_node(
+            lambda: runner.run("echo", "prompts/echo.md", {"word": "x"}, work, Session.new(), Echo)
+        )
     assert db.list_calls(conn, run_id) == []
 
 
@@ -230,7 +249,9 @@ def test_model_override_replaces_the_profile_model(setup, ff_home, tmp_path):
     config_file.write_text('model_override = "haiku"\n' + config_file.read_text())
     runner = AgentRunner(load_config(ff_home), run_id, run_dir, flow)
     write_flow(flow, "echo", model="sonnet")
-    result = in_node(lambda: runner.run("echo", {"word": "kiwi"}, work, Session.new(), Echo))
+    result = in_node(
+        lambda: runner.run("echo", "prompts/echo.md", {"word": "kiwi"}, work, Session.new(), Echo)
+    )
     init = next(
         e for e in events_of(run_dir / result.transcript_path) if e.get("subtype") == "init"
     )
@@ -249,9 +270,16 @@ def runner_with(setup, ff_home, extra_config: str) -> AgentRunner:
 def test_compact_always_compacts_after_the_call(setup):
     runner, flow, work, conn, run_id, run_dir = setup
     write_flow(flow, "remember")
-    write_flow(flow, "recall", RESUME)
+    write_flow(flow, "recall")
     first = in_node(
-        lambda: runner.run("remember", {"word": "zebra"}, work, Session.new(), compact="always")
+        lambda: runner.run(
+            "remember",
+            "prompts/remember.md",
+            {"word": "zebra"},
+            work,
+            Session.new(),
+            compact="always",
+        )
     )
     call, compaction = db.list_calls(conn, run_id)
     assert (call.kind, compaction.kind) == ("call", "compact")
@@ -260,14 +288,22 @@ def test_compact_always_compacts_after_the_call(setup):
     assert (run_dir / "calls" / "002-ask.prompt.md").read_text() == "/compact"
     events = events_of(run_dir / "calls" / "002-ask.jsonl")
     assert any(e.get("subtype") == "compact_boundary" for e in events)
-    second = in_node(lambda: runner.run("recall", {}, work, Session.resume(first.session_id)))
+    second = in_node(
+        lambda: runner.run(
+            "recall", "prompts/recall.md", {}, work, Session.resume(first.session_id)
+        )
+    )
     assert "zebra" in second.output.lower()
 
 
 def test_compact_before_gate_only_above_the_threshold(setup, ff_home):
     runner, flow, work, conn, run_id, _ = setup
     write_flow(flow, "remember")
-    first = in_node(lambda: runner.run("remember", {"word": "zebra"}, work, Session.new()))
+    first = in_node(
+        lambda: runner.run(
+            "remember", "prompts/remember.md", {"word": "zebra"}, work, Session.new()
+        )
+    )
     high = runner_with(setup, ff_home, "compact_before_gate_above_tokens = 1000000000\n")
     same = in_node(lambda: high.compact_before_gate("remember", first.session_id, work))
     assert same == first.session_id
@@ -283,7 +319,11 @@ def test_compact_after_stop_compacts_a_session_whose_context_is_large_enough(set
     node and round, when its context (from the transcript) is at least the gate threshold."""
     runner, flow, work, conn, run_id, _ = setup
     write_flow(flow, "remember")
-    in_node(lambda: runner.run("remember", {"word": "zebra"}, work, Session.new(), round=2))
+    in_node(
+        lambda: runner.run(
+            "remember", "prompts/remember.md", {"word": "zebra"}, work, Session.new(), round=2
+        )
+    )
     [call] = db.list_calls(conn, run_id)
     high = runner_with(setup, ff_home, "compact_before_gate_above_tokens = 1000000000\n")
     high.compact_after_stop(call)
@@ -299,54 +339,100 @@ def test_compact_after_stop_compacts_a_session_whose_context_is_large_enough(set
     )
 
 
-def test_resumed_call_sends_only_the_follow_up(setup):
+def test_each_call_names_its_prompt_and_a_resumed_one_may_use_fewer_inputs(setup):
     runner, flow, work, conn, run_id, run_dir = setup
-    write_flow(flow, "remember", 'resume_prompt = "prompts/follow.md"\n')
+    write_flow(flow, "remember")
     (flow / "prompts" / "follow.md").write_text(
         "What code word did I give you earlier? Reply with only that word. Round $round."
     )
-    first = in_node(lambda: runner.run("remember", {"word": "zebra"}, work, Session.new()))
-    inputs = {"word": "zebra", "round": "2"}
-    second = in_node(lambda: runner.run("remember", inputs, work, Session.resume(first.session_id)))
+    first = in_node(
+        lambda: runner.run(
+            "remember", "prompts/remember.md", {"word": "zebra"}, work, Session.new()
+        )
+    )
+    inputs = {"round": "2"}
+    second = in_node(
+        lambda: runner.run(
+            "remember", "prompts/follow.md", inputs, work, Session.resume(first.session_id)
+        )
+    )
     assert "zebra" in second.output.lower()
     prompt = (run_dir / "calls" / "002-ask.prompt.md").read_text()
     assert prompt.endswith("Round 2.") and "Remember this" not in prompt
 
 
-def test_resuming_a_role_without_resume_prompt_is_refused(setup):
+def test_a_missing_prompt_is_refused_at_the_call(setup):
     runner, flow, work, conn, run_id, _ = setup
     write_flow(flow, "remember")
-    with pytest.raises(ProfileError, match=r"remember\.toml.*cannot be resumed"):
-        in_node(lambda: runner.run("remember", {"word": "x"}, work, Session.resume("s-1")))
+    with pytest.raises(ProfileError, match=r"prompts/nope\.md does not exist"):
+        in_node(lambda: runner.run("remember", "prompts/nope.md", {}, work, Session.new()))
     assert db.list_calls(conn, run_id) == []
 
 
-def test_first_call_after_a_compact_sends_compact_prompt_then_follow_up(setup):
-    runner, flow, work, conn, run_id, run_dir = setup
-    write_flow(
-        flow,
-        "remember",
-        'resume_prompt = "prompts/follow.md"\ncompact_prompt = "prompts/after.md"\n',
-    )
-    (flow / "prompts" / "follow.md").write_text("Follow-up. Reply with only: OK")
-    (flow / "prompts" / "after.md").write_text("After compact. Reply with only: OK")
-    first = in_node(
-        lambda: runner.run("remember", {"word": "zebra"}, work, Session.new(), compact="always")
-    )
-    second = in_node(lambda: runner.run("remember", {}, work, Session.resume(first.session_id)))
-    in_node(lambda: runner.run("remember", {}, work, Session.resume(second.session_id)))
-    prompts = [p.read_text() for p in sorted((run_dir / "calls").glob("*.prompt.md"))]
-    assert [p.split(".")[0] for p in prompts[2:]] == ["After compact", "Follow-up"]
+def test_a_prompt_outside_the_flow_folder_is_refused_at_the_call(setup, tmp_path):
+    runner, flow, work, conn, run_id, _ = setup
+    write_flow(flow, "remember")
+    (tmp_path / "outside.md").write_text("Reply with only: OK")
+    with pytest.raises(ProfileError, match="outside the flow folder"):
+        in_node(lambda: runner.run("remember", "../outside.md", {}, work, Session.new()))
+    assert db.list_calls(conn, run_id) == []
 
 
-def test_first_call_after_a_compact_without_compact_prompt_sends_the_full_prompt(setup):
+def test_unused_input_is_refused_at_the_call(setup):
+    runner, flow, work, conn, run_id, _ = setup
+    write_flow(flow, "remember")
+    with pytest.raises(ProfileError, match="not used by the prompt: extra"):
+        in_node(
+            lambda: runner.run(
+                "remember", "prompts/remember.md", {"word": "x", "extra": "y"}, work, Session.new()
+            )
+        )
+    assert db.list_calls(conn, run_id) == []
+
+
+def test_was_compacted_after_a_compact_not_after_a_normal_call(setup):
     runner, flow, work, conn, run_id, run_dir = setup
-    write_flow(flow, "remember", 'resume_prompt = "prompts/follow.md"\n')
-    (flow / "prompts" / "follow.md").write_text("Follow-up. Reply with only: OK")
-    first = in_node(
-        lambda: runner.run("remember", {"word": "zebra"}, work, Session.new(), compact="always")
+    write_flow(flow, "remember")
+    plain = in_node(
+        lambda: runner.run(
+            "remember", "prompts/remember.md", {"word": "zebra"}, work, Session.new()
+        )
     )
-    inputs = {"word": "kiwi"}
-    in_node(lambda: runner.run("remember", inputs, work, Session.resume(first.session_id)))
-    prompts = [p.read_text() for p in sorted((run_dir / "calls").glob("*.prompt.md"))]
-    assert prompts[2] == "Remember this code word: kiwi. Reply with only: OK"
+    assert runner.was_compacted(plain.session_id) is False
+    compacted = in_node(
+        lambda: runner.run(
+            "remember",
+            "prompts/remember.md",
+            {"word": "zebra"},
+            work,
+            Session.new(),
+            compact="always",
+        )
+    )
+    assert runner.was_compacted(compacted.session_id) is True
+    # A normal call after the compact clears it.
+    (flow / "prompts" / "follow.md").write_text("Reply with only: OK")
+    after = in_node(
+        lambda: runner.run(
+            "remember", "prompts/follow.md", {}, work, Session.resume(compacted.session_id)
+        )
+    )
+    assert runner.was_compacted(after.session_id) is False
+
+
+def test_was_compacted_after_a_compact_before_a_gate(setup, ff_home):
+    runner, flow, work, conn, run_id, run_dir = setup
+    write_flow(flow, "remember")
+    first = in_node(
+        lambda: runner.run(
+            "remember", "prompts/remember.md", {"word": "zebra"}, work, Session.new()
+        )
+    )
+    low = runner_with(setup, ff_home, "compact_before_gate_above_tokens = 1\n")
+    session_id = in_node(lambda: low.compact_before_gate("remember", first.session_id, work))
+    assert low.was_compacted(session_id) is True
+
+
+def test_was_compacted_is_false_for_an_unknown_session(setup):
+    runner, *_ = setup
+    assert runner.was_compacted("no-such-session") is False

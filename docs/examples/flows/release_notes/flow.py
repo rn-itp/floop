@@ -66,11 +66,18 @@ def build(ctx: FlowContext) -> StateGraph:
             log = ctx.artifact_path(state["log"]).read_text()
             inputs = {"log": log, "audience": args.audience}
             result = ctx.agent.run(
-                "writer", inputs, args.project, Session.new(), Notes, round=current
+                "writer",
+                "prompts/writer.md",
+                inputs,
+                args.project,
+                Session.new(),
+                Notes,
+                round=current,
             )
         else:
             result = ctx.agent.run(
-                "writer_revise",
+                "writer",
+                "prompts/writer_revise.md",
                 {"note": state["note"]},
                 args.project,
                 Session.resume(state["session"]),
