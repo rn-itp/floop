@@ -28,6 +28,9 @@ PROMPTS = {
 }
 
 
+RESUME = 'resume_prompt = "prompts/recall.md"\n'
+
+
 class Echo(BaseModel):
     word: str
 
@@ -141,7 +144,7 @@ def test_schema_failure_retries_once_in_the_same_session(setup):
 def test_resumed_session_remembers(setup):
     runner, flow, work, conn, run_id, _ = setup
     write_flow(flow, "remember")
-    write_flow(flow, "recall")
+    write_flow(flow, "recall", RESUME)
     first = in_node(lambda: runner.run("remember", {"word": "zebra"}, work, Session.new()))
     second = in_node(lambda: runner.run("recall", {}, work, Session.resume(first.session_id)))
     assert "zebra" in second.output.lower()
@@ -246,7 +249,7 @@ def runner_with(setup, ff_home, extra_config: str) -> AgentRunner:
 def test_compact_always_compacts_after_the_call(setup):
     runner, flow, work, conn, run_id, run_dir = setup
     write_flow(flow, "remember")
-    write_flow(flow, "recall")
+    write_flow(flow, "recall", RESUME)
     first = in_node(
         lambda: runner.run("remember", {"word": "zebra"}, work, Session.new(), compact="always")
     )
@@ -294,3 +297,56 @@ def test_compact_after_stop_compacts_a_session_whose_context_is_large_enough(set
         2,
         call.session_id,
     )
+
+
+def test_resumed_call_sends_only_the_follow_up(setup):
+    runner, flow, work, conn, run_id, run_dir = setup
+    write_flow(flow, "remember", 'resume_prompt = "prompts/follow.md"\n')
+    (flow / "prompts" / "follow.md").write_text(
+        "What code word did I give you earlier? Reply with only that word. Round $round."
+    )
+    first = in_node(lambda: runner.run("remember", {"word": "zebra"}, work, Session.new()))
+    inputs = {"word": "zebra", "round": "2"}
+    second = in_node(lambda: runner.run("remember", inputs, work, Session.resume(first.session_id)))
+    assert "zebra" in second.output.lower()
+    prompt = (run_dir / "calls" / "002-ask.prompt.md").read_text()
+    assert prompt.endswith("Round 2.") and "Remember this" not in prompt
+
+
+def test_resuming_a_role_without_resume_prompt_is_refused(setup):
+    runner, flow, work, conn, run_id, _ = setup
+    write_flow(flow, "remember")
+    with pytest.raises(ProfileError, match=r"remember\.toml.*cannot be resumed"):
+        in_node(lambda: runner.run("remember", {"word": "x"}, work, Session.resume("s-1")))
+    assert db.list_calls(conn, run_id) == []
+
+
+def test_first_call_after_a_compact_sends_compact_prompt_then_follow_up(setup):
+    runner, flow, work, conn, run_id, run_dir = setup
+    write_flow(
+        flow,
+        "remember",
+        'resume_prompt = "prompts/follow.md"\ncompact_prompt = "prompts/after.md"\n',
+    )
+    (flow / "prompts" / "follow.md").write_text("Follow-up. Reply with only: OK")
+    (flow / "prompts" / "after.md").write_text("After compact. Reply with only: OK")
+    first = in_node(
+        lambda: runner.run("remember", {"word": "zebra"}, work, Session.new(), compact="always")
+    )
+    second = in_node(lambda: runner.run("remember", {}, work, Session.resume(first.session_id)))
+    in_node(lambda: runner.run("remember", {}, work, Session.resume(second.session_id)))
+    prompts = [p.read_text() for p in sorted((run_dir / "calls").glob("*.prompt.md"))]
+    assert [p.split(".")[0] for p in prompts[2:]] == ["After compact", "Follow-up"]
+
+
+def test_first_call_after_a_compact_without_compact_prompt_sends_the_full_prompt(setup):
+    runner, flow, work, conn, run_id, run_dir = setup
+    write_flow(flow, "remember", 'resume_prompt = "prompts/follow.md"\n')
+    (flow / "prompts" / "follow.md").write_text("Follow-up. Reply with only: OK")
+    first = in_node(
+        lambda: runner.run("remember", {"word": "zebra"}, work, Session.new(), compact="always")
+    )
+    inputs = {"word": "kiwi"}
+    in_node(lambda: runner.run("remember", inputs, work, Session.resume(first.session_id)))
+    prompts = [p.read_text() for p in sorted((run_dir / "calls").glob("*.prompt.md"))]
+    assert prompts[2] == "Remember this code word: kiwi. Reply with only: OK"

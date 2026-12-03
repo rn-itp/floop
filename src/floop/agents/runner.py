@@ -202,10 +202,7 @@ class AgentRunner:
         should_compact(compact, None, 1)  # reject an unknown mode before anything runs
         node = _current_node()
         profile, executor = self._prepare(role, workspace or cwd)
-        try:
-            prompt = render_prompt((self.flow_dir / profile.prompt).read_text(), inputs)
-        except ProfileError as exc:
-            raise ProfileError(f"{self.flow_dir / profile.prompt}: {exc}") from exc
+        prompt = self._render(profile, role, inputs, session)
         schema = None if output_schema is None else output_schema.model_json_schema()
         # This node's previous attempt was cut off mid-call (kill -9, Ctrl-C): continue that
         # session instead of starting the task over. A call that never got going starts over.
@@ -251,6 +248,32 @@ class AgentRunner:
             cost_usd=cost,
             duration_s=time.monotonic() - started,
         )
+
+    def _render(self, profile: Profile, role: str, inputs: dict[str, str], session: Session) -> str:
+        """The prompt of a call: `prompt` for a new session; for a resumed one `resume_prompt`
+        (or, as the first call after a compact, `compact_prompt`, else the full `prompt`)."""
+        rel, short = profile.prompt, False
+        if session.id is not None:
+            if not profile.resume_prompt:
+                raise ProfileError(
+                    f"{profile_path(self.flow_dir, role)}: role {role!r} cannot be resumed; "
+                    "add resume_prompt to its profile"
+                )
+            rel, short = profile.resume_prompt, True
+            with self._db() as conn:
+                if db.last_call_kind(conn, self.run_id, session.id) == "compact":
+                    rel, short = (
+                        (profile.compact_prompt, True)
+                        if profile.compact_prompt
+                        else (
+                            profile.prompt,
+                            False,
+                        )
+                    )
+        try:
+            return render_prompt((self.flow_dir / rel).read_text(), inputs, allow_unused=short)
+        except ProfileError as exc:
+            raise ProfileError(f"{self.flow_dir / rel}: {exc}") from exc
 
     def compact_before_gate(
         self,

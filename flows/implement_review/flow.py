@@ -120,9 +120,7 @@ def build(ctx: FlowContext) -> StateGraph:
                 "key": args.key,
                 "round": str(round_),
                 "worktree": state["worktree"],
-                "plan": read(state["plan"])
-                if session_id is None
-                else "The plan is in the first message of this session.",
+                "plan": read(state["plan"]),
                 "findings": json.dumps(open_findings, indent=2) if open_findings else "None.",
                 "note": state["note"] or "None.",
                 "test_cmd": args.test_cmd,
