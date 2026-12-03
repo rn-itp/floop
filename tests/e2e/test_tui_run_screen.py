@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from rich.color import Color
+from textual.content import Content
 
 from floop import db
 from floop.tui import styles
@@ -59,6 +60,11 @@ def selected_node(app) -> str:
 
 def text_of(app, selector) -> str:
     return str(app.screen.query_one(selector).content)
+
+
+def panel_title(app) -> str:
+    """The details pane's title as shown, markup stripped."""
+    return Content.from_markup(app.screen.query_one("#panel").border_title).plain
 
 
 def panel_text(app) -> str:
@@ -211,7 +217,7 @@ def test_state_and_files_tabs_show_what_a_round_wrote(ff_home, waiting):
         await open_run(app, waiting)(pilot)
         await pilot.press("up")
         assert selected_node(app) == "step"
-        assert "round 2 of 2" in text_of(app, "#title")
+        assert panel_title(app).startswith("step - Round 2 of 2")
         await pilot.press("right")  # to the details
         await pilot.press("right")  # commands → state
         await wait_until(pilot, lambda: "round" in panel_text(app))
@@ -219,8 +225,24 @@ def test_state_and_files_tabs_show_what_a_round_wrote(ff_home, waiting):
         await pilot.press("right")  # files
         await wait_until(pilot, lambda: "artifacts/count-r2.txt" in panel_text(app))
         await pilot.press("[")
-        assert "round 1 of 2" in text_of(app, "#title")
+        assert panel_title(app).startswith("step - Round 1 of 2")
         await wait_until(pilot, lambda: "artifacts/count-r1.txt" in panel_text(app))
+
+    drive(app, steps)
+
+
+def test_the_panel_title_names_the_round_when_there_are_several(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        assert panel_title(app) == "human_check"  # one round
+        await pilot.press("up")  # step ran twice
+        assert panel_title(app) == "step - Round 2 of 2  [ ] round"
+        await pilot.press("[")
+        assert panel_title(app) == "step - Round 1 of 2  [ ] round"
+        await pilot.press("up", "up")  # past start (one round) to ◆ run
+        assert panel_title(app) == "run"
 
     drive(app, steps)
 
@@ -401,7 +423,7 @@ def test_the_state_tab_follows_the_execution_while_it_runs(ff, ff_home):
         await wait_until(pilot, lambda: any(s.node == "step" for s in app.screen.steps))
         highlight_node(app, "step")
         await pilot.pause()
-        assert "round 1 of 1 · ●" in text_of(app, "#title")
+        assert panel_title(app) == "step" and text_of(app, "#title").startswith("●")
         await pilot.press("right")  # to the details
         await pilot.press("right")  # commands → state
         assert "[state]" in text_of(app, "#tabs")
@@ -496,11 +518,11 @@ def test_a_timeline_line_selects_its_node_and_round(ff_home, waiting):
         widget.highlighted = first_step
         await pilot.pause()
         assert app.screen.node == "step"
-        assert "round 1" in text_of(app, "#title")
+        assert panel_title(app).startswith("step - Round 1 of 2")
         later = next(i for i, o in enumerate(widget.options) if o.id == "step#2")
         widget.highlighted = later
         await pilot.pause()
-        assert "round 2" in text_of(app, "#title")
+        assert panel_title(app).startswith("step - Round 2 of 2")
         await pilot.press("t")
         assert selected_node(app) == "step"
 

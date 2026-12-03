@@ -328,8 +328,10 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   too, `a | b` for conditional targets, `end` for the end). Selecting a line selects that node and
   round on the right; the 1-second tick adds new executions at the bottom and keeps the cursor on
   its line (or follows the last execution when it was on it).
-- Right, the selected node's tabs (`←`/`→`): `gate` first for a gate (its message and artifact
-  paths while it waits, else what the answering execution wrote), `trace` first for a node with
+- Right, one pane titled with the selected node; with more than one round, `step - Round 1 of 2`
+  and a grey `[ ] round` hint (`run_detail.panel_title`). Under its tabs, the round's state
+  (`✓ done 4.2s`, `● 3.0s`, `● waiting for an answer, …`; `run_detail.execution_state`). The
+  tabs (`←`/`→`): `gate` first for a gate (its message and artifact paths while it waits, else what the answering execution wrote), `trace` first for a node with
   agent calls (each call's stream-json transcript, formatted like `show --call`, under a
   `── call NNN` line), then `commands` (the execution's commands as in `show`, joined on the task
   id, and the agent's Bash commands from its trace as `agent $ …`; `enter` in the details adds

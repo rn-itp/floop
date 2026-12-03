@@ -13,10 +13,11 @@ from floop.run_detail import (
     command_line,
     commands_for,
     execution_calls,
-    execution_title,
+    execution_state,
     failure_lines,
     node_tabs,
     open_gate,
+    panel_title,
     state_lines,
     trace_lines,
 )
@@ -224,22 +225,25 @@ def test_execution_calls_match_the_task_id_or_the_node_for_a_seq_id():
     assert [c.seq for c in execution_calls(calls, "a", "seq:5")] == [1, 2]
 
 
-def test_execution_title_of_a_finished_execution():
+def test_execution_state_of_a_finished_execution():
     steps = [step(1, "a", "t1"), step(2, "a", "t2", "failed")]
-    assert execution_title("a", steps, "t1", 1, 2, "failed", now=50.0) == (
-        "a · round 1 of 2 · ✓ done 1.0s"
-    )
-    assert execution_title("a", steps, "t2", 2, 2, "failed", now=50.0) == (
-        "a · round 2 of 2 · ✗ failed 1.0s"
-    )
+    assert execution_state("a", steps, "t1", 1, "failed", now=50.0) == "✓ done 1.0s"
+    assert execution_state("a", steps, "t2", 2, "failed", now=50.0) == "✗ failed 1.0s"
 
 
-def test_execution_title_of_a_running_and_a_waiting_execution():
+def test_execution_state_of_a_running_and_a_waiting_execution():
     running = [StepRow("r", 1, "a", 10.0, None, "running", "t1")]
-    assert execution_title("a", running, "t1", 1, 1, "running", now=13.0) == (
-        "a · round 1 of 1 · ● 3.0s"
-    )
+    assert execution_state("a", running, "t1", 1, "running", now=13.0) == "● 3.0s"
     waiting = [step(1, "g", "t1", "waiting")]
-    assert execution_title("g", waiting, "t1", 1, 1, "waiting", now=12.0) == (
-        "g · round 1 of 1 · ● waiting for an answer, 10.0s"
+    assert execution_state("g", waiting, "t1", 1, "waiting", now=12.0) == (
+        "● waiting for an answer, 10.0s"
     )
+
+
+def test_panel_title_names_the_round_when_there_are_several():
+    assert panel_title("step", 1, 2) == "step - Round 1 of 2"
+
+
+def test_panel_title_is_the_node_alone_with_one_round_or_none():
+    assert panel_title("step", 1, 1) == "step"
+    assert panel_title("step", 0, 0) == "step"

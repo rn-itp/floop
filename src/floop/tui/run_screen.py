@@ -40,11 +40,12 @@ from floop.run_detail import (
     command_line,
     commands_for,
     execution_calls,
-    execution_title,
+    execution_state,
     failure_lines,
     files_written,
     node_tabs,
     open_gate,
+    panel_title,
     state_lines,
 )
 from floop.run_graph import (
@@ -443,8 +444,12 @@ class RunScreen(Screen):
         self.query_one("#tabs", Static).update(tabs)
         task_id, number, total = self.execution()
         panel = self.query_one("#panel")
-        panel.border_title = "run" if self.node == RUN_ENTRY else self.node
-        self.query_one("#title", Static).update(self.title_text(task_id, number, total))
+        if self.node == RUN_ENTRY:
+            panel.border_title = "run"
+        else:
+            hint = "  [$text-muted]\\[ ] round[/]" if total > 1 else ""
+            panel.border_title = panel_title(self.node, number, total) + hint
+        self.query_one("#title", Static).update(self.title_text(task_id, number))
         key = (self.node, task_id, current, self.expanded)
         data = self.data_key(current)
         rebuilt = key != self.source_key or data != self.source_data
@@ -506,14 +511,12 @@ class RunScreen(Screen):
             keys.append("g graph-in-browser")
         return "  ".join([*keys, "? help"])
 
-    def title_text(self, task_id: str | None, number: int, total: int) -> str:
+    def title_text(self, task_id: str | None, number: int) -> str:
         if self.node == RUN_ENTRY:
             return f"{self.run_id} · created {created_text(self.run.created_at)}"
         if task_id is None:
-            return f"{self.node} · not run yet"
-        return execution_title(
-            self.node, self.steps, task_id, number, total, self.row.status, time.time()
-        )
+            return "not run yet"
+        return execution_state(self.node, self.steps, task_id, number, self.row.status, time.time())
 
     def show_lines(self, lines: list[str]) -> None:
         """Write only what is new when the lines grew; rewrite them when they changed."""

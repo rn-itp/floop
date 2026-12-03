@@ -1,4 +1,4 @@
-# ABOUTME: The data behind the run screen's node tabs: which tabs a node has, its executions' title,
+# ABOUTME: The data behind the run screen's details: a node's tabs, title, execution state,
 # ABOUTME: error, calls, commands, state and files, and incremental readers for logs and traces.
 import json
 from collections import deque
@@ -64,17 +64,11 @@ def failure_lines(
     return [*lines, "", "The run stopped here. r resumes it from the last checkpoint.", ""]
 
 
-def execution_title(
-    node: str,
-    steps: list[StepRow],
-    execution: str,
-    number: int,
-    total: int,
-    run_status: str,
-    now: float,
+def execution_state(
+    node: str, steps: list[StepRow], execution: str, number: int, run_status: str, now: float
 ) -> str:
-    """`node · round 2 of 3 · ✓ done 4.2s`; an open execution shows how long it has run, the
-    open gate how long it has waited."""
+    """`✓ done 4.2s` for round `number`; an open execution shows how long it has run, the open
+    gate how long it has waited."""
     rows = executions(node, steps)[execution]
     last = rows[-1]
     if last.status == "waiting" and last is steps[-1] and run_status == "waiting":
@@ -85,7 +79,12 @@ def execution_title(
     else:
         mark = round_marks(node, steps)[number - 1]
         state = f"{mark} {last.status} {format_duration(last.ended_at - rows[0].started_at)}"
-    return f"{node} · round {number} of {total} · {state}"
+    return state
+
+
+def panel_title(node: str, number: int, total: int) -> str:
+    """`step - Round 1 of 2`; the node alone when it has run once or not at all."""
+    return f"{node} - Round {number} of {total}" if total > 1 else node
 
 
 def command_line(c: CommandRow, now: float) -> str:
