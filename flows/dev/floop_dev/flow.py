@@ -98,7 +98,6 @@ class State(TypedDict, total=False):
     review: str
     decision: str
     squashed: str
-    pr_data: str
     pr_description: str
     pr_url: str
     commented: bool
@@ -449,7 +448,6 @@ def build(ctx: FlowContext) -> StateGraph:
             workspace=Path(state["project"]),
         )
         return {
-            "pr_data": rel,
             "pr_description": ctx.write_artifact("pr-description.md", result.output.description),
         }
 
