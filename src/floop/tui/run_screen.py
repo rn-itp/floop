@@ -45,7 +45,7 @@ from floop.run_detail import (
     files_written,
     node_tabs,
     open_gate,
-    round_cells,
+    panel_title,
     state_lines,
 )
 from floop.run_graph import (
@@ -62,7 +62,7 @@ from floop.run_graph import (
 from floop.run_graph import start_node as first_node
 from floop.run_status import run_display_status
 from floop.step_rows import executions
-from floop.tui.styles import MARK_STYLES, styled_track
+from floop.tui.styles import styled_track
 
 RUN_ENTRY = "__run__"
 MAX_LINES = 5000
@@ -148,11 +148,9 @@ class RunScreen(Screen):
             timeline_list.display = False
             yield timeline_list
             with Vertical(id="panel"):
-                yield Static(id="rounds")
-                with Vertical(id="round-box"):
-                    yield Static(id="tabs")
-                    yield Static(id="title")
-                    yield Log(max_lines=MAX_LINES, id="content")
+                yield Static(id="tabs")
+                yield Static(id="title")
+                yield Log(max_lines=MAX_LINES, id="content")
         yield Static(id="run-keys")
 
     @property
@@ -446,8 +444,11 @@ class RunScreen(Screen):
         self.query_one("#tabs", Static).update(tabs)
         task_id, number, total = self.execution()
         panel = self.query_one("#panel")
-        panel.border_title = "run" if self.node == RUN_ENTRY else self.node
-        self.render_rounds(number, total)
+        if self.node == RUN_ENTRY:
+            panel.border_title = "run"
+        else:
+            hint = "  [$text-muted]\\[ ] round[/]" if total > 1 else ""
+            panel.border_title = panel_title(self.node, number, total) + hint
         self.query_one("#title", Static).update(self.title_text(task_id, number))
         key = (self.node, task_id, current, self.expanded)
         data = self.data_key(current)
@@ -463,27 +464,6 @@ class RunScreen(Screen):
         if rebuilt or grew:
             self.show_lines(self.source.lines())
         self.query_one("#run-keys", Static).update(self.keys_text(total))
-
-    def render_rounds(self, number: int, total: int) -> None:
-        """The round strip above the round's frame: picking a round changes everything in it."""
-        strip = self.query_one("#rounds", Static)
-        box = self.query_one("#round-box")
-        strip.display = total > 0
-        box.border_title = f"round {number} of {total}" if total else None
-        if not total:
-            return
-        text = Text("round ", style="dim")
-        for label, mark, selected in round_cells(round_marks(self.node, self.steps), number - 1):
-            cell = f"{label} {mark}".strip()
-            if selected:
-                text.append(f"[{cell}]", style="bold reverse")
-            else:
-                text.append(f" {label} ")
-                text.append(f"{mark} " if mark else "", style=MARK_STYLES.get(mark, ""))
-            text.append("  ")
-        if total > 1:
-            text.append("   [ ] round", style="dim")
-        strip.update(text)
 
     def data_key(self, tab: str) -> tuple:
         """What the tab's lines are built from, besides the files it follows: the run's status,

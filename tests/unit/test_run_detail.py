@@ -17,7 +17,7 @@ from floop.run_detail import (
     failure_lines,
     node_tabs,
     open_gate,
-    round_cells,
+    panel_title,
     state_lines,
     trace_lines,
 )
@@ -240,27 +240,10 @@ def test_execution_state_of_a_running_and_a_waiting_execution():
     )
 
 
-def test_round_cells_number_every_round_and_mark_the_selected_one():
-    assert round_cells(["✓", "✗", "●"], 1) == [
-        ("1", "✓", False),
-        ("2", "✗", True),
-        ("3", "●", False),
-    ]
+def test_panel_title_names_the_round_when_there_are_several():
+    assert panel_title("step", 1, 2) == "step - Round 1 of 2"
 
 
-def test_round_cells_of_a_single_round():
-    assert round_cells(["✓"], 0) == [("1", "✓", True)]
-
-
-def test_round_cells_show_a_window_around_the_selected_round_when_there_are_many():
-    marks = ["✓"] * 20
-    cells = round_cells(marks, 10, limit=5)
-    assert cells[0] == ("…", "", False) and cells[-1] == ("…", "", False)
-    assert [c[0] for c in cells[1:-1]] == ["9", "10", "11", "12", "13"]
-    assert cells[3] == ("11", "✓", True)
-
-
-def test_round_cells_window_sticks_to_the_ends():
-    marks = ["✓"] * 20
-    assert [c[0] for c in round_cells(marks, 0, limit=5)] == ["1", "2", "3", "4", "5", "…"]
-    assert [c[0] for c in round_cells(marks, 19, limit=5)] == ["…", "16", "17", "18", "19", "20"]
+def test_panel_title_is_the_node_alone_with_one_round_or_none():
+    assert panel_title("step", 1, 1) == "step"
+    assert panel_title("step", 0, 0) == "step"

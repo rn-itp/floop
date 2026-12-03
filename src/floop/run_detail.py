@@ -1,4 +1,4 @@
-# ABOUTME: The data behind the run screen's tabs and round strip: a node's tabs, rounds, state,
+# ABOUTME: The data behind the run screen's details: a node's tabs, title, execution state,
 # ABOUTME: error, calls, commands, state and files, and incremental readers for logs and traces.
 import json
 from collections import deque
@@ -82,19 +82,9 @@ def execution_state(
     return state
 
 
-ROUND_CELLS = 12
-"""Rounds the run screen's round strip shows at once; past that, a window around the selection."""
-
-
-def round_cells(
-    marks: list[str], selected: int, limit: int = ROUND_CELLS
-) -> list[tuple[str, str, bool]]:
-    """The round strip: (number from 1, mark, selected) per round, `…` for the rounds left out."""
-    start = max(0, min(selected - limit // 2, len(marks) - limit))
-    end = min(len(marks), start + limit)
-    cells = [(str(i + 1), marks[i], i == selected) for i in range(start, end)]
-    gap = ("…", "", False)
-    return ([gap] if start > 0 else []) + cells + ([gap] if end < len(marks) else [])
+def panel_title(node: str, number: int, total: int) -> str:
+    """`step - Round 1 of 2`; the node alone when it has run once or not at all."""
+    return f"{node} - Round {number} of {total}" if total > 1 else node
 
 
 def command_line(c: CommandRow, now: float) -> str:
