@@ -666,7 +666,7 @@ const STEPS = [
   { node: "update_ledger", edge: "review-update_ledger", kind: "step", title: "update_ledger · round 2",
     text: "The verdict is <code>approve</code>, so the loop ends and the flow heads for your gate." },
   { node: "compact", edge: "update_ledger-compact", kind: "step", title: "compact",
-    text: "You may answer hours later, when the prompt cache is cold. If the implementer's session is big (50k+ tokens), it is compacted now, so a reject resumes a smaller session." },
+    text: "You may answer hours later, when the prompt cache is cold. If the implementer's session is big (50k+ tokens), it is compacted now, so a reject resumes a smaller session; its next call gets the full prompt, plan included, not the short follow-up." },
   { node: "render", edge: "compact-render", kind: "step", title: "render",
     text: "Writes the review page for you: the outcome, the tests, the diff stat, the summary, the findings (disputes first) and both agents' assumptions.",
     add: { artifacts: ["artifacts/review-r2.md"] } },
