@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from ..conftest import EXAMPLES, flow_paths_toml
+
 pytestmark = pytest.mark.integration
 
 REPO = Path(__file__).resolve().parents[2]
@@ -31,7 +33,7 @@ def test_without_a_config_it_prints_the_guidance_writes_nothing_and_fails(tmp_pa
 def test_a_valid_config_passes_the_config_check(tmp_path):
     home = tmp_path / "floop-home"
     home.mkdir()
-    (home / "config.toml").write_text(f'flow_paths = ["{(REPO / "flows").as_posix()}"]\n')
+    (home / "config.toml").write_text(flow_paths_toml(EXAMPLES))
     done = setup(home)
     assert f"config: {home / 'config.toml'} is valid" in done.stdout
     assert "smoke check skipped (FLOOP_SETUP_SKIP_SMOKE)" in done.stdout

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ..conftest import REPO
+from ..conftest import EXAMPLES
 from ..explainers import EXAMPLE_FLOWS, EXPLAINERS, html_command_lines
 from ..guides import split_command
 
@@ -16,7 +16,7 @@ def ff_home(tmp_path: Path) -> Path:
     """The shipped flows and the example flows, so `run <flow> --help` works for both."""
     home = tmp_path / "ff-home"
     home.mkdir()
-    paths = ", ".join(f'"{p.as_posix()}"' for p in (REPO / "flows", EXAMPLE_FLOWS))
+    paths = ", ".join(f'"{p.as_posix()}"' for p in (EXAMPLES, EXAMPLE_FLOWS))
     (home / "config.toml").write_text(f"flow_paths = [{paths}]\n")
     return home
 

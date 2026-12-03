@@ -69,7 +69,7 @@ def test_run_without_a_flow():
 
 def test_the_setup_config_example_is_accepted_by_load_config(tmp_path, monkeypatch):
     home = tmp_path / "home"
-    (home / "floop" / "flows").mkdir(parents=True)
+    (home / "floop" / "flows" / "examples").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
     ff_home = tmp_path / "ff-home"
     ff_home.mkdir()

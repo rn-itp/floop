@@ -11,6 +11,15 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
+# The example flows floop ships, and the flows only floop's own tests use.
+EXAMPLES = REPO / "flows" / "examples"
+TEST_FLOWS = REPO / "tests" / "flows"
+
+
+def flow_paths_toml(*paths: Path) -> str:
+    """The `flow_paths = [...]` line of a test config."""
+    return "flow_paths = [" + ", ".join(f'"{p.as_posix()}"' for p in paths) + "]\n"
+
 
 TIERS = ("unit", "integration", "e2e")
 
@@ -37,7 +46,7 @@ def ff_home(tmp_path: Path) -> Path:
     home = tmp_path / "ff-home"
     home.mkdir()
     (home / "config.toml").write_text(
-        f'flow_paths = ["{(REPO / "flows").as_posix()}"]\nopener = "true"\n'
+        flow_paths_toml(EXAMPLES, TEST_FLOWS) + 'opener = "true"\n'
         'model_override = "haiku"\n'
         # implement-review's implementer may run any command; tests run it on local.
         "allow_any_shell_on_local = true\n"

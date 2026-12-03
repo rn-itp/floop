@@ -39,11 +39,16 @@ this file when a decision changes; do not leave stale decisions in place.
 ### Location and discovery
 
 - Flows live in directories listed in `~/.floop/config.toml` (`flow_paths = [...]`), one
-  folder per flow. This repo's `flows/` is the first entry.
+  folder per flow. This repo has two such folders, and the folder says what a flow is:
+  - `flows/examples/`: the flows floop ships (`implement-review`, `toy`). Every user lists it.
+  - `flows/dev/`: the flows for working on floop itself. They do not ship; a floop contributor
+    lists this folder too.
+  - `tests/flows/` holds flows that only floop's own tests use (`toy-agent`, `toy-branches`). No
+    `flow_paths` lists it; the tests write their own config.
 - Layout of a flow folder:
 
   ```
-  flows/implement_review/
+  flows/examples/implement_review/
     flow.py              # build(ctx) -> StateGraph; class Args(BaseModel)
     agents/implementer.toml
     agents/reviewer.toml
@@ -63,7 +68,7 @@ this file when a decision changes; do not leave stale decisions in place.
   `--foo-bar`; a field without a default is required; `Field(description=…)` is the help text.
   Supported types: `str`, `int`, `float`, `bool` (`--x/--no-x`), `Path`, `Literal[…]` (a choice).
   Any other type is an error when the flow is loaded.
-- A flow's name is its folder name with `_` → `-` (`flows/implement_review` →
+- A flow's name is its folder name with `_` → `-` (`flows/examples/implement_review` →
   `implement-review`). The same name in two `flow_paths` is an error naming both folders, not
   "first one wins". A folder without `flow.py` is skipped. Only the flow asked for is imported, so
   a broken flow does not break the others.
@@ -82,11 +87,11 @@ this file when a decision changes; do not leave stale decisions in place.
   `alias`: it is reserved for floop's `--alias` option on every flow, so a flow cannot shadow it
   (`FlowError`: "field 'alias' is reserved by floop"). `detach` is reserved the same way, for
   floop's `--detach` option.
-- `flows/toy_agent/` makes one Haiku call with an output schema (role `echo`), for testing agent
+- `tests/flows/toy_agent/` makes one Haiku call with an output schema (role `echo`), for testing agent
   calls end to end.
-- `flows/toy/` is a flow with only deterministic steps, a loop and one gate, for testing the
+- `flows/examples/toy/` is a flow with only deterministic steps, a loop and one gate, for testing the
   factory without an LLM.
-- `flows/toy_branches/` (for testing, no LLM) has two parallel branches (`left`, `right`) that join,
+- `tests/flows/toy_branches/` (for testing, no LLM) has two parallel branches (`left`, `right`) that join,
   then a `Send` fan-out of one node into `--items` copies (default 3), to test per-task state writes.
 - `docs/examples/flows/` holds the example flows of the new-flow explainer (`hello`,
   `release-notes`), with their own `tests/` next to them, written the way a flow outside this
@@ -511,7 +516,7 @@ result = ctx.agent.run(
 ### Agent profiles (per role)
 
 ```toml
-# flows/implement_review/agents/reviewer.toml
+# flows/examples/implement_review/agents/reviewer.toml
 adapter   = "claude"               # default
 model     = "sonnet"
 isolation = "workspace-readonly"   # a name; ~/.floop maps it to an executor
@@ -721,7 +726,7 @@ class Executor(Protocol):
   flow hash does not cover all of it. A read-write sbx sandbox whose workspace contains any of
   them mounts it read-only at the same path (outermost paths only, after the protected `.git`
   paths, before `mounts_readonly`); they are part of the sandbox name, like `mounts_readonly`.
-  This is what dogfooding needs: the floop repo is a read-write project that holds `flows/`,
+  This is what dogfooding needs: the floop repo is a read-write project that holds `flows/examples/` and `flows/dev/`,
   `src/floop` (installed `--editable`) and `.venv`, while agents work in
   `<project>/.worktrees/<run>`, which is none of these. `local` cannot make anything read-only,
   so it refuses such a workspace (`ExecutorError`: use an sbx isolation profile), like it

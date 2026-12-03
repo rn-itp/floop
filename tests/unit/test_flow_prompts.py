@@ -3,11 +3,11 @@
 import pytest
 
 from floop.agents.profile import render_prompt
-from tests.conftest import REPO
+from tests.conftest import EXAMPLES, REPO, TEST_FLOWS
 
 pytestmark = pytest.mark.unit
 
-PROMPTS = REPO / "flows" / "implement_review" / "prompts"
+PROMPTS = EXAMPLES / "implement_review" / "prompts"
 TASK = ["key", "round", "worktree", "findings", "note", "test_cmd"]
 
 
@@ -35,5 +35,5 @@ def test_release_notes_prompts_render():
 
 
 def test_toy_agent_prompt_renders():
-    text = (REPO / "flows" / "toy_agent" / "prompts" / "echo.md").read_text()
+    text = (TEST_FLOWS / "toy_agent" / "prompts" / "echo.md").read_text()
     assert render_prompt(text, {"word": "w"})

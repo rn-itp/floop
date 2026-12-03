@@ -5,14 +5,14 @@ import re
 import pytest
 
 from floop.agents.profile import render_prompt
-from tests.conftest import REPO
+from tests.conftest import EXAMPLES
 
 from ..flow_support import flow_module
 
 pytestmark = pytest.mark.unit
 
 steps = flow_module("steps")
-PROMPT = (REPO / "flows" / "implement_review" / "prompts" / "reviewer.md").read_text()
+PROMPT = (EXAMPLES / "implement_review" / "prompts" / "reviewer.md").read_text()
 
 
 def test_short_output_is_unchanged():

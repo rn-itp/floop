@@ -66,7 +66,7 @@ The factory reads one file. `FLOOP_HOME` points it at another folder (the config
 
 ```toml
 # Where flows live: absolute, with ~, or relative to the factory home.
-flow_paths = ["~/floop/flows"]
+flow_paths = ["~/floop/flows/examples"]  # a floop contributor adds "~/floop/flows/dev"
 
 # The weakest executor an isolation profile may resolve to: "local" (this machine, no isolation)
 # or "sbx". With "sbx", a profile that says "local" is refused.
@@ -218,7 +218,7 @@ floop list                # the flows, what they do and their arguments
 ```
 
 `just setup` runs `floop list` too, then the `toy` flow when it is on your `flow_paths` (this
-repo's `flows/`): one counting step and a gate, without an LLM or a sandbox. It deletes that run
+repo's `flows/examples/`): one counting step and a gate, without an LLM or a sandbox. It deletes that run
 at once.
 
 Then the demo: a small Java project, copied to its own git repo.

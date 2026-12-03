@@ -6,9 +6,9 @@ import types
 
 from floop.discovery import FLOWS_PACKAGE, load_flow
 
-from .conftest import REPO
+from .conftest import EXAMPLES
 
-FOLDER = REPO / "flows" / "implement_review"
+FOLDER = EXAMPLES / "implement_review"
 PACKAGE = f"{FLOWS_PACKAGE}.{FOLDER.name}"
 
 
