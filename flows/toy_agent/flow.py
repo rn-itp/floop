@@ -30,7 +30,13 @@ class State(TypedDict, total=False):
 def build(ctx: FlowContext) -> StateGraph:
     def ask(state: State) -> State:
         result = ctx.agent.run(
-            "echo", {"word": ctx.args.word}, ctx.args.cwd, Session.new(), Echo, round=1
+            "echo",
+            "prompts/echo.md",
+            {"word": ctx.args.word},
+            ctx.args.cwd,
+            Session.new(),
+            Echo,
+            round=1,
         )
         return {
             "word": result.output.word,

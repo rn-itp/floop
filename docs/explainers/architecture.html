@@ -209,7 +209,7 @@ to its job.</p>
     <ul>
       <li>allowed and denied tools (<code>agents/&lt;role&gt;.toml</code>)</li>
       <li>MCP servers and skills: only the listed ones load</li>
-      <li>the model and the prompt</li>
+      <li>the model (the flow also picks each call's prompt)</li>
       <li>role discipline (the reviewer doesn't edit; the implementer doesn't commit), not security</li>
     </ul>
   </div>
@@ -291,7 +291,7 @@ flow contains can lower isolation.</p>
     <tr><td>Read-only or read-write</td><td><span class="who w-config">config.toml</span></td><td><code>[isolation.&lt;name&gt;] mount</code></td></tr>
     <tr><td>The sandbox image and env variables</td><td><span class="who w-config">config.toml</span></td><td><code>[project."&lt;path&gt;"] template</code>, <code>env</code></td></tr>
     <tr><td>Which isolation profile a role uses</td><td><span class="who w-flow">flow</span></td><td><code>agents/&lt;role&gt;.toml isolation</code> (only a name)</td></tr>
-    <tr><td>Tools, MCP servers, skills, model, prompt</td><td><span class="who w-flow">flow</span></td><td><code>agents/&lt;role&gt;.toml</code>; <code>model_override</code> in config.toml wins</td></tr>
+    <tr><td>Tools, MCP servers, skills, model; the prompt of each call</td><td><span class="who w-flow">flow</span></td><td><code>agents/&lt;role&gt;.toml</code>; <code>model_override</code> in config.toml wins</td></tr>
     <tr><td>Project context: CLAUDE.md, .claude/ skills and settings</td><td><span class="who w-repo">repo</span></td><td>accepted as context; the sandbox bounds what it can do</td></tr>
     <tr><td>Plan, test command, base branch, rounds</td><td><span class="who w-you">you</span></td><td><code>run &lt;flow&gt; --plan … --test-cmd …</code></td></tr>
   </table>
@@ -378,8 +378,8 @@ const LAYERS = {
     "owns everything flow-specific: arguments, gate schema, review page",
     "optional <code>delete(ctx, state)</code> hook for cleanup" ] },
   runner: { title: "ctx.agent", where: "src/floop/agents/", items: [
-    "<code>ctx.agent.run(role, inputs, cwd, session, output_schema)</code>",
-    "the role's profile picks the prompt, model, tools and isolation profile",
+    "<code>ctx.agent.run(role, prompt, inputs, cwd, session, output_schema)</code>",
+    "the flow picks the prompt of each call; the role's profile picks the model, tools and isolation profile",
     "every call names its session: a new one or a resumed one",
     "validates structured output; compacts big sessions when asked" ] },
   exec: { title: "ctx.executor", where: "a deterministic step's handle", items: [

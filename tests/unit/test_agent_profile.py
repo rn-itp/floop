@@ -8,7 +8,7 @@ from floop.agents.profile import ProfileError, load_profile, render_prompt
 
 pytestmark = pytest.mark.unit
 
-MINIMAL = 'prompt = "prompts/echo.md"\nmodel = "haiku"\nisolation = "rw"\n'
+MINIMAL = 'model = "haiku"\nisolation = "rw"\n'
 
 
 def flow_dir(tmp_path: Path, profile: str, role: str = "echo") -> Path:
@@ -66,18 +66,12 @@ def test_unknown_nested_key_refused(tmp_path):
 
 def test_missing_required_key_refused(tmp_path):
     with pytest.raises(ProfileError, match="isolation"):
-        load_profile(flow_dir(tmp_path, 'prompt = "prompts/echo.md"\nmodel = "haiku"\n'), "echo")
+        load_profile(flow_dir(tmp_path, 'model = "haiku"\n'), "echo")
 
 
 def test_invalid_toml_refused(tmp_path):
     with pytest.raises(ProfileError, match="echo.toml"):
-        load_profile(flow_dir(tmp_path, "prompt = "), "echo")
-
-
-def test_missing_prompt_file_refused(tmp_path):
-    text = MINIMAL.replace("prompts/echo.md", "prompts/nope.md")
-    with pytest.raises(ProfileError, match="nope.md"):
-        load_profile(flow_dir(tmp_path, text), "echo")
+        load_profile(flow_dir(tmp_path, "model = "), "echo")
 
 
 def test_skill_dir_without_skill_md_refused(tmp_path):
@@ -125,15 +119,6 @@ def test_render_prompt_unused_input_refused():
         render_prompt("Say $word.", {"word": "a", "wrd": "b"})
 
 
-@pytest.mark.parametrize("prompt", ["/etc/hosts", "../outside.md", "prompts/../../outside.md"])
-def test_prompt_outside_flow_folder_refused(tmp_path, prompt):
-    folder = tmp_path / "flow"
-    (tmp_path / "outside.md").write_text("x")
-    text = MINIMAL.replace("prompts/echo.md", prompt)
-    with pytest.raises(ProfileError, match="outside the flow folder"):
-        load_profile(flow_dir(folder, text), "echo")
-
-
 @pytest.mark.parametrize(
     "field", ['[claude]\nsettings = "../s.json"\n', '[skills]\ndirs = ["../sk"]\n']
 )
@@ -151,35 +136,14 @@ def test_render_prompt_bare_dollar_is_a_profile_error():
         render_prompt("Costs $5, run $(git status).", {})
 
 
-def test_resume_and_compact_prompts_default_empty_and_load(tmp_path):
-    assert load_profile(flow_dir(tmp_path, MINIMAL), "echo").resume_prompt == ""
-    (tmp_path / "prompts" / "r.md").write_text("again")
-    (tmp_path / "prompts" / "c.md").write_text("after")
-    text = MINIMAL + 'resume_prompt = "prompts/r.md"\ncompact_prompt = "prompts/c.md"\n'
-    profile = load_profile(flow_dir(tmp_path, text), "echo")
-    assert (profile.resume_prompt, profile.compact_prompt) == ("prompts/r.md", "prompts/c.md")
+@pytest.mark.parametrize("key", ["prompt", "resume_prompt", "compact_prompt"])
+def test_prompt_keys_are_refused_naming_the_key(tmp_path, key):
+    with pytest.raises(ProfileError, match=key):
+        load_profile(flow_dir(tmp_path, MINIMAL + f'{key} = "prompts/echo.md"\n'), "echo")
 
 
-@pytest.mark.parametrize("key", ["resume_prompt", "compact_prompt"])
-def test_follow_up_prompt_files_must_exist_and_stay_inside(tmp_path, key):
-    extra = 'resume_prompt = "prompts/r.md"\n' if key == "compact_prompt" else ""
-    (tmp_path / "prompts").mkdir(exist_ok=True)
-    (tmp_path / "prompts" / "r.md").write_text("x")
-    with pytest.raises(ProfileError, match=f"{key} file prompts/nope.md does not exist"):
-        load_profile(flow_dir(tmp_path, MINIMAL + extra + f'{key} = "prompts/nope.md"\n'), "echo")
-    with pytest.raises(ProfileError, match="outside the flow folder"):
-        load_profile(flow_dir(tmp_path, MINIMAL + extra + f'{key} = "../x.md"\n'), "echo")
-
-
-def test_compact_prompt_without_resume_prompt_refused(tmp_path):
-    (tmp_path / "prompts").mkdir(exist_ok=True)
-    (tmp_path / "prompts" / "c.md").write_text("after")
-    text = MINIMAL + 'compact_prompt = "prompts/c.md"\n'
-    with pytest.raises(ProfileError, match="compact_prompt needs resume_prompt"):
-        load_profile(flow_dir(tmp_path, text), "echo")
-
-
-def test_render_prompt_allow_unused():
-    assert render_prompt("Say $word.", {"word": "a", "extra": "b"}, allow_unused=True) == "Say a."
+def test_render_prompt_is_strict_about_unused_inputs():
+    with pytest.raises(ProfileError, match="not used by the prompt: extra"):
+        render_prompt("Say $word.", {"word": "a", "extra": "b"})
     with pytest.raises(ProfileError, match="not given"):
-        render_prompt("Say $word.", {}, allow_unused=True)
+        render_prompt("Say $word.", {})

@@ -114,17 +114,25 @@ def build(ctx: FlowContext) -> StateGraph:
         round_ = state["round"] + 1
         session_id = state["implementer_session"]
         open_findings = ledger_rules.open_findings(state["ledger"])
+        inputs = {
+            "key": args.key,
+            "round": str(round_),
+            "worktree": state["worktree"],
+            "findings": json.dumps(open_findings, indent=2) if open_findings else "None.",
+            "note": state["note"] or "None.",
+            "test_cmd": args.test_cmd,
+        }
+        # The first call and the first after a compact carry the whole task; the others a short
+        # follow-up (the resumed session still has the task and the plan).
+        if session_id is None or ctx.agent.was_compacted(session_id):
+            prompt = "prompts/implementer.md"
+            inputs["plan"] = read(state["plan"])
+        else:
+            prompt = "prompts/implementer_resume.md"
         result = ctx.agent.run(
             "implementer",
-            {
-                "key": args.key,
-                "round": str(round_),
-                "worktree": state["worktree"],
-                "plan": read(state["plan"]),
-                "findings": json.dumps(open_findings, indent=2) if open_findings else "None.",
-                "note": state["note"] or "None.",
-                "test_cmd": args.test_cmd,
-            },
+            prompt,
+            inputs,
             Path(state["worktree"]),
             Session.new() if session_id is None else Session.resume(session_id),
             ImplementerOutput,
@@ -179,6 +187,7 @@ def build(ctx: FlowContext) -> StateGraph:
         tests = steps.test_excerpt(read(state["test_artifact"]), TEST_LIMIT)
         result = ctx.agent.run(
             "reviewer",
+            "prompts/reviewer.md",
             {
                 "key": args.key,
                 "round": str(state["round"]),

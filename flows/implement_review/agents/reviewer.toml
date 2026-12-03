@@ -1,4 +1,3 @@
-prompt    = "prompts/reviewer.md"
 model     = "sonnet"
 isolation = "workspace-readonly"
 
