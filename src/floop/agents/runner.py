@@ -261,15 +261,11 @@ class AgentRunner:
                 )
             rel, short = profile.resume_prompt, True
             with self._db() as conn:
-                if db.last_call_kind(conn, self.run_id, session.id) == "compact":
-                    rel, short = (
-                        (profile.compact_prompt, True)
-                        if profile.compact_prompt
-                        else (
-                            profile.prompt,
-                            False,
-                        )
-                    )
+                after_compact = db.last_call_kind(conn, self.run_id, session.id) == "compact"
+            if after_compact and profile.compact_prompt:
+                rel = profile.compact_prompt
+            elif after_compact:
+                rel, short = profile.prompt, False
         try:
             return render_prompt((self.flow_dir / rel).read_text(), inputs, allow_unused=short)
         except ProfileError as exc:
