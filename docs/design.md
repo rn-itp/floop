@@ -93,6 +93,16 @@ this file when a decision changes; do not leave stale decisions in place.
   factory without an LLM.
 - `tests/flows/toy_branches/` (for testing, no LLM) has two parallel branches (`left`, `right`) that join,
   then a `Send` fan-out of one node into `--items` copies (default 3), to test per-task state writes.
+- `flows/dev/floop_dev/` (`floop-dev`) works on a floop GitHub issue: `--issue N` (the alias and
+  key are `floop-<N>`), optional `--description` (text or `@file`). It reads the issue with `gh`,
+  a planner writes a vplan page (`vplan check` errors go back to it twice), a plan reviewer (Opus)
+  can send the plan back twice, then a human gate (approve / iterate / abort). Then the
+  implement/review loop of implement-review, copied, with a reviewer that has a shell in its
+  read-only sandbox, and a second human gate. On approve it squashes the rounds into one commit
+  `floop-<N>: <issue title>`, pushes with `host_push`, opens a draft PR against `--base` whose
+  body is the plan summary and `Closes #N` (a rerun finds the open PR instead of opening a
+  second), and removes the worktree. No e2e test: the GitHub end would need a real issue and PR;
+  unit and integration tests cover the rest.
 - `docs/examples/flows/` holds the example flows of the new-flow explainer (`hello`,
   `release-notes`), with their own `tests/` next to them, written the way a flow outside this
   repo is tested. A unit test checks that the code the explainer shows matches these files; the

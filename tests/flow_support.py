@@ -1,18 +1,18 @@
-# ABOUTME: Imports modules of the implement-review flow for its tests, as submodules of the
-# ABOUTME: flow's package (`floop_flows.implement_review`), loaded by the factory's load_flow.
+# ABOUTME: Imports modules of a flow in this repo (implement-review, floop-dev) for its tests, as
+# ABOUTME: submodules of the flow's package (`floop_flows.<folder>`), loaded by load_flow.
 import importlib
 import sys
 import types
 
 from floop.discovery import FLOWS_PACKAGE, load_flow
 
-from .conftest import EXAMPLES
+from .conftest import DEV, EXAMPLES
 
-FOLDER = EXAMPLES / "implement_review"
-PACKAGE = f"{FLOWS_PACKAGE}.{FOLDER.name}"
+FOLDERS = {"implement_review": EXAMPLES / "implement_review", "floop_dev": DEV / "floop_dev"}
 
 
-def flow_module(name: str) -> types.ModuleType:
-    if PACKAGE not in sys.modules:
-        load_flow("implement-review", FOLDER)
-    return importlib.import_module(f"{PACKAGE}.{name}")
+def flow_module(name: str, flow: str = "implement_review") -> types.ModuleType:
+    package = f"{FLOWS_PACKAGE}.{flow}"
+    if package not in sys.modules:
+        load_flow(flow.replace("_", "-"), FOLDERS[flow])
+    return importlib.import_module(f"{package}.{name}")

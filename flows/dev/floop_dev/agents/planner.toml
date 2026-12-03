@@ -1,0 +1,12 @@
+model         = "sonnet"
+isolation     = "workspace-readonly"
+
+[tools]
+# A shell to search the code (grep, rg, find, git log …): agents write compound commands that
+# prefix rules refuse. Safe only because this role's sandbox mounts everything read-only.
+allow = ["Read", "Bash", "Skill"]
+deny  = ["Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"]
+
+[skills]
+# How to write the plan page (a copy of the visual-plan skill; vplan itself runs on the host).
+dirs = ["skills/visual-plan"]

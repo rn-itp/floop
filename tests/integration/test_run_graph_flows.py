@@ -9,12 +9,17 @@ from floop.context import FlowContext
 from floop.discovery import load_flow
 from floop.run_graph import flow_graph, highlight, layout
 
-from ..conftest import EXAMPLES, TEST_FLOWS
+from ..conftest import DEV, EXAMPLES, TEST_FLOWS
 
 pytestmark = pytest.mark.integration
 
-FLOWS = ["toy", "toy_branches", "implement_review"]
-FOLDERS = {"toy": EXAMPLES, "toy_branches": TEST_FLOWS, "implement_review": EXAMPLES}
+FLOWS = ["toy", "toy_branches", "implement_review", "floop_dev"]
+FOLDERS = {
+    "toy": EXAMPLES,
+    "toy_branches": TEST_FLOWS,
+    "implement_review": EXAMPLES,
+    "floop_dev": DEV,
+}
 
 
 def lines_of(name):

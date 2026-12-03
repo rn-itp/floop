@@ -11,8 +11,10 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-# The example flows floop ships, and the flows only floop's own tests use.
+# The example flows floop ships, floop's own working flows, and the flows only floop's own
+# tests use.
 EXAMPLES = REPO / "flows" / "examples"
+DEV = REPO / "flows" / "dev"
 TEST_FLOWS = REPO / "tests" / "flows"
 
 
