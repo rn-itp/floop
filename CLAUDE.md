@@ -30,6 +30,7 @@ improvements there (generic wording; no project or client names).
 ## Commands
 
 - `uv sync`: install (Python 3.12, pinned deps from `uv.lock`)
+- `just setup`, then `just setup-dev`: check the setup for working on floop with the floop-dev flow
 - `just test-unit`, `just test-integration`, `just e2e`, `just test` (all)
 - `just e2e-tests`: the slow Haiku e2e tests and the sbx tests (~3 min; not part of `just test`)
 - `just sbx-template java`: build the Java sbx template (JDK 25, Maven) the demo e2e uses
@@ -42,9 +43,13 @@ improvements there (generic wording; no project or client names).
 
 ## Runs on floop itself
 
-- Every run key starts with `floop-`: `--key floop-<issue number>` for work on a GitHub issue
-  (`floop-2`), else `--key floop-<short-name>` (`floop-uv-cache`). implement-review uses the key
-  as the run's alias, branch name and commit prefix.
+- Work on a GitHub issue with `floop run floop-dev --issue <N>` (optionally `--description
+  @notes.md`): it plans, reviews, implements and opens a draft PR. The run is `floop-<N>`.
+  `just setup-dev` checks what it needs (`flows/dev` on `flow_paths`, `gh` and `git` in
+  `host_tools`; `vplan` is optional, for the rendered plan page).
+- Every other run key starts with `floop-` too: implement-review with `--key floop-<short-name>`
+  (`floop-uv-cache`). implement-review uses the key as the run's alias, branch name and commit
+  prefix.
 - Start, resume and answer these runs with the installed `floop`, not `uv run floop`: the two
   run from different Python environments and pick different sandboxes (#36).
 

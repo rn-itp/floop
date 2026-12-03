@@ -27,6 +27,11 @@ missing it prints [`setup-agent.md`](setup-agent.md), a guide for you or your co
 it with you, and stops. With a valid file it runs `floop list` and a short toy run (see "Check
 that it works"). `FLOOP_SETUP_SKIP_SMOKE=1 just setup` skips that last part.
 
+To work on floop itself with the `floop-dev` flow, run `just setup-dev` after it. It checks that
+`flows/dev` is on `flow_paths`, that `gh` and `git` are in `host_tools` (`vplan` is optional), the
+sbx template of the floop repo, the `gh` login and the installed `floop`, and prints a fix for
+each gap. Like `just setup`, it never writes the config and installs nothing.
+
 An editable install follows the repo, so code changes apply at once. Reinstall after dependency
 changes (`uv tool install --editable . --reinstall`). Without it, use `uv run floop …` from
 the repo.
