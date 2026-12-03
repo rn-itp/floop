@@ -316,6 +316,12 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   waiting, `✗` failed or killed; past 8, a count and the last 6), `gate` on a node that waited,
   the elapsed time on a running one; nodes the run has not reached are dim. A `◆ run` entry comes first. The cursor starts on the
   running node, the open gate, the failed node, or the last one.
+- Focus: the left pane (graph or timeline) has it when the screen opens, with its border in the
+  focus colour: `↑`/`↓` pick a node, `←` does nothing, `→` or `enter` move the focus to the
+  details on the right (their border takes the focus colour). There `↑`/`↓` scroll, `←`/`→` pick
+  the tab (no wrap: `←` on the first tab gives the focus back to the left pane, `→` on the last
+  does nothing), `enter` expands the commands and `esc` gives the focus back; `esc` on the left
+  pane leaves the screen. The other keys work from either side.
 - `t` flips the left pane between the graph list and the timeline: one line per execution in run
   order (`run_graph.timeline`: node, round, mark, duration; a gate's wait and its answer are one
   line), ending, while the run runs or waits, with a `next: a` line per current node (several
@@ -327,8 +333,8 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   paths while it waits, else what the answering execution wrote), `trace` first for a node with
   agent calls (each call's stream-json transcript, formatted like `show --call`, under a
   `── call NNN` line), then `commands` (the execution's commands as in `show`, joined on the task
-  id, and the agent's Bash commands from its trace as `agent $ …`; `enter` adds the last 200
-  lines of each command's log), `state` (what the execution wrote, `node_writes`) and `files`
+  id, and the agent's Bash commands from its trace as `agent $ …`; `enter` in the details adds
+  the last 200 lines of each command's log), `state` (what the execution wrote, `node_writes`) and `files`
   (strings in what it wrote that name a file in the run folder, with sizes). `◆ run` has `log`
   (`run.log`), `files` (everything under `artifacts/`) and `state` (the latest checkpoint). The
   execution that failed starts with the run's error. `[`/`]` pick the round (an execution: a task
@@ -336,9 +342,10 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
 - Both screens' key lines list only the keys that apply: the overview's follow the selected
   row's status (`a` waiting, `r resume` failed or dead, `r wake` asleep, `d` not running, `w` when
   a run waits, `Z` when one runs, `W` when one is asleep), the run
-  screen's also the node (`[ ] round` with more than one round, `enter expand` on a commands tab
-  with a command log, `g` when the flow loads). Razvan: `←`/`→` for tabs (most nodes have one
-  round), and no key shown that does nothing.
+  screen's also the node and the focus (`↑/↓ node  → details` on the left pane, `↑/↓ scroll
+  ←/→ tab  esc graph` in the details; `[ ] round` with more than one round, `enter expand` on a
+  commands tab with a command log while the details have the focus, `g` when the flow loads).
+  Razvan: `←`/`→` for tabs (most nodes have one round), and no key shown that does nothing.
 - The panel is a `Log` (capped at 5000 lines) updated every second with only the lines that are
   new; it follows the end unless scrolled up. Logs and traces are read incrementally
   (`run_detail.Tail`), and a log or trace keeps only its last 5000 lines in memory. A tab's lines
