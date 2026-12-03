@@ -1,20 +1,29 @@
 # ABOUTME: Integration tests for the floop-dev deterministic steps on a real temp git repo
 # ABOUTME: through the local executor: worktree, tests, per-round commits, diff and cleanup.
 import subprocess
+import time
+from typing import TypedDict
 
 import pytest
+from langgraph.graph import END, START, StateGraph
 
 from floop import db
+from floop.agents.runner import AgentRunner, Session
 from floop.command_log import CommandLog
-from floop.config import Config
+from floop.config import Config, load_config
+from floop.context import FlowContext
+from floop.discovery import load_flow
 from floop.executor import ExecutorTimeout, LocalExecutor
 from floop.git import run_git
 
+from ..conftest import DEV
 from ..flow_support import flow_module
 
 pytestmark = pytest.mark.integration
 
 steps = flow_module("steps", "floop_dev")
+github = flow_module("github", "floop_dev")
+schemas = flow_module("schemas", "floop_dev")
 EX = LocalExecutor()
 
 
@@ -245,3 +254,65 @@ def test_squash_without_changes_is_refused(project):
     base = steps.create_worktree(EX, project, worktree, "floop/floop-7-x", "main")
     with pytest.raises(steps.WorktreeError, match="nothing to open a pull request for"):
         steps.squash(EX, worktree, base, "floop-7: Fix the thing\n\nWhy.\n")
+
+
+PR_DATA = """# Fix the thing
+
+## Plan summary
+
+The cache key ignores the model name, so two models share an entry.
+
+## Unresolved findings
+
+- F7 [open, blocking] The key is not tested for an empty model name.
+"""
+
+
+class Box(TypedDict, total=False):
+    done: bool
+
+
+def test_pr_writer_writes_a_description_from_the_data(ff_home, tmp_path):
+    config_file = ff_home / "config.toml"
+    config_file.write_text(config_file.read_text().replace('model_override = "haiku"\n', ""))
+    run_dir = ff_home / "runs" / "pr-1"
+    run_dir.mkdir(parents=True)
+    conn = db.open_db(ff_home / "factory.db")
+    now = time.time()
+    db.create_run(
+        conn, db.RunRow("pr-1", "t", tmp_path, "h", "{}", "running", None, None, now, now, None)
+    )
+    work = tmp_path / "work"
+    work.mkdir()
+    runner = AgentRunner(load_config(ff_home), "pr-1", run_dir, DEV / "floop_dev")
+    box = {}
+
+    def write(state: Box) -> Box:
+        box["result"] = runner.run(
+            "pr_writer",
+            "prompts/pr_writer.md",
+            {"data": PR_DATA},
+            work,
+            Session.new(),
+            schemas.PrDescription,
+            round=1,
+        )
+        return {"done": True}
+
+    graph = StateGraph(Box)
+    graph.add_node("pr_write", write)
+    graph.add_edge(START, "pr_write")
+    graph.add_edge("pr_write", END)
+    graph.compile().invoke({})
+    description = box["result"].output.description
+    assert description.strip()
+    assert "Closes" not in description
+    assert "F7" in description  # the agent saw the data
+    assert github.pr_body(description, 39).endswith("\n\nCloses #39\n")
+
+
+def test_pr_nodes_run_between_push_and_cleanup():
+    graph = load_flow("floop-dev", DEV / "floop_dev").build(FlowContext(None, None, None))
+    edges = {(e.source, e.target) for e in graph.compile().get_graph().edges}
+    chain = ["push", "pr_write", "open_pr", "comment_issue", "cleanup"]
+    assert all(pair in edges for pair in zip(chain, chain[1:], strict=False))

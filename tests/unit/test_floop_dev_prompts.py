@@ -37,7 +37,16 @@ def test_reviewer_prompt_renders():
     assert "<diff>" in fill("reviewer.md", names)
 
 
-@pytest.mark.parametrize("role", ["planner", "plan_reviewer", "implementer", "reviewer"])
+def test_pr_writer_prompt_renders_and_the_role_has_no_tools():
+    assert "<data>" in fill("pr_writer.md", ["data"])
+    profile = load_profile(FLOW, "pr_writer")
+    assert profile.model == "haiku"
+    assert profile.tools.allow == []
+
+
+@pytest.mark.parametrize(
+    "role", ["planner", "plan_reviewer", "implementer", "reviewer", "pr_writer"]
+)
 def test_profiles_load(role):
     assert load_profile(FLOW, role)
 

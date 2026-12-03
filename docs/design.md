@@ -99,9 +99,14 @@ this file when a decision changes; do not leave stale decisions in place.
   can send the plan back twice, then a human gate (approve / iterate / abort). Then the
   implement/review loop of implement-review, copied, with a reviewer that has a shell in its
   read-only sandbox, and a second human gate. On approve it squashes the rounds into one commit
-  `floop-<N>: <issue title>`, pushes with `host_push`, opens a draft PR against `--base` whose
-  body is the plan summary and `Closes #N` (a rerun finds the open PR instead of opening a
-  second), and removes the worktree. No e2e test: the GitHub end would need a real issue and PR;
+  `floop-<N>: <issue title>`, pushes with `host_push`, opens a draft PR against `--base`, and removes the worktree. The PR body is written in two
+  nodes: `pr_write` builds the facts (plan summary, what changed, outcome, finding counts,
+  unresolved findings, assumptions, diff stat) as the artifact `pr-data.md`, and the role
+  `pr_writer` (Haiku, no tools; it gets the data as a prompt input, as it cannot read artifacts)
+  writes the description, stored as `pr-description.md`. `open_pr` makes the body: that
+  description, then `Closes #N` added by code as the last line (a rerun finds the open PR instead
+  of opening a second). `comment_issue` then posts one comment with the PR link on the issue,
+  skipped when the link is already in a comment. No e2e test: the GitHub end would need a real issue and PR;
   unit and integration tests cover the rest.
 - `docs/examples/flows/` holds the example flows of the new-flow explainer (`hello`,
   `release-notes`), with their own `tests/` next to them, written the way a flow outside this

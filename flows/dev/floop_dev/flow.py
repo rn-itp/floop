@@ -16,7 +16,13 @@ from floop.git import host_push, run_git
 from . import github, naming, routes, steps
 from . import ledger as ledger_rules
 from .render import render_plan_review, render_review
-from .schemas import ImplementerOutput, PlannerOutput, PlanReviewOutput, ReviewerOutput
+from .schemas import (
+    ImplementerOutput,
+    PlannerOutput,
+    PlanReviewOutput,
+    PrDescription,
+    ReviewerOutput,
+)
 
 READWRITE = "workspace-readwrite"
 DIFF_LIMIT = 60_000
@@ -92,7 +98,10 @@ class State(TypedDict, total=False):
     review: str
     decision: str
     squashed: str
+    pr_data: str
+    pr_description: str
     pr_url: str
+    commented: bool
     worktree_removed: bool
 
 
@@ -423,17 +432,46 @@ def build(ctx: FlowContext) -> StateGraph:
             raise RuntimeError(f"git push failed ({done.returncode}): {done.stderr.strip()}")
         return {}
 
+    def pr_write(state: State) -> State:
+        # Its own node, before open_pr: a crash after the agent call reruns only this node, and
+        # the factory reuses the finished agent call of the same node and round, so the agent is
+        # not paid for twice. A crash in open_pr then never runs the agent again.
+        rel = ctx.write_artifact("pr-data.md", github.pr_data(state))
+        # The agent cannot read artifacts (they live outside the project mount): it gets the text.
+        result = ctx.agent.run(
+            "pr_writer",
+            "prompts/pr_writer.md",
+            {"data": read(rel)},
+            Path(state["worktree"]),
+            Session.new(),
+            PrDescription,
+            round=state["round"],
+            workspace=Path(state["project"]),
+        )
+        return {
+            "pr_data": rel,
+            "pr_description": ctx.write_artifact("pr-description.md", result.output.description),
+        }
+
     def open_pr(state: State) -> State:
-        # A rerun (a crash after `gh pr create`) finds the PR instead of opening a second one.
+        # A crash after `gh pr create` reruns only this node (pr_write is done): it finds the open
+        # PR instead of opening a second one.
         url = github.existing_pr_url(host(github.list_argv(state["branch"])))
         if url is None:
             out = host(
                 github.create_argv(args.base, state["branch"], state["issue_title"]),
-                stdin=github.pr_body(state["plan"]["summary"], args.issue),
+                stdin=github.pr_body(read(state["pr_description"]), args.issue),
             )
             url = out.strip().splitlines()[-1]
         ctx.write_artifact("pull-request.md", f"{url}\n")
         return {"pr_url": url}
+
+    def comment_issue(state: State) -> State:
+        # A crash after the post reruns this node: the PR URL is then in the comments, so skip.
+        view = host(github.issue_view_argv(args.issue))
+        if not github.already_commented(view, state["pr_url"]):
+            host(github.comment_argv(args.issue), stdin=github.comment_text(state["pr_url"]))
+        return {"commented": True}
 
     def cleanup(state: State) -> State:
         """The PR is open: drop the worktree, keep the branch. A worktree with changes stays."""
@@ -463,7 +501,9 @@ def build(ctx: FlowContext) -> StateGraph:
         ("human_check", human_check),
         ("finish", finish),
         ("push", push),
+        ("pr_write", pr_write),
         ("open_pr", open_pr),
+        ("comment_issue", comment_issue),
         ("cleanup", cleanup),
     ]:
         graph.add_node(name, node)
@@ -491,8 +531,10 @@ def build(ctx: FlowContext) -> StateGraph:
     graph.add_edge("render", "human_check")
     graph.add_conditional_edges("human_check", routes.after_human, ["implement", "finish", END])
     graph.add_edge("finish", "push")
-    graph.add_edge("push", "open_pr")
-    graph.add_edge("open_pr", "cleanup")
+    graph.add_edge("push", "pr_write")
+    graph.add_edge("pr_write", "open_pr")
+    graph.add_edge("open_pr", "comment_issue")
+    graph.add_edge("comment_issue", "cleanup")
     graph.add_edge("cleanup", END)
     return graph
 
