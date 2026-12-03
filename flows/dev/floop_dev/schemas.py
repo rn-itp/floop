@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 class PlannerOutput(BaseModel):
     title: str = Field(description="Short title of the change, e.g. the issue title")
     summary: str = Field(
-        description="What changes and why, in two to four sentences; it opens the PR body"
+        description=(
+            "What changes and why, in two to four sentences; it is the plan's part of the PR data"
+        )
     )
     plan_mdx: str = Field(description="The whole plan as MDX, shown at the plan gate")
     assumptions: list[str] = Field(default_factory=list)
@@ -63,3 +65,7 @@ class ReviewerOutput(BaseModel):
     )
     ledger_updates: list[LedgerUpdate] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
+
+
+class PrDescription(BaseModel):
+    description: str = Field(description="The PR description in Markdown, without `Closes`")

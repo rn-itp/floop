@@ -1,0 +1,7 @@
+# Haiku, no tools: it only turns the PR data it is given into a short text.
+model     = "haiku"
+isolation = "workspace-readonly"
+
+[tools]
+allow = []
+deny  = ["Read", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"]

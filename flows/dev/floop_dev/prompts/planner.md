@@ -23,7 +23,7 @@ Plan the smallest change that closes the issue. Name the files it changes, the t
 level, and the design.md and docs updates. Put what you do not know as questions, not guesses.
 
 Reply with the structured output: a short `title`, a `summary` (what changes and why, two to four
-sentences; it opens the pull request), the whole plan as MDX in `plan_mdx`, and your
+sentences; it is the plan's part of the PR data), the whole plan as MDX in `plan_mdx`, and your
 `assumptions`.
 
 ## The plan page (`plan_mdx`)
