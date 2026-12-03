@@ -1,6 +1,7 @@
-prompt    = "prompts/implementer.md"
-model     = "sonnet"
-isolation = "workspace-readwrite"
+prompt        = "prompts/implementer.md"
+resume_prompt = "prompts/implementer_resume.md"
+model         = "sonnet"
+isolation     = "workspace-readwrite"
 
 [tools]
 # Any shell command: the sandbox is the boundary (refused on `local` unless config.toml sets

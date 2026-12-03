@@ -601,6 +601,16 @@ def session_context_tokens(conn: sqlite3.Connection, run_id: str, session_id: st
     return row[0] if row else None
 
 
+def last_call_kind(conn: sqlite3.Connection, run_id: str, session_id: str) -> str | None:
+    """The kind (`call` or `compact`) of the session's latest finished call, if any."""
+    row = conn.execute(
+        "SELECT kind FROM calls WHERE run_id = ? AND session_id = ? AND status = 'done' "
+        "ORDER BY seq DESC LIMIT 1",
+        (run_id, session_id),
+    ).fetchone()
+    return row[0] if row else None
+
+
 def get_call(conn: sqlite3.Connection, run_id: str, seq: int) -> CallRow | None:
     row = conn.execute(
         f"SELECT {_CALL_COLUMNS} FROM calls WHERE run_id = ? AND seq = ?", (run_id, seq)

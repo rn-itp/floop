@@ -467,6 +467,13 @@ result = ctx.agent.run(
 - The prompt is the profile's prompt file rendered with `string.Template` (`$name`, `${name}`,
   `$$` for a literal `$`). A missing input, an unused input and a bare `$` (`$5`, `$(cmd)`) are
   all errors naming the prompt file, so typos fail loud. Inputs are strings.
+- Which template a call renders depends on its session. `Session.new()`: `prompt`. `Session.resume(id)`:
+  the profile's `resume_prompt` (a short follow-up; inputs it does not use are allowed). A role
+  without `resume_prompt` cannot be resumed: a `ProfileError` naming the profile, before any agent
+  starts. The first resumed call after a compact (the session's last finished call has
+  `kind = compact`) renders `compact_prompt` if the profile has one (unused inputs allowed), else
+  the full `prompt` (every input used), so flows pass the full inputs on every call. The runner's
+  own resumes (interrupted call, schema retry) are unchanged.
 - `round` means nothing to the factory; it only labels the row and the file name.
 
 - `output_schema` is optional. When given, the output is validated; on failure the adapter resumes
@@ -519,7 +526,8 @@ extra_args = []
 
 - The profile is a strict pydantic model: an unknown key anywhere (a typo such as `[tols]`) is
   an error, not ignored. `prompt`, `model` and `isolation` are required; paths are relative to the
-  flow folder. `claude.settings` is a JSON file; `claude.permission_mode` defaults to `dontAsk`.
+  flow folder. Optional `resume_prompt` and `compact_prompt` (flow-folder paths, same checks as
+  `prompt`; `compact_prompt` without `resume_prompt` is an error). `claude.settings` is a JSON file; `claude.permission_mode` defaults to `dontAsk`.
 - Claude mapping (spikes 1–10):
   - Always: `-p --output-format stream-json --verbose --model <m> --permission-mode <mode>`,
     stderr captured separately (the CLI prints warnings there, e.g. login expiry). The prompt goes

@@ -149,3 +149,37 @@ def test_settings_and_skills_outside_flow_folder_refused(tmp_path, field):
 def test_render_prompt_bare_dollar_is_a_profile_error():
     with pytest.raises(ProfileError, match=r"\$\$"):
         render_prompt("Costs $5, run $(git status).", {})
+
+
+def test_resume_and_compact_prompts_default_empty_and_load(tmp_path):
+    assert load_profile(flow_dir(tmp_path, MINIMAL), "echo").resume_prompt == ""
+    (tmp_path / "prompts" / "r.md").write_text("again")
+    (tmp_path / "prompts" / "c.md").write_text("after")
+    text = MINIMAL + 'resume_prompt = "prompts/r.md"\ncompact_prompt = "prompts/c.md"\n'
+    profile = load_profile(flow_dir(tmp_path, text), "echo")
+    assert (profile.resume_prompt, profile.compact_prompt) == ("prompts/r.md", "prompts/c.md")
+
+
+@pytest.mark.parametrize("key", ["resume_prompt", "compact_prompt"])
+def test_follow_up_prompt_files_must_exist_and_stay_inside(tmp_path, key):
+    extra = 'resume_prompt = "prompts/r.md"\n' if key == "compact_prompt" else ""
+    (tmp_path / "prompts").mkdir(exist_ok=True)
+    (tmp_path / "prompts" / "r.md").write_text("x")
+    with pytest.raises(ProfileError, match=f"{key} file prompts/nope.md does not exist"):
+        load_profile(flow_dir(tmp_path, MINIMAL + extra + f'{key} = "prompts/nope.md"\n'), "echo")
+    with pytest.raises(ProfileError, match="outside the flow folder"):
+        load_profile(flow_dir(tmp_path, MINIMAL + extra + f'{key} = "../x.md"\n'), "echo")
+
+
+def test_compact_prompt_without_resume_prompt_refused(tmp_path):
+    (tmp_path / "prompts").mkdir(exist_ok=True)
+    (tmp_path / "prompts" / "c.md").write_text("after")
+    text = MINIMAL + 'compact_prompt = "prompts/c.md"\n'
+    with pytest.raises(ProfileError, match="compact_prompt needs resume_prompt"):
+        load_profile(flow_dir(tmp_path, text), "echo")
+
+
+def test_render_prompt_allow_unused():
+    assert render_prompt("Say $word.", {"word": "a", "extra": "b"}, allow_unused=True) == "Say a."
+    with pytest.raises(ProfileError, match="not given"):
+        render_prompt("Say $word.", {}, allow_unused=True)

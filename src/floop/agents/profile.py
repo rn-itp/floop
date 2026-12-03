@@ -39,6 +39,8 @@ class ClaudeOptions(_Strict):
 class Profile(_Strict):
     adapter: str = "claude"
     prompt: str
+    resume_prompt: str = ""
+    compact_prompt: str = ""
     model: str
     isolation: str
     tools: Tools = Field(default_factory=Tools)
@@ -63,11 +65,22 @@ def load_profile(flow_dir: Path, role: str) -> Profile:
         raise ProfileError(f"{path} is invalid:\n{exc}") from exc
     # Files a profile names are read on the host and handed to the agent, so they must stay
     # inside the flow folder (no absolute paths, no `..` out of it).
-    for rel in [profile.prompt, profile.claude.settings, *profile.skills.dirs]:
+    named = [profile.prompt, profile.resume_prompt, profile.compact_prompt]
+    for rel in [*named, profile.claude.settings, *profile.skills.dirs]:
         if rel and not (flow_dir / rel).resolve().is_relative_to(flow_dir.resolve()):
             raise ProfileError(f"{path}: {rel} is outside the flow folder")
-    if not (flow_dir / profile.prompt).is_file():
-        raise ProfileError(f"{path}: prompt file {profile.prompt} does not exist")
+    for key, rel in (
+        ("prompt", profile.prompt),
+        ("resume_prompt", profile.resume_prompt),
+        ("compact_prompt", profile.compact_prompt),
+    ):
+        if rel and not (flow_dir / rel).is_file():
+            raise ProfileError(f"{path}: {key} file {rel} does not exist")
+    if profile.compact_prompt and not profile.resume_prompt:
+        raise ProfileError(
+            f"{path}: compact_prompt needs resume_prompt (only a resumed role has a call "
+            "after a compact)"
+        )
     for skill in profile.skills.dirs:
         if not (flow_dir / skill / "SKILL.md").is_file():
             raise ProfileError(f"{path}: skill folder {skill} has no SKILL.md")
@@ -88,8 +101,9 @@ def _first_symlink(folder: Path) -> str | None:
     return None
 
 
-def render_prompt(template: str, inputs: dict[str, str]) -> str:
-    """Fill `$name` / `${name}` placeholders. Missing and unused inputs are both errors."""
+def render_prompt(template: str, inputs: dict[str, str], allow_unused: bool = False) -> str:
+    """Fill `$name` / `${name}` placeholders. Missing and unused inputs are both errors
+    (unused ones are allowed with `allow_unused`, for a short follow-up prompt)."""
     tmpl = string.Template(template)
     if not tmpl.is_valid():
         raise ProfileError(
@@ -100,6 +114,6 @@ def render_prompt(template: str, inputs: dict[str, str]) -> str:
     if missing:
         raise ProfileError(f"prompt needs inputs that were not given: {', '.join(missing)}")
     unused = sorted(set(inputs) - names)
-    if unused:
+    if unused and not allow_unused:
         raise ProfileError(f"inputs not used by the prompt: {', '.join(unused)}")
     return tmpl.substitute(inputs)
