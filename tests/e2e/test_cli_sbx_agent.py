@@ -11,7 +11,7 @@ import pytest
 
 from floop import db
 
-from ..conftest import REPO
+from ..conftest import TEST_FLOWS
 from ..sbx_support import (
     remove_sandboxes_mounting,
     sandboxes_mounting,
@@ -41,7 +41,7 @@ def sandboxed_toy(ff_home, tmp_path):
     """The toy agent flow with its role in a readwrite sandbox; returns a function that sets the
     prompt and tools. The sandboxes are removed afterwards."""
     flows = tmp_path / "my-flows"
-    shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
+    shutil.copytree(TEST_FLOWS / "toy_agent", flows / "toy_agent")
     folder = flows / "toy_agent"
     profile = folder / "agents" / "echo.toml"
     profile.write_text(

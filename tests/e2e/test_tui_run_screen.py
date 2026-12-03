@@ -3,7 +3,6 @@
 import asyncio
 import shutil
 import sys
-from pathlib import Path
 
 import pytest
 from rich.color import Color
@@ -12,6 +11,7 @@ from textual.content import Content
 from floop import db
 from floop.tui import styles
 
+from ..conftest import EXAMPLES
 from .cli_support import run_id_of
 from .tui_support import (
     SIZE,
@@ -157,7 +157,7 @@ def test_the_track_follows_new_steps_when_the_flow_graph_fails_after_the_drawing
 ):
     # The run screen builds the flow twice: once to draw it, once for its graph.
     flow_dir = tmp_path / "toy_second_build_fails"
-    shutil.copytree(Path(__file__).parents[2] / "flows" / "toy", flow_dir)
+    shutil.copytree(EXAMPLES / "toy", flow_dir)
     with (flow_dir / "flow.py").open("a") as source:
         source.write(SECOND_BUILD_FAILS)
     conn = db.open_db(ff_home / "factory.db")

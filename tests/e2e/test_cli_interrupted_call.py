@@ -11,7 +11,7 @@ import pytest
 
 from floop import db
 
-from ..conftest import REPO, gone, wait_for
+from ..conftest import TEST_FLOWS, gone, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
@@ -24,15 +24,13 @@ PROMPT = (
 @pytest.fixture
 def sleepy_flow(ff_home, tmp_path):
     flows = tmp_path / "my-flows"
-    shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
+    shutil.copytree(TEST_FLOWS / "toy_agent", flows / "toy_agent")
     folder = flows / "toy_agent"
     (folder / "prompts" / "echo.md").write_text(PROMPT)
     profile = folder / "agents" / "echo.toml"
     profile.write_text(profile.read_text() + '\n[tools]\nallow = ["Bash(sleep:*)"]\n')
     config = (ff_home / "config.toml").read_text()
-    (ff_home / "config.toml").write_text(
-        config.replace((REPO / "flows").as_posix(), flows.as_posix())
-    )
+    (ff_home / "config.toml").write_text(config.replace(TEST_FLOWS.as_posix(), flows.as_posix()))
     return ff_home
 
 

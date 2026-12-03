@@ -11,7 +11,7 @@ import pytest
 
 from floop import db
 
-from ..conftest import REPO, pid_alive, wait_for
+from ..conftest import EXAMPLES, pid_alive, wait_for
 from .cli_support import row_pid, run_id_of, status_of
 
 pytestmark = pytest.mark.e2e
@@ -170,11 +170,9 @@ def test_ctrl_c_kills_the_commands_of_parallel_branches_and_resume_reruns_them(
 def own_toy(ff_home, tmp_path):
     """The toy flow copied into a flows folder of the test's own, so a test can change it."""
     flows = tmp_path / "my-flows"
-    shutil.copytree(REPO / "flows" / "toy", flows / "toy")
+    shutil.copytree(EXAMPLES / "toy", flows / "toy")
     config = (ff_home / "config.toml").read_text()
-    (ff_home / "config.toml").write_text(
-        config.replace((REPO / "flows").as_posix(), flows.as_posix())
-    )
+    (ff_home / "config.toml").write_text(config.replace(EXAMPLES.as_posix(), flows.as_posix()))
     return flows / "toy"
 
 

@@ -13,7 +13,7 @@ import pytest
 
 from floop import db
 
-from ..conftest import REPO
+from ..conftest import EXAMPLES
 from .cli_support import run_id_of, status_of
 
 pytestmark = pytest.mark.e2e
@@ -183,7 +183,7 @@ def test_failed_run_exit_1_and_resume_allowed(ff):
 
 def test_changed_flow_requires_force(ff, ff_home, tmp_path):
     flows = tmp_path / "my-flows"
-    shutil.copytree(REPO / "flows" / "toy", flows / "toy")
+    shutil.copytree(EXAMPLES / "toy", flows / "toy")
     (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
     run_id = run_id_of(ff("run", "toy"))
     with (flows / "toy" / "flow.py").open("a") as f:
@@ -238,7 +238,7 @@ def test_respond_prompt_rejects_invalid_choice(ff):
 
 def test_respond_on_changed_flow_does_not_import_it(ff, ff_home, tmp_path):
     flows = tmp_path / "my-flows"
-    shutil.copytree(REPO / "flows" / "toy", flows / "toy")
+    shutil.copytree(EXAMPLES / "toy", flows / "toy")
     (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
     run_id = run_id_of(ff("run", "toy"))
     marker = tmp_path / "imported"
@@ -251,7 +251,7 @@ def test_respond_on_changed_flow_does_not_import_it(ff, ff_home, tmp_path):
 
 def test_missing_flow_folder_is_clean_error(ff, ff_home, tmp_path):
     flows = tmp_path / "my-flows"
-    shutil.copytree(REPO / "flows" / "toy", flows / "toy")
+    shutil.copytree(EXAMPLES / "toy", flows / "toy")
     (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
     run_id = run_id_of(ff("run", "toy"))
     shutil.rmtree(flows / "toy")

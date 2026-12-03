@@ -1,0 +1,8 @@
+model     = "sonnet"
+isolation = "workspace-readonly"
+
+[tools]
+# A shell to search the code (grep, rg, find, git grep …): Claude Code has no Glob or Grep tool,
+# so finding a file means Bash. Safe only because this role's sandbox mounts everything read-only.
+allow = ["Read", "Bash"]
+deny  = ["Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"]

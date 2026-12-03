@@ -1,0 +1,8 @@
+# Opus: a mistake in the plan costs a whole implement/review loop.
+model         = "opus"
+isolation     = "workspace-readonly"
+
+[tools]
+# A shell to search the code; safe only because this role's sandbox mounts everything read-only.
+allow = ["Read", "Bash"]
+deny  = ["Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"]

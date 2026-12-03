@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from ..conftest import REPO
+from ..conftest import EXAMPLES, REPO, flow_paths_toml
 from ..sbx_support import (
     project_template_toml,
     remove_sandboxes_mounting,
@@ -36,7 +36,7 @@ def git(repo, *args) -> str:
 def in_sbx(ff_home, tmp_path):
     """Every isolation profile runs in sbx; min_executor refuses anything weaker."""
     (ff_home / "config.toml").write_text(
-        f'flow_paths = ["{(REPO / "flows").as_posix()}"]\nopener = "true"\n'
+        flow_paths_toml(EXAMPLES) + 'opener = "true"\n'
         'model_override = "haiku"\n'
         + sbx_isolation_toml()
         # The demo is a Java project: its sandboxes come from the Java template.

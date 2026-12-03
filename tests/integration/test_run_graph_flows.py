@@ -9,15 +9,21 @@ from floop.context import FlowContext
 from floop.discovery import load_flow
 from floop.run_graph import flow_graph, highlight, layout
 
-from ..conftest import REPO
+from ..conftest import DEV, EXAMPLES, TEST_FLOWS
 
 pytestmark = pytest.mark.integration
 
-FLOWS = ["toy", "toy_branches", "implement_review"]
+FLOWS = ["toy", "toy_branches", "implement_review", "floop_dev"]
+FOLDERS = {
+    "toy": EXAMPLES,
+    "toy_branches": TEST_FLOWS,
+    "implement_review": EXAMPLES,
+    "floop_dev": DEV,
+}
 
 
 def lines_of(name):
-    nodes, edges = flow_graph(load_flow(name, REPO / "flows" / name))
+    nodes, edges = flow_graph(load_flow(name, FOLDERS[name] / name))
     return nodes, layout(nodes, edges)
 
 
@@ -67,7 +73,7 @@ def test_toy_branches_parallel_nodes_are_siblings():
 
 @pytest.mark.parametrize(("name", "node"), [("toy", "human_check"), ("implement_review", "review")])
 def test_highlight_names_a_node_in_langgraph_mermaid(name, node):
-    spec = load_flow(name, REPO / "flows" / name)
+    spec = load_flow(name, FOLDERS[name] / name)
     drawn = spec.build(FlowContext(None, None, None)).compile().get_graph()
     mermaid = graph_view.mermaid_text(drawn)
     text = highlight(mermaid, node)

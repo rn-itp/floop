@@ -30,7 +30,7 @@ from floop.engine import (
 )
 from floop.node_state import node_rounds, node_writes
 
-from ..conftest import REPO
+from ..conftest import EXAMPLES, TEST_FLOWS
 
 pytestmark = pytest.mark.integration
 
@@ -156,7 +156,7 @@ def test_build_failure_marks_failed(config, tmp_path, capsys):
 
 def test_unknown_isolation_refuses_to_start(config, tmp_path):
     flows = tmp_path / "flows"
-    shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
+    shutil.copytree(TEST_FLOWS / "toy_agent", flows / "toy_agent")
     profile = flows / "toy_agent" / "agents" / "echo.toml"
     profile.write_text(profile.read_text().replace('"local"', '"nowhere"'))
     spec = load_flow("toy-agent", flows / "toy_agent")
@@ -222,7 +222,7 @@ def test_any_shell_on_local_refuses_to_start(ff_home, tmp_path, allow):
     (ff_home / "config.toml").write_text(text.replace("allow_any_shell_on_local = true\n", ""))
     config = load_config(ff_home)
     flows = tmp_path / "flows"
-    shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
+    shutil.copytree(TEST_FLOWS / "toy_agent", flows / "toy_agent")
     profile = flows / "toy_agent" / "agents" / "echo.toml"
     profile.write_text(profile.read_text() + f"\n[tools]\nallow = [{allow}]\n")
     spec = load_flow("toy-agent", flows / "toy_agent")
@@ -233,7 +233,7 @@ def test_any_shell_on_local_refuses_to_start(ff_home, tmp_path, allow):
 
 def test_any_shell_allowed_with_the_flag_or_in_a_sandbox(ff_home, tmp_path):
     flows = tmp_path / "flows"
-    shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
+    shutil.copytree(TEST_FLOWS / "toy_agent", flows / "toy_agent")
     profile = flows / "toy_agent" / "agents" / "echo.toml"
     profile.write_text(profile.read_text() + '\n[tools]\nallow = ["Bash"]\n')
     check_agents(load_config(ff_home), flows / "toy_agent")  # conftest sets the flag
@@ -736,7 +736,7 @@ def test_the_heartbeat_survives_a_locked_database(config, capsys):
             db.RunRow(
                 id="r",
                 flow="toy",
-                flow_dir=REPO / "flows" / "toy",
+                flow_dir=EXAMPLES / "toy",
                 flow_hash="h",
                 args_json="{}",
                 status="running",

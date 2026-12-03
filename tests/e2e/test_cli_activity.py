@@ -10,7 +10,7 @@ import pytest
 
 from floop import db
 
-from ..conftest import REPO, wait_for
+from ..conftest import TEST_FLOWS, wait_for
 from .cli_support import run_id_in
 
 pytestmark = pytest.mark.e2e
@@ -38,15 +38,13 @@ def show_with(ff, run_id: str, text: str) -> str | None:
 
 def test_status_and_show_report_the_running_agent(ff, ff_home, tmp_path, workdir):
     flows = tmp_path / "my-flows"
-    shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
+    shutil.copytree(TEST_FLOWS / "toy_agent", flows / "toy_agent")
     folder = flows / "toy_agent"
     (folder / "prompts" / "echo.md").write_text(PROMPT)
     profile = folder / "agents" / "echo.toml"
     profile.write_text(profile.read_text() + '\n[tools]\nallow = ["Bash(sleep:*)"]\n')
     config = (ff_home / "config.toml").read_text()
-    (ff_home / "config.toml").write_text(
-        config.replace((REPO / "flows").as_posix(), flows.as_posix())
-    )
+    (ff_home / "config.toml").write_text(config.replace(TEST_FLOWS.as_posix(), flows.as_posix()))
 
     env = {**os.environ, "FLOOP_HOME": str(ff_home)}
     proc = subprocess.Popen(

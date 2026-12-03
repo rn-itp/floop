@@ -1,0 +1,54 @@
+# ABOUTME: Unit tests that floop-dev's prompts render with the inputs the flow gives each call, and
+# ABOUTME: that its agent profiles load (the plan reviewer on Opus, the reviewer with a shell).
+import pytest
+
+from floop.agents.profile import load_profile, render_prompt
+from tests.conftest import DEV
+
+pytestmark = pytest.mark.unit
+
+FLOW = DEV / "floop_dev"
+PLANNER = ["key", "worktree", "note"]
+IMPLEMENTER = ["key", "round", "worktree", "findings", "note", "test_cmd"]
+
+
+def fill(name: str, names: list[str]) -> str:
+    text = (FLOW / "prompts" / name).read_text()
+    return render_prompt(text, {n: f"<{n}>" for n in names})
+
+
+def test_planner_prompts_render():
+    assert "<issue>" in fill("planner.md", [*PLANNER, "issue", "description"])
+    assert "<note>" in fill("planner_resume.md", PLANNER)
+
+
+def test_plan_reviewer_prompt_renders():
+    page = fill("plan_reviewer.md", ["key", "worktree", "issue", "description", "plan"])
+    assert "<plan>" in page
+
+
+def test_implementer_prompts_render():
+    assert "<plan>" in fill("implementer.md", [*IMPLEMENTER, "issue", "plan"])
+    assert "<findings>" in fill("implementer_resume.md", IMPLEMENTER)
+
+
+def test_reviewer_prompt_renders():
+    names = "key round worktree base_sha issue plan diff test_cmd tests ledger".split()
+    assert "<diff>" in fill("reviewer.md", names)
+
+
+@pytest.mark.parametrize("role", ["planner", "plan_reviewer", "implementer", "reviewer"])
+def test_profiles_load(role):
+    assert load_profile(FLOW, role)
+
+
+def test_plan_reviewer_runs_on_opus_read_only():
+    profile = load_profile(FLOW, "plan_reviewer")
+    assert profile.model == "opus"
+    assert profile.isolation == "workspace-readonly"
+
+
+def test_reviewer_can_search_the_code_read_only():
+    profile = load_profile(FLOW, "reviewer")
+    assert "Bash" in profile.tools.allow
+    assert profile.isolation == "workspace-readonly"

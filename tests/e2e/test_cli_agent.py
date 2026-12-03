@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from ..conftest import REPO
+from ..conftest import TEST_FLOWS
 from .cli_support import run_id_of
 
 pytestmark = pytest.mark.e2e
@@ -35,13 +35,11 @@ def test_show_unknown_call_fails(ff, tmp_path):
 
 def test_refused_profile_stops_the_run_before_it_starts(ff, ff_home, tmp_path, workdir):
     flows = tmp_path / "my-flows"
-    shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
+    shutil.copytree(TEST_FLOWS / "toy_agent", flows / "toy_agent")
     profile = flows / "toy_agent" / "agents" / "echo.toml"
     profile.write_text(profile.read_text() + '\n[tools]\nallow = ["Reed"]\n')
     config = (ff_home / "config.toml").read_text()
-    (ff_home / "config.toml").write_text(
-        config.replace((REPO / "flows").as_posix(), flows.as_posix())
-    )
+    (ff_home / "config.toml").write_text(config.replace(TEST_FLOWS.as_posix(), flows.as_posix()))
     result = ff("run", "toy-agent", "--cwd", str(workdir), check=False)
     assert result.returncode == 1
     assert result.stderr.startswith("error: ")

@@ -10,15 +10,14 @@ from floop.config import Config
 from floop.context import FlowContext
 from floop.discovery import load_flow
 from floop.graph_view import MERMAID_JS, edge_list, html_page, mermaid_text, opener_command
+from tests.conftest import EXAMPLES
 
 pytestmark = pytest.mark.unit
-
-REPO = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture(scope="module")
 def toy_graph():
-    spec = load_flow("toy", REPO / "flows" / "toy")
+    spec = load_flow("toy", EXAMPLES / "toy")
     return spec.build(FlowContext(None, None, None)).compile().get_graph()
 
 

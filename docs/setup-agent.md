@@ -21,7 +21,7 @@ from it, never from a repo.
    - Other: an own template, see `setup.md` "Templates".
    - Variables every command of the project needs go in `env`.
 3. Which flows? Folders with flows go in `flow_paths`. The shipped flows are in this repo's
-   `flows/` folder.
+   `flows/examples/` folder. A floop contributor also lists `flows/dev/` (floop's own flows).
 4. Which trusted tools may flows run on the host with the user's logins? Flows that open PRs need
    `host_tools = ["gh", "git"]`, plus `"acli"` for Jira. Ask; the default is none.
 5. Does a project need files outside its repo (a Maven cache, a parent `CLAUDE.md`)? Put them in

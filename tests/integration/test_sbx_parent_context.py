@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from ..conftest import REPO
+from ..conftest import TEST_FLOWS
 from ..sbx_support import remove_sandboxes_mounting, sbx_isolation_toml
 
 pytestmark = [pytest.mark.integration, pytest.mark.sbx]
@@ -32,7 +32,7 @@ def test_the_agent_names_the_parents_codeword_and_skill(ff, ff_home, tmp_path):
         "---\nCheck the walrus.\n"
     )
     flows = tmp_path / "my-flows"
-    shutil.copytree(REPO / "flows" / "toy_agent", flows / "toy_agent")
+    shutil.copytree(TEST_FLOWS / "toy_agent", flows / "toy_agent")
     folder = flows / "toy_agent"
     profile = folder / "agents" / "echo.toml"
     profile.write_text(

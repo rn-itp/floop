@@ -311,7 +311,7 @@ document.querySelectorAll("button.copy").forEach((b) => (b.onclick = () => {
 
 // [html, title, tags, text, default]
 const CFG = [
-  ['<span class="k">flow_paths</span> = [<span class="s">"~/Repos/floop/flows"</span>]', "flow_paths", ["req"],
+  ['<span class="k">flow_paths</span> = [<span class="s">"~/Repos/floop/flows/examples"</span>]', "flow_paths", ["req"],
    "The folders searched for flows. Each subfolder with a <code>flow.py</code> is a flow, named after the folder (<code>implement_review</code> → <code>implement-review</code>). Absolute, with <code>~</code>, or relative to the factory home.", "Required in practice: without it there are no flows."],
   ['<span class="k">min_executor</span> = <span class="s">"sbx"</span>', "min_executor", ["sec"],
    "The weakest executor any isolation profile may resolve to. With <code>\"sbx\"</code>, a profile that says <code>local</code> is refused and the run doesn't start.", "Default \"local\". Set it to \"sbx\" on any machine where agents do real work."],

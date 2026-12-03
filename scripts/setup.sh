@@ -96,7 +96,7 @@ if [ "$LIST_STATUS" -ne 0 ]; then
 fi
 # The toy flow calls no LLM and runs no project code: it counts, then waits at a gate.
 if ! echo "$LIST" | grep -Eq '^toy([[:space:]]|$)'; then
-  echo "  toy run skipped: the toy flow is not on flow_paths (add $ROOT/flows to run it)"
+  echo "  toy run skipped: the toy flow is not on flow_paths (add $ROOT/flows/examples to run it)"
   exit "$FAILED"
 fi
 RUN="$(uv run --quiet floop run toy --rounds 1 2>&1)"

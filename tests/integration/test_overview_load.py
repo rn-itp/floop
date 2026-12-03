@@ -10,7 +10,7 @@ from floop import db
 from floop.overview import load_rows
 from floop.tui.flow_graphs import FlowGraphs
 
-from ..conftest import REPO
+from ..conftest import EXAMPLES
 
 pytestmark = pytest.mark.integration
 
@@ -74,7 +74,7 @@ def test_load_rows_builds_each_run_from_its_own_steps_and_calls(tmp_path):
 
 def test_the_track_follows_the_real_flow_graph_or_the_steps_when_the_flow_is_gone(tmp_path):
     conn = db.open_db(tmp_path / "factory.db")
-    db.create_run(conn, make_run("real", 1.0, flow_dir=REPO / "flows" / "toy"))
+    db.create_run(conn, make_run("real", 1.0, flow_dir=EXAMPLES / "toy"))
     db.create_run(conn, make_run("gone", 2.0, flow_dir=tmp_path / "gone"))
     for run_id in ("real", "gone"):
         seq = db.step_started(conn, run_id, "start", task_id=f"{run_id}-1")
@@ -90,16 +90,16 @@ def test_the_track_follows_the_real_flow_graph_or_the_steps_when_the_flow_is_gon
 
 def test_a_flow_graph_is_loaded_once_and_a_failure_is_remembered(tmp_path):
     graphs = FlowGraphs()
-    real = make_run("real", 1.0, flow_dir=REPO / "flows" / "toy")
+    real = make_run("real", 1.0, flow_dir=EXAMPLES / "toy")
     gone = make_run("gone", 1.0, flow_dir=tmp_path / "gone")
 
     first = graphs(real)
     assert first is not None and "human_check" in first[0]
-    assert graphs(make_run("other", 2.0, flow_dir=REPO / "flows" / "toy")) is first
+    assert graphs(make_run("other", 2.0, flow_dir=EXAMPLES / "toy")) is first
     assert graphs(gone) is None
-    shutil.copytree(REPO / "flows" / "toy", tmp_path / "gone")
+    shutil.copytree(EXAMPLES / "toy", tmp_path / "gone")
     assert graphs(gone) is None  # not loaded again
     assert graphs.loaded == {
-        ("toy", REPO / "flows" / "toy"): first,
+        ("toy", EXAMPLES / "toy"): first,
         ("toy", tmp_path / "gone"): None,
     }
