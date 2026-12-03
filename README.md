@@ -76,11 +76,10 @@ See:
 - [`docs/setup.md`](docs/setup.md): installing, sbx and `config.toml`
 - [`docs/usage.md`](docs/usage.md): writing a plan, running, following and answering a run
 - [`docs/design.md`](docs/design.md): every decision and its reasoning (source of truth)
-- [`docs/milestones.md`](docs/milestones.md): build order, with "done when" checks
 - [`docs/spikes.md`](docs/spikes.md): the spikes: small experiments that settled a question
   before code depended on it (historical; the design cites them by number)
-- [`docs/improvements.md`](docs/improvements.md): the backlog: what the milestones leave out, and
-  known gaps
+- [GitHub issues](https://github.com/rn-itp/floop/issues): the backlog: improvements, known gaps,
+  missing tests
 
 Runs on macOS and Linux/WSL.
 

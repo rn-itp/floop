@@ -9,8 +9,7 @@ this file when a decision changes; do not leave stale decisions in place.
   CLI with a role, such as implementer or reviewer), deterministic steps, review loops and human
   approval gates.
 - Runs on **macOS and Linux/WSL**.
-- Start with the simplest thing that works, then extend. After milestone 5 floop is used to
-  build itself (see `milestones.md`).
+- Start with the simplest thing that works, then extend. floop is used to build itself.
 - Background: two earlier attempts. itsaplan was too heavy for local use. Archon was not durable
   (a killed run is never recovered) and runs Claude with all permissions on the whole machine.
   Those two failures drive most of the decisions below.
@@ -155,7 +154,7 @@ this file when a decision changes; do not leave stale decisions in place.
 - On every resume LangGraph reruns the gate node from its start, so the code before `interrupt()`
   runs again (spike 17). A gate node has **no side effects before `interrupt()`**. Rendering the
   page it shows is a separate node before the gate.
-- v1 answers are short values (a note string). Answering from a file is in `improvements.md`.
+- v1 answers are short values (a note string). Answering from a file is issue #18.
 
 ## 6. CLI
 
@@ -414,7 +413,7 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   call's row. `show` prints `implement r2, 12s ago: Bash: mvn test` while the run's
   last call has not finished, including for a dead run. This answers "is it stuck or working?"
   without a timeout: **agent calls have no wall-clock timeout** (they are bound later by budget
-  and turns, see `improvements.md`).
+  and turns, issue #11).
 - `run` flushes every log line, so piped output (`| tee`) shows progress as it happens.
 - Crash detection: a running process writes its pid and a heartbeat to SQLite (every 5 s).
   `status` marks a run **dead** if the pid is gone or the heartbeat is older than 30 s. Nothing is
@@ -975,7 +974,7 @@ the host. It is not for project code: builds, tests and scripts of the repo go t
   the `env` the caller passes to `run`/`spawn`, and for sbx `FLOOP_TAG`. The sandbox name does not
   depend on `env`. `env` never holds secrets: it is plain text in config.toml and its values
   are on the `sbx exec` command line, visible in `ps`. Secrets for project commands are not
-  properly handled yet. Network rules per profile are not there yet (improvements.md); every sandbox
+  properly handled yet. Network rules per profile are not there yet (issue #13); every sandbox
   follows the global sbx policy.
 
 - `mount = "readonly"` in sbx: the primary workspace cannot be `:ro`, so the sandbox gets an empty

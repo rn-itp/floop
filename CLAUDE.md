@@ -1,8 +1,9 @@
 # Working on floop
 
 Read `docs/design.md` before changing anything. It is the source of truth; if your work changes a
-decision, update it in the same commit. Work milestone by milestone (`docs/milestones.md`); do not
-start a milestone before the previous one's "done when" checks pass.
+decision, update it in the same commit. The backlog is the GitHub issues of
+[rn-itp/floop](https://github.com/rn-itp/floop/issues): work issue by issue, and file new
+improvements there (generic wording; no project or client names).
 
 ## Rules
 

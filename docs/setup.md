@@ -6,7 +6,7 @@ The same visually, with a checklist and an annotated config: [`explainers/setup.
 
 ## Prerequisites
 
-- macOS or Linux/WSL. sbx on WSL is not confirmed yet (see [`improvements.md`](improvements.md)).
+- macOS or Linux/WSL. sbx on WSL is not confirmed yet (see issue #14, a docker executor).
 - `git`, [`uv`](https://docs.astral.sh/uv/) and [`just`](https://just.systems/).
 - Claude Code, logged in on a subscription (`claude` works in your terminal).
 - Docker Sandboxes (`sbx`), where agents, tests and git run (design §8).
