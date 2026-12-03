@@ -122,13 +122,10 @@ def build(ctx: FlowContext) -> StateGraph:
             "note": state["note"] or "None.",
             "test_cmd": args.test_cmd,
         }
-        # The first call and the first after a compact carry the whole task; the others a short
-        # follow-up (the resumed session still has the task and the plan).
-        if session_id is None or ctx.agent.was_compacted(session_id):
-            prompt = "prompts/implementer.md"
+        compacted = session_id is not None and ctx.agent.was_compacted(session_id)
+        prompt = routes.implementer_prompt(session_id, compacted)
+        if prompt == routes.FULL_PROMPT:
             inputs["plan"] = read(state["plan"])
-        else:
-            prompt = "prompts/implementer_resume.md"
         result = ctx.agent.run(
             "implementer",
             prompt,
