@@ -77,12 +77,16 @@ def _size(n: int) -> str:
 
 
 class RunScreen(Screen):
-    """One run: `↑/↓` node, `←/→` tab, `[`/`]` round, `enter` expands commands, `esc` back."""
+    """One run. The graph (or timeline) has the focus: `↑/↓` node, `→`/`enter` to the details.
+    The details have it: `↑/↓` scroll, `←/→` tab (`←` on the first goes back), `enter` expands
+    commands, `esc` back to the graph. `[`/`]` round either way."""
 
     BINDINGS = [
         Binding("escape", "back", "Back"),
-        Binding("left", "tab(-1)", "Previous tab"),
-        Binding("right", "tab(1)", "Next tab"),
+        # Priority: the focused `Log` binds left/right to scroll sideways.
+        Binding("left", "left", "Previous tab", priority=True),
+        Binding("right", "right", "Next tab / details", priority=True),
+        Binding("enter", "expand", "Expand commands"),
         Binding("left_square_bracket", "round(-1)", "Previous round"),
         Binding("right_square_bracket", "round(1)", "Next round"),
         Binding("a", "answer", "Answer"),
@@ -186,6 +190,7 @@ class RunScreen(Screen):
         self.refresh_timeline()
         self.pane = "graph"
         self.show_pane()
+        self.master().focus()
         self.render_panel()
 
     def load_graph(self, run: db.RunRow | None) -> tuple[list[str], list[GraphEdge]]:
@@ -345,9 +350,20 @@ class RunScreen(Screen):
     def show_pane(self) -> None:
         graph = self.query_one("#graph", OptionList)
         timeline_list = self.query_one("#timeline", OptionList)
+        details = self.in_details()  # hiding the focused pane would move the focus
         timeline_list.display = self.pane == "timeline"
         graph.display = self.pane == "graph"
-        (timeline_list if self.pane == "timeline" else graph).focus()
+        if not details:
+            self.master().focus()
+
+    def master(self) -> OptionList:
+        return self.query_one(f"#{self.pane}", OptionList)
+
+    def in_details(self) -> bool:
+        return self.focused is self.query_one("#content", Log)
+
+    def on_descendant_focus(self) -> None:
+        self.render_panel()
 
     def action_timeline(self) -> None:
         if self.pane == "graph":
@@ -382,11 +398,7 @@ class RunScreen(Screen):
             self.render_panel()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        if not self.expandable():
-            return
-        self.expanded = not self.expanded
-        self.source_key = None
-        self.render_panel()
+        self.query_one("#content", Log).focus()
 
     def tabs(self) -> list[str]:
         if self.node == RUN_ENTRY:
@@ -426,7 +438,8 @@ class RunScreen(Screen):
                 "bold reverse" if name == current else "",
             )
             tabs.append("  ")
-        tabs.append("    ←/→ tabs", "dim")
+        if self.in_details():
+            tabs.append("    ←/→ tabs", "dim")
         self.query_one("#tabs", Static).update(tabs)
         task_id, number, total = self.execution()
         panel = self.query_one("#panel")
@@ -470,10 +483,13 @@ class RunScreen(Screen):
     def keys_text(self, rounds: int) -> str:
         """The keys that do something for this run and node, and only those."""
         status = self.row.status
-        keys = ["↑/↓ node", "←/→ tab"]
+        if self.in_details():
+            keys = ["↑/↓ scroll", "←/→ tab", f"esc {self.pane}"]
+        else:
+            keys = ["↑/↓ node", "→ details"]
         if rounds > 1:
             keys.append("[ ] round")
-        if self.expandable():
+        if self.in_details() and self.expandable():
             keys.append("enter collapse" if self.expanded else "enter expand")
         if self.tab_files():
             keys.append("o open")
@@ -605,7 +621,31 @@ class RunScreen(Screen):
     # Keys
 
     def action_back(self) -> None:
-        self.dismiss_screen()
+        if self.in_details():
+            self.master().focus()
+        else:
+            self.dismiss_screen()
+
+    def action_left(self) -> None:
+        if not self.in_details():
+            return
+        if self.tabs().index(self.tab()) == 0:
+            self.master().focus()
+        else:
+            self.action_tab(-1)
+
+    def action_right(self) -> None:
+        if self.in_details():
+            self.action_tab(1)
+        else:
+            self.query_one("#content", Log).focus()
+
+    def action_expand(self) -> None:
+        if not self.in_details() or not self.expandable():
+            return
+        self.expanded = not self.expanded
+        self.source_key = None
+        self.render_panel()
 
     def dismiss_screen(self) -> None:
         if self.app.screen is self:
@@ -620,7 +660,8 @@ class RunScreen(Screen):
 
     def action_tab(self, step: int) -> None:
         tabs = self.tabs()
-        self.tab_by_node[self.node] = tabs[(tabs.index(self.tab()) + step) % len(tabs)]
+        index = max(0, min(tabs.index(self.tab()) + step, len(tabs) - 1))
+        self.tab_by_node[self.node] = tabs[index]
         self.render_panel()
 
     def action_answer(self) -> None:

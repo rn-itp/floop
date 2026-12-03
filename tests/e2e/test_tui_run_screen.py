@@ -212,6 +212,7 @@ def test_state_and_files_tabs_show_what_a_round_wrote(ff_home, waiting):
         await pilot.press("up")
         assert selected_node(app) == "step"
         assert "round 2 of 2" in text_of(app, "#title")
+        await pilot.press("right")  # to the details
         await pilot.press("right")  # commands → state
         await wait_until(pilot, lambda: "round" in panel_text(app))
         assert "2" in panel_text(app)
@@ -246,6 +247,7 @@ def test_the_commands_tab_lists_a_nodes_commands(ff, ff_home, workdir):
         await pilot.pause()
         assert text_of(app, "#tabs").split()[0] == "[commands]"
         await wait_until(pilot, lambda: "echo hello-from-left" in panel_text(app))
+        await pilot.press("enter")  # to the details
         await pilot.press("enter")  # expand the command's output
         await wait_until(pilot, lambda: "hello-from-left" in panel_text(app).split("$")[-1])
 
@@ -352,7 +354,7 @@ def test_the_run_keys_show_only_what_applies(ff, ff_home, waiting):
         await open_run(app, waiting)(pilot)
         keys = keys_text(app, "#run-keys")
         assert "a answer" in keys and "r resume" not in keys and "d delete" in keys
-        assert "←/→ tab" in keys
+        assert "→ details" in keys
         assert "[ ] round" not in keys  # human_check ran once
         assert "enter" not in keys  # the gate tab has no commands to expand
         await pilot.press("up")  # step ran twice
@@ -376,6 +378,8 @@ def test_enter_is_offered_where_there_are_commands(ff, ff_home, workdir):
         graph = app.screen.query_one("#graph")
         graph.highlighted = next(i for i, o in enumerate(graph.options) if o.id == "left")
         await pilot.pause()
+        assert "enter" not in keys_text(app, "#run-keys")  # the graph: enter goes to the details
+        await pilot.press("right")
         assert "enter expand" in keys_text(app, "#run-keys")
         await pilot.press("right")  # state: nothing to expand
         assert "enter" not in keys_text(app, "#run-keys")
@@ -398,6 +402,7 @@ def test_the_state_tab_follows_the_execution_while_it_runs(ff, ff_home):
         highlight_node(app, "step")
         await pilot.pause()
         assert "round 1 of 1 · ●" in text_of(app, "#title")
+        await pilot.press("right")  # to the details
         await pilot.press("right")  # commands → state
         assert "[state]" in text_of(app, "#tabs")
         await wait_until(pilot, lambda: "nothing written yet" in panel_text(app))
@@ -543,6 +548,7 @@ def test_o_on_the_run_files_opens_an_html_artifact_with_the_opener(ff_home, wait
         await pilot.press("up", "up")  # human_check, step... then the run entry
         await pilot.press("up")
         assert selected_node(app) == "__run__"
+        await pilot.press("right")  # to the details
         await pilot.press("right")  # files
         await wait_until(pilot, lambda: "page-r2.html" in panel_text(app))
         assert "o open" in keys_text(app, "#run-keys")
@@ -569,6 +575,7 @@ def test_the_keys_line_offers_o_only_where_there_are_files(ff_home, waiting):
         await wait_until(pilot, lambda: "Toy flow at round 2." in panel_text(app))
         assert "o open" in keys_text(app, "#run-keys")  # the gate tab, with artifacts
         await pilot.press("up")  # step
+        await pilot.press("right")  # to the details
         await pilot.press("right")  # state
         assert "[state]" in text_of(app, "#tabs")
         assert "o open" not in keys_text(app, "#run-keys")
@@ -644,5 +651,72 @@ def test_a_failing_opener_shows_its_stderr(ff_home, waiting, tmp_path):
         await wait_until(pilot, lambda: "Toy flow at round 2." in panel_text(app))
         await pilot.press("o", "enter")
         await wait_until(pilot, lambda: any("no display here" in n for n in notifications(app)))
+
+    drive(app, steps)
+
+
+def focused_id(app) -> str | None:
+    return app.screen.focused.id if app.screen.focused else None
+
+
+def test_the_graph_has_the_focus_and_right_or_enter_moves_it_to_the_details(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        assert focused_id(app) == "graph"
+        assert "→ details" in keys_text(app, "#run-keys")
+        assert "←/→ tab" not in keys_text(app, "#run-keys")
+        await pilot.press("left")  # nothing left of the graph
+        assert focused_id(app) == "graph" and "[gate]" in text_of(app, "#tabs")
+        await pilot.press("right")
+        assert focused_id(app) == "content"
+        assert "[gate]" in text_of(app, "#tabs")  # the focus moved, the tab did not
+        keys = keys_text(app, "#run-keys")
+        assert "←/→ tab" in keys and "esc graph" in keys and "↑/↓ node" not in keys
+        await pilot.press("up", "up")  # scrolls the details, not the graph
+        assert selected_node(app) == "human_check"
+        await pilot.press("escape")
+        assert focused_id(app) == "graph" and app.screen.id == "run"
+        await pilot.press("enter")
+        assert focused_id(app) == "content"
+        await pilot.press("escape", "escape")
+        assert app.screen.id != "run"
+
+    drive(app, steps)
+
+
+def test_left_and_right_in_the_details_switch_tabs_and_left_from_the_first_leaves(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        await pilot.press("up")  # step: commands, state, files
+        await pilot.press("right")
+        assert "[commands]" in text_of(app, "#tabs")
+        await pilot.press("right", "right")
+        assert "[files]" in text_of(app, "#tabs")
+        await pilot.press("right")  # the last tab: no wrap
+        assert "[files]" in text_of(app, "#tabs") and focused_id(app) == "content"
+        await pilot.press("left", "left")
+        assert "[commands]" in text_of(app, "#tabs") and focused_id(app) == "content"
+        await pilot.press("left")  # from the first tab back to the graph
+        assert focused_id(app) == "graph" and "[commands]" in text_of(app, "#tabs")
+        await pilot.press("down")
+        assert selected_node(app) == "human_check"
+
+    drive(app, steps)
+
+
+def test_t_keeps_the_focus_on_the_details(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        await pilot.press("right", "t")
+        assert focused_id(app) == "content"
+        assert "esc timeline" in keys_text(app, "#run-keys")
+        await pilot.press("escape")
+        assert focused_id(app) == "timeline"
 
     drive(app, steps)
