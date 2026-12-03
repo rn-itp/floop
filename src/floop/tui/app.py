@@ -186,7 +186,9 @@ class FloopApp(App):
         background: $selected-row; color: $foreground; text-style: none;
     }
     #panel { width: 1fr; height: 1fr; border: round $line-dim; padding: 0 1; }
-    #panel:focus-within { border: round $focus-border; }
+    #rounds { height: 1; margin-bottom: 1; }
+    #round-box { height: 1fr; border: round $line-dim; padding: 0 1; }
+    #round-box:focus-within { border: round $focus-border; }
     #tabs { height: 1; }
     #title { height: 1; margin-bottom: 1; color: $text-muted; }
     #content {

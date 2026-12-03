@@ -61,6 +61,10 @@ def text_of(app, selector) -> str:
     return str(app.screen.query_one(selector).content)
 
 
+def round_title(app) -> str | None:
+    return app.screen.query_one("#round-box").border_title
+
+
 def panel_text(app) -> str:
     log = app.screen.query_one("#content")
     return "\n".join(log.lines)
@@ -211,7 +215,7 @@ def test_state_and_files_tabs_show_what_a_round_wrote(ff_home, waiting):
         await open_run(app, waiting)(pilot)
         await pilot.press("up")
         assert selected_node(app) == "step"
-        assert "round 2 of 2" in text_of(app, "#title")
+        assert round_title(app) == "round 2 of 2"
         await pilot.press("right")  # to the details
         await pilot.press("right")  # commands → state
         await wait_until(pilot, lambda: "round" in panel_text(app))
@@ -219,8 +223,29 @@ def test_state_and_files_tabs_show_what_a_round_wrote(ff_home, waiting):
         await pilot.press("right")  # files
         await wait_until(pilot, lambda: "artifacts/count-r2.txt" in panel_text(app))
         await pilot.press("[")
-        assert "round 1 of 2" in text_of(app, "#title")
+        assert round_title(app) == "round 1 of 2"
         await wait_until(pilot, lambda: "artifacts/count-r1.txt" in panel_text(app))
+
+    drive(app, steps)
+
+
+def test_the_round_strip_sits_above_the_tabs_and_follows_the_round(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        panel = app.screen.query_one("#panel")
+        strip, box = panel.query_one("#rounds"), panel.query_one("#round-box")
+        assert box.query_one("#tabs") and box.query_one("#content")
+        assert strip.region.y < box.region.y
+        assert "[1 ●]" in text_of(app, "#rounds")  # the open gate
+        await pilot.press("up")  # step ran twice
+        assert "1 ✓" in text_of(app, "#rounds") and "[2 ✓]" in text_of(app, "#rounds")
+        assert box.border_title == "round 2 of 2"
+        await pilot.press("[")
+        assert "[1 ✓]" in text_of(app, "#rounds") and box.border_title == "round 1 of 2"
+        await pilot.press("up", "up")  # past start to ◆ run, which has no rounds
+        assert not strip.display and box.border_title is None
 
     drive(app, steps)
 
@@ -401,7 +426,7 @@ def test_the_state_tab_follows_the_execution_while_it_runs(ff, ff_home):
         await wait_until(pilot, lambda: any(s.node == "step" for s in app.screen.steps))
         highlight_node(app, "step")
         await pilot.pause()
-        assert "round 1 of 1 · ●" in text_of(app, "#title")
+        assert round_title(app) == "round 1 of 1" and text_of(app, "#title").startswith("●")
         await pilot.press("right")  # to the details
         await pilot.press("right")  # commands → state
         assert "[state]" in text_of(app, "#tabs")
@@ -496,11 +521,11 @@ def test_a_timeline_line_selects_its_node_and_round(ff_home, waiting):
         widget.highlighted = first_step
         await pilot.pause()
         assert app.screen.node == "step"
-        assert "round 1" in text_of(app, "#title")
+        assert round_title(app) == "round 1 of 2"
         later = next(i for i, o in enumerate(widget.options) if o.id == "step#2")
         widget.highlighted = later
         await pilot.pause()
-        assert "round 2" in text_of(app, "#title")
+        assert round_title(app) == "round 2 of 2"
         await pilot.press("t")
         assert selected_node(app) == "step"
 

@@ -13,10 +13,11 @@ from floop.run_detail import (
     command_line,
     commands_for,
     execution_calls,
-    execution_title,
+    execution_state,
     failure_lines,
     node_tabs,
     open_gate,
+    round_cells,
     state_lines,
     trace_lines,
 )
@@ -224,22 +225,42 @@ def test_execution_calls_match_the_task_id_or_the_node_for_a_seq_id():
     assert [c.seq for c in execution_calls(calls, "a", "seq:5")] == [1, 2]
 
 
-def test_execution_title_of_a_finished_execution():
+def test_execution_state_of_a_finished_execution():
     steps = [step(1, "a", "t1"), step(2, "a", "t2", "failed")]
-    assert execution_title("a", steps, "t1", 1, 2, "failed", now=50.0) == (
-        "a · round 1 of 2 · ✓ done 1.0s"
-    )
-    assert execution_title("a", steps, "t2", 2, 2, "failed", now=50.0) == (
-        "a · round 2 of 2 · ✗ failed 1.0s"
-    )
+    assert execution_state("a", steps, "t1", 1, "failed", now=50.0) == "✓ done 1.0s"
+    assert execution_state("a", steps, "t2", 2, "failed", now=50.0) == "✗ failed 1.0s"
 
 
-def test_execution_title_of_a_running_and_a_waiting_execution():
+def test_execution_state_of_a_running_and_a_waiting_execution():
     running = [StepRow("r", 1, "a", 10.0, None, "running", "t1")]
-    assert execution_title("a", running, "t1", 1, 1, "running", now=13.0) == (
-        "a · round 1 of 1 · ● 3.0s"
-    )
+    assert execution_state("a", running, "t1", 1, "running", now=13.0) == "● 3.0s"
     waiting = [step(1, "g", "t1", "waiting")]
-    assert execution_title("g", waiting, "t1", 1, 1, "waiting", now=12.0) == (
-        "g · round 1 of 1 · ● waiting for an answer, 10.0s"
+    assert execution_state("g", waiting, "t1", 1, "waiting", now=12.0) == (
+        "● waiting for an answer, 10.0s"
     )
+
+
+def test_round_cells_number_every_round_and_mark_the_selected_one():
+    assert round_cells(["✓", "✗", "●"], 1) == [
+        ("1", "✓", False),
+        ("2", "✗", True),
+        ("3", "●", False),
+    ]
+
+
+def test_round_cells_of_a_single_round():
+    assert round_cells(["✓"], 0) == [("1", "✓", True)]
+
+
+def test_round_cells_show_a_window_around_the_selected_round_when_there_are_many():
+    marks = ["✓"] * 20
+    cells = round_cells(marks, 10, limit=5)
+    assert cells[0] == ("…", "", False) and cells[-1] == ("…", "", False)
+    assert [c[0] for c in cells[1:-1]] == ["9", "10", "11", "12", "13"]
+    assert cells[3] == ("11", "✓", True)
+
+
+def test_round_cells_window_sticks_to_the_ends():
+    marks = ["✓"] * 20
+    assert [c[0] for c in round_cells(marks, 0, limit=5)] == ["1", "2", "3", "4", "5", "…"]
+    assert [c[0] for c in round_cells(marks, 19, limit=5)] == ["…", "16", "17", "18", "19", "20"]

@@ -318,7 +318,7 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   running node, the open gate, the failed node, or the last one.
 - Focus: the left pane (graph or timeline) has it when the screen opens, with its border in the
   focus colour: `↑`/`↓` pick a node, `←` does nothing, `→` or `enter` move the focus to the
-  details on the right (their border takes the focus colour). There `↑`/`↓` scroll, `←`/`→` pick
+  details on the right (the round's frame takes the focus colour). There `↑`/`↓` scroll, `←`/`→` pick
   the tab (no wrap: `←` on the first tab gives the focus back to the left pane, `→` on the last
   does nothing), `enter` expands the commands and `esc` gives the focus back; `esc` on the left
   pane leaves the screen. The other keys work from either side.
@@ -329,8 +329,14 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   too, `a | b` for conditional targets, `end` for the end). Selecting a line selects that node and
   round on the right; the 1-second tick adds new executions at the bottom and keeps the cursor on
   its line (or follows the last execution when it was on it).
-- Right, the selected node's tabs (`←`/`→`): `gate` first for a gate (its message and artifact
-  paths while it waits, else what the answering execution wrote), `trace` first for a node with
+- Right, a frame titled with the selected node. At its top the round strip: `round  1 ✓  [2 ●]`,
+  one cell per execution with its mark, the selected one reversed (past 12, a window around it
+  with `…` at the cut ends; `run_detail.round_cells`), then `[ ] round` with more than one;
+  `◆ run` and a node that has not run have none. Under it a frame titled `round N of M` holds
+  everything that round shows: its state line (`✓ done 4.2s`, `● 3.0s`, `● waiting for an
+  answer, …`; `run_detail.execution_state`) and its tabs, so switching the round visibly switches
+  all of them. The tabs (`←`/`→`): `gate` first for a gate (its message and artifact paths while
+  it waits, else what the answering execution wrote), `trace` first for a node with
   agent calls (each call's stream-json transcript, formatted like `show --call`, under a
   `── call NNN` line), then `commands` (the execution's commands as in `show`, joined on the task
   id, and the agent's Bash commands from its trace as `agent $ …`; `enter` in the details adds
