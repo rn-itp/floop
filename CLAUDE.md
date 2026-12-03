@@ -40,6 +40,14 @@ improvements there (generic wording; no project or client names).
   pre-commit hook that refuses staged secrets
 - `uv run floop …`: the CLI. `FLOOP_HOME` overrides `~/.floop`.
 
+## Runs on floop itself
+
+- Every run key starts with `floop-`: `--key floop-<issue number>` for work on a GitHub issue
+  (`floop-2`), else `--key floop-<short-name>` (`floop-uv-cache`). implement-review uses the key
+  as the run's alias, branch name and commit prefix.
+- Start, resume and answer these runs with the installed `floop`, not `uv run floop`: the two
+  run from different Python environments and pick different sandboxes (#36).
+
 ## Scratch
 
 Plans and notes go in `tmp/` (gitignored). Spike scripts go in `spikes/`.
