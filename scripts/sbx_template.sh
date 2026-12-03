@@ -89,8 +89,12 @@ fi
 if [ "$STACK" = python ]; then
   echo "==> installing just $JUST_VERSION"
   # The PyPI build of just: uv is in the stock image, so no apt source or curl is needed.
+  # Root's uv gets its own cache: HOME is /home/agent, and a root-owned ~/.cache/uv in the image
+  # makes every `uv run` of the agent user fail with "Permission denied".
   sbx exec -u root "$BUILD" sh -c "
-    UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin uv tool install rust-just==$JUST_VERSION
+    UV_CACHE_DIR=/tmp/uv-root-cache UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin \\
+      uv tool install rust-just==$JUST_VERSION
+    rm -rf /tmp/uv-root-cache
     just --version
   " </dev/null
 fi
