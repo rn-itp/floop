@@ -186,7 +186,7 @@ def test_wake_skips_a_run_whose_flow_changed(ff, ff_home, own_toy, background):
     assert result.returncode == 1
     assert (
         "warning: skipped changed: flow toy changed since the run started; "
-        "resume it with: floop resume changed --force"
+        "resume it with: floop resume changed --accept-flow-change"
     ) in result.stderr
     assert "all runs awake" not in result.stdout
     assert status_of(ff, run_id) == "asleep"

@@ -189,7 +189,7 @@ tests/                <span class="c"># no flow.py: skipped</span>
     <li>The same name in two folders is an error naming both. Nothing silently wins.</li>
     <li><code>floop list</code> shows every flow with its arguments, or the error that stops it from loading. A broken flow doesn't break the others.</li>
     <li><code>flow.py</code> is imported as the package <code>floop_flows.&lt;folder&gt;</code>, so files next to it are imported <b>relatively</b>: <code>from .routes import after_check</code>.</li>
-    <li>At run start the whole folder is hashed. Edit it while a run waits and <code>respond</code>/<code>resume</code> ask for <code>--force</code>.</li>
+    <li>At run start the whole folder is hashed. Edit it while a run waits and <code>respond</code>/<code>resume</code> stop (exit 3) until you pass <code>--accept-flow-change</code>.</li>
   </ul>
 </div>
 
@@ -752,8 +752,8 @@ run release-notes-20261116-163617-ce54 done
 calls:
     1  draft                writer                 done        r1       5.5s  $0.0039  6e7c3b45-…</pre>
 <div class="note"><b>Changed the flow while a run waits?</b> The folder hash no longer matches, so
-<code>floop respond &lt;run&gt; --force</code> (or <code>floop resume &lt;run&gt; --force</code>) continues it with the new code. Without
-<code>--force</code> it stops and tells you why.</div>
+<code>floop respond &lt;run&gt; --accept-flow-change</code> (or <code>floop resume &lt;run&gt; --accept-flow-change</code>) continues it with the new code. Without
+<code>--accept-flow-change</code> it stops and tells you why.</div>
 
 <h2 id="testing">Testing a flow</h2>
 <p class="sub">The same three layers as the factory itself, with no mocks: pure functions get unit

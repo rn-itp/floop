@@ -9,6 +9,7 @@ from rich.color import Color
 from textual.content import Content
 
 from floop import db
+from floop.flow_hash import flow_hash
 from floop.tui import styles
 
 from ..conftest import EXAMPLES
@@ -774,3 +775,84 @@ def test_a_url_in_the_state_tab_is_a_coloured_underlined_link_and_a_click_opens_
         assert out.read_text().strip() == url
 
     drive(app, steps)
+
+
+@pytest.fixture
+def changed_flow(ff, ff_home, tmp_path):
+    """A waiting run of a flow whose file changed after the run started."""
+    flows = tmp_path / "my-flows"
+    shutil.copytree(EXAMPLES / "toy", flows / "toy")
+    (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
+    run_id = run_id_of(ff("run", "toy", "--rounds", "2", "--alias", "gate-me"))
+    with (flows / "toy" / "flow.py").open("a") as f:
+        f.write("# changed\n")
+    return run_id
+
+
+def test_answer_with_a_changed_flow_asks_then_reruns_with_the_accept_option(ff_home, changed_flow):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, changed_flow)(pilot)
+        await pilot.press("a")
+        await wait_until(pilot, lambda: app.screen.id == "answer")
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: app.screen.id == "confirm")
+        assert "Flow toy changed" in str(app.screen.query_one("#message").content)
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: stored_status(ff_home, changed_flow) == "done")
+
+    drive(app, steps)
+
+
+def test_cancelling_the_flow_change_popup_leaves_the_run_waiting(ff_home, changed_flow):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, changed_flow)(pilot)
+        await pilot.press("a")
+        await wait_until(pilot, lambda: app.screen.id == "answer")
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: app.screen.id == "confirm")
+        await pilot.press("escape")
+        await pilot.pause(1)
+        assert stored_status(ff_home, changed_flow) == "waiting"
+
+    drive(app, steps)
+
+
+def test_resume_with_a_changed_flow_asks_then_reruns_with_the_accept_option(ff, ff_home, tmp_path):
+    flows = tmp_path / "my-flows"
+    shutil.copytree(EXAMPLES / "toy", flows / "toy")
+    (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
+    run_id = run_id_of(ff("run", "toy", "--fail-at", "1", check=False))
+    with (flows / "toy" / "flow.py").open("a") as f:
+        f.write("# changed\n")
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, run_id)(pilot)
+        await pilot.press("r")
+        await wait_until(pilot, lambda: app.screen.id == "confirm")
+        await pilot.press("enter")
+        await wait_until(
+            pilot,
+            lambda: (
+                app.screen.id == "confirm"
+                and "Flow toy" in str(app.screen.query_one("#message").content)
+            ),
+        )
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: stored_hash(ff_home, run_id) == flow_hash(flows / "toy"))
+        await wait_until(pilot, lambda: any(n.endswith(": ok") for n in notifications(app)))
+        assert not any("changed" in n and "error" in n for n in notifications(app))
+
+    drive(app, steps)
+
+
+def stored_hash(ff_home, run_id) -> str:
+    conn = db.open_db(ff_home / "factory.db")
+    try:
+        return db.get_run(conn, run_id).flow_hash
+    finally:
+        conn.close()

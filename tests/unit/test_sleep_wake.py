@@ -42,7 +42,7 @@ def test_the_line_for_a_stopped_run_says_how_it_ended():
 def test_a_run_whose_flow_changed_is_skipped_with_how_to_resume_it():
     assert sleep_wake.skipped_line(run("toy-1", "asleep", "a")) == (
         "warning: skipped a: flow toy changed since the run started; "
-        "resume it with: floop resume a --force"
+        "resume it with: floop resume a --accept-flow-change"
     )
 
 
@@ -58,7 +58,8 @@ def test_the_screen_ends_with_what_happened():
     assert sleep_wake.screen_end("sleep", []) == "All runs asleep: safe to close the lid"
     assert sleep_wake.screen_end("wake", []) == "All runs awake"
     assert sleep_wake.screen_end("wake", ["a", "b"]) == (
-        "Awake, except a, b: their flow changed (resume each with: floop resume <run> --force)"
+        "Awake, except a, b: their flow changed "
+        "(resume each with: floop resume <run> --accept-flow-change)"
     )
 
 

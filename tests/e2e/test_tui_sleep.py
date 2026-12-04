@@ -1,11 +1,13 @@
 # ABOUTME: E2E tests for sleep and wake in `floop tui` (headless pilot, real FLOOP_HOME, toy runs):
 # ABOUTME: Z and W with their progress screen, the keys shown, and r on an asleep run.
+import shutil
+
 import pytest
 
 from floop.logo import logo_rows
 from floop.tui.sleep_screen import SleepScreen
 
-from ..conftest import wait_for
+from ..conftest import EXAMPLES, wait_for
 from .cli_support import row_pid, run_id_of
 from .tui_support import drive, make_app, rename_table, stored_status, wait_until
 
@@ -111,5 +113,41 @@ def test_a_database_error_on_the_sleep_screen_shows_a_notice(ff, ff_home):
             assert app.screen.id == "sleep"
         finally:
             rename_table(ff_home, "runs_away", "runs")
+
+    drive(app, steps)
+
+
+def test_r_on_an_asleep_run_with_a_changed_flow_asks_then_wakes_it(
+    ff, ff_home, tmp_path, background
+):
+    flows = tmp_path / "my-flows"
+    shutil.copytree(EXAMPLES / "toy", flows / "toy")
+    (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
+    run_id = run_id_of(
+        ff("run", "toy", "--alias", "busy", "--sleep", "8", "--rounds", "3", "--detach")
+    )
+    background.append(row_pid(ff_home, run_id))
+    wait_for(lambda: stored_status(ff_home, run_id) == "running")
+    ff("sleep")
+    with (flows / "toy" / "flow.py").open("a") as f:
+        f.write("# changed\n")
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await pilot.press("r")
+        await wait_until(pilot, lambda: app.screen.id == "confirm")
+        assert "Wake busy" in text_of(app, "#message")
+        await pilot.press("enter")
+        await wait_until(
+            pilot,
+            lambda: (
+                "Flow toy changed" in text_of(app, "#message")
+                if app.screen.id == "confirm"
+                else False
+            ),
+        )
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: stored_status(ff_home, run_id) != "asleep")
+        background.append(row_pid(ff_home, run_id))
 
     drive(app, steps)

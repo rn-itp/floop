@@ -189,8 +189,8 @@ def test_changed_flow_requires_force(ff, ff_home, tmp_path):
     with (flows / "toy" / "flow.py").open("a") as f:
         f.write("# changed\n")
     result = ff("respond", run_id, "--set", "decision=approve", check=False)
-    assert result.returncode == 1
-    assert "--force" in result.stderr
+    assert result.returncode == 3
+    assert "--accept-flow-change" in result.stderr
     assert status_of(ff, run_id) == "waiting"
     forced = ff("respond", run_id, "--set", "decision=approve", "--force")
     assert "changed" in forced.stderr
@@ -245,7 +245,7 @@ def test_respond_on_changed_flow_does_not_import_it(ff, ff_home, tmp_path):
     with (flows / "toy" / "flow.py").open("a") as f:
         f.write(f"\nopen({str(marker)!r}, 'w').close()\n")
     result = ff("respond", run_id, "--set", "decision=approve", check=False)
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert not marker.exists()
 
 

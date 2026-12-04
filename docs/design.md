@@ -118,9 +118,14 @@ this file when a decision changes; do not leave stale decisions in place.
 - At run start the factory stores a hash of the flow folder (every file's relative path and bytes,
   `__pycache__` and `*.pyc` ignored, and so are hidden files and folders below the flow folder:
   `.DS_Store`, vim's `.flow.py.swp`, `.pytest_cache`). On `resume` and `respond`, if the hash
-  differs, it warns and requires `--force` (no silent drift; but we can still fix a flow while a
-  run is paused). A run started before hidden files were ignored, whose flow folder held one,
-  sees a changed hash once: `--force` continues it.
+  differs, it warns and exits 3 (no silent drift; but we can still fix a flow while a run is
+  paused). `--accept-flow-change` accepts the change once and stores the new hash on the run, so the
+  next `respond` or `resume` needs no option; a later change is refused again. `--force` implies it.
+  The two consents are separate: on `resume`, `--force` also takes over a live process (see "Taking
+  over a run"). The hash is stored before the answer is validated and before the flow loads: a bad
+  `--set`, or a flow that fails to import, still stores it. The next `respond` shows no hash
+  warning, only the real error; the user accepted that version. A run started before hidden files
+  were ignored, whose flow folder held one, sees a changed hash once.
 
 ### State and artifacts
 
@@ -188,8 +193,8 @@ No background service in v1. Each command runs in the foreground and exits.
 | `floop show <run>` | `alias <alias>` under `run`, the steps the run went through (node, times, status; one row per gate: a `waiting` step and the re-run that answered it merge into one row whose duration is the human's wait and whose status is `human: answered`, `human: waiting` or `human: <status>`, recognised by the `waiting` status alone; each line ends with `wrote: key, key` for the state keys that node execution wrote, a gate's row showing what the answering rerun wrote), the agent calls (node, role, status, round, duration, cost, session id), the commands the run made (`commands:`, or `commands: none`: seq, node, status, exit code, duration, the argv shortened to 60 characters, `host` before the argv of a trusted host tool, the log path relative to the run folder; see §8), current gate message, registered artifact paths. It reads the run and its gate before printing: a run read as waiting whose gate was answered meanwhile is read again, so every line shows the run after the answer. Opens nothing |
 | `floop show <run> --call N` | the trace of one agent call (from its stream-json file) |
 | `floop show <run> --node <name> [--round N]` | what one node execution wrote to the flow state (default: the last round): the node, its round out of how many, its steps' statuses and times, then that execution's commands (the same lines as `commands:`, joined on the task id), then every key it wrote with its full value as indented JSON. Round N is the node's Nth execution (its Nth distinct task id, in order of first step row). An unknown node: `error: run <id> has no step <name>`, exit 1; a round out of range names the rounds there are. `--node` with `--call` is exit 2. Runs from before task ids were recorded show nothing for it (spike 23) |
-| `floop respond <run> [--set k=v…] [--detach]` | answers the waiting gate, then continues the run in this terminal (`--detach`: the checks and the answer stay in the foreground, the continuing is a background process) |
-| `floop resume <run> [--force] [--detach]` | continues after a crash/kill/Ctrl-C, or an asleep run (one `wake`), from the last checkpoint (a run that failed before its first checkpoint, e.g. in `build`, starts from the beginning). `--force` also takes over a run whose process is still alive (see "Taking over a run" below) |
+| `floop respond <run> [--set k=v…] [--accept-flow-change] [--detach]` | answers the waiting gate, then continues the run in this terminal (`--detach`: the checks and the answer stay in the foreground, the continuing is a background process) |
+| `floop resume <run> [--accept-flow-change] [--force] [--detach]` | continues after a crash/kill/Ctrl-C, or an asleep run (one `wake`), from the last checkpoint (a run that failed before its first checkpoint, e.g. in `build`, starts from the beginning). `--force` also takes over a run whose process is still alive (see "Taking over a run" below) |
 | `floop sleep [<run>]` | stops every running run (or one) safely, e.g. before closing the lid; see "Sleep and wake" below |
 | `floop wake [<run>]` | continues every asleep run (or one), each in a background process (`resume --detach`) |
 | `floop delete <run>... [--force] [--dry-run] [--yes]`, `floop delete --older-than <age> [--include-failed] ...` | removes runs as if they never existed. Exactly one selector: run ids (any status; an unknown id is an error and nothing is deleted) or `--older-than` (`30d`, `12h`, `45m`: runs whose `updated_at` is older and whose displayed status is `done`, plus `failed`/`dead` with `--include-failed`; never `waiting` or `running`; none: `nothing to delete`). Prints the selected runs as the `status` table and `N run(s) to delete`; `--dry-run` stops there. Else asks `delete these N runs? [y/N]` (`delete this run? [y/N]` for one; `--yes` skips it; anything but y/yes is `aborted`, exit 1). Each run: the flow's `delete(ctx, state)` hook, the run folder, the run's rows in `runs`, `steps`, `calls` and `commands`, and its LangGraph checkpoint thread (`delete_thread`). A running run is refused (the whole command, before deleting anything) unless `--force`, which SIGTERMs (then SIGKILLs) its process. Open agent calls are always killed first, like a resume claim (a dead run's agent may still run in its sandbox). If a flow cannot be loaded: by id the whole command is refused unless `--force`; by age that run is skipped with a warning (`skipped <id>: ...`); with `--force` it is deleted without the hook and warns that its cleanup was skipped. A raising hook deletes nothing for that run; a failing run warns (`failed <id>: ...`) and the others continue. Ends `deleted N run(s)` (`, failed M`); exit 1 if any failed or were skipped. Afterwards (only if every run was deleted) the sandboxes those runs used that no remaining run uses are removed, one `sandbox <name> removed` line each (`sbx rm --force`, then the scratch folder; a failing `sbx rm` prints `error: sbx rm <name> failed: …`, exit 1, after trying the others). `--sandboxes` removes every unused sandbox without deleting a run (alone, or after the runs when given with them; ids with `--older-than` stay refused); `--dry-run` lists the sandboxes (`sandbox <name> to remove`) and the prompt names them. Which sandboxes a run uses is the `run_sandboxes (run_id, name)` table, written when the run first makes one ready (`Executor.sandbox`, `None` for local). Only sandboxes listed by `sbx ls --json`, named `floop-…`, whose scratch folder `<home>/sandboxes/<name>` exists in this home are ever removed (not other tools' sandboxes, nor another `FLOOP_HOME`'s); sandboxes from before the table have no rows and count as unused. Without sbx or an sbx profile nothing happens, silently. Files staged in sandboxes go with them. The decisions (selector checks, the selection, the sandbox plan, the question) are pure functions in `src/floop/deletion.py`; the command only prints, asks and executes |
@@ -240,7 +245,7 @@ for the end of the day, instead of a laptop sleep that kills runs mid-step.
   none: `no asleep runs`), and starts each as `resume --detach` does (`<alias or id>  awake, log
   <path>`), ending `all runs awake`. A run whose flow changed since it started is skipped
   (`warning: skipped <ref>: flow <flow> changed since the run started; resume it with: floop
-  resume <ref> --force`), exit 1. `resume` continues an asleep run too.
+  resume <ref> --accept-flow-change`), exit 1. `resume` continues an asleep run too.
 - A laptop that sleeps without `floop sleep` behaves as before: the run shows dead (its heartbeat is stale). If its process died, `resume` it; if the process is still alive (suspended, it beats again once it runs), `resume` refuses it without `--force`.
 - Limit: pure Python work in a parallel branch (no child process) is not interrupted; the stop
   waits for it.
@@ -317,7 +322,9 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   `r` only for failed or dead runs, `d` refuses a running run (use `floop delete --force`); the
   delete popup names the sandboxes it removes (`deletion.sandboxes_for_delete`, found in a thread
   as `sbx ls` can be slow: `checking…` until then, `unknown (<error>)` when sbx fails). Each confirms
-  once (`enter`), `esc` cancels.
+  once (`enter`), `esc` cancels. When `a` or `r` fails because the flow changed (exit 3), a popup
+  asks "continue anyway?"; `enter` reruns the same command with `--accept-flow-change` only (never
+  `--force`: a live process is not taken over from the TUI), `esc` leaves the run unchanged.
 - **The run screen** (`enter` on a row; `esc` back; `src/floop/tui/run_screen.py`, pure parts in
   `run_graph.py` and `run_detail.py`). Header: alias, flow, status, rounds, time, cost, then the run's progress track (`progress.track_marks` on the loaded graph, styled as in the overview, refreshed each tick) and the header keys. Left, the
   graph as a list built from the flow's `get_graph()` (loaded from the run's `flow_dir`; a flow
@@ -451,7 +458,7 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   whose pid is alive, whatever its heartbeat: `error: run <id> is still running in pid <pid>
   (its heartbeat may only be late, e.g. after the laptop slept); if pid <pid> is not floop, take
   the run over with --force`. A dead heartbeat alone is not proof: a suspended process (a laptop
-  asleep) is alive and continues on wake. `--force` takes the run over anyway, for a pid that
+  asleep) is alive and continues on wake. `--force` takes the run over anyway (`--accept-flow-change` does not), for a pid that
   another program got after a reboot, or a floop process you know is stuck.
 - Only the process that claimed the run last writes to it: its status, heartbeat, step rows
   and the closing of open commands and calls carry `AND pid = <own pid>`. A process that finds

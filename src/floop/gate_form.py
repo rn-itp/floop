@@ -45,6 +45,14 @@ def resume_argv(ref: str) -> list[str]:
     return _floop("resume", ref, "--detach")
 
 
+def with_accept_flow_change(argv: list[str]) -> list[str]:
+    """`argv` of a floop command with `--accept-flow-change` after the subcommand, once."""
+    if "--accept-flow-change" in argv:
+        return list(argv)
+    i = argv.index("-m") + 3
+    return [*argv[:i], "--accept-flow-change", *argv[i:]]
+
+
 def delete_argv(ref: str) -> list[str]:
     return _floop("delete", ref, "--yes")
 

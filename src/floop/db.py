@@ -348,6 +348,11 @@ def set_status(
     return cursor.rowcount == 1
 
 
+def set_flow_hash(conn: sqlite3.Connection, run_id: str, flow_hash: str) -> None:
+    """Store the flow hash the user accepted; nothing else on the run changes."""
+    conn.execute("UPDATE runs SET flow_hash = ? WHERE id = ?", (flow_hash, run_id))
+
+
 def claim_run(
     conn: sqlite3.Connection,
     run_id: str,
