@@ -21,6 +21,7 @@ SELECTED_ROW = "#241c3d"
 FAILED = "#ff7a85"
 DONE = "#5fd49a"
 ASLEEP = "#7d8fbf"
+LINK = "#6cb6ff"
 
 THEME = Theme(
     name="floop",

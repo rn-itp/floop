@@ -11,7 +11,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
-from textual.widgets import Log, OptionList, Static
+from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from floop import db, deletion, detach, engine, graph_view
@@ -62,6 +62,7 @@ from floop.run_graph import (
 from floop.run_graph import start_node as first_node
 from floop.run_status import run_display_status
 from floop.step_rows import executions
+from floop.tui.link_log import LinkLog
 from floop.tui.styles import styled_track
 
 RUN_ENTRY = "__run__"
@@ -150,7 +151,7 @@ class RunScreen(Screen):
             with Vertical(id="panel"):
                 yield Static(id="tabs")
                 yield Static(id="title")
-                yield Log(max_lines=MAX_LINES, id="content")
+                yield LinkLog(max_lines=MAX_LINES, id="content")
         yield Static(id="run-keys")
 
     @property
@@ -177,7 +178,7 @@ class RunScreen(Screen):
         self.load()
         graph = self.query_one("#graph", OptionList)
         graph.clear_options()
-        self.query_one("#content", Log).clear()
+        self.query_one("#content", LinkLog).clear()
         options = [Option(self.run_prompt(), id=RUN_ENTRY)]
         for line in self.lines:
             if line.kind == "node":
@@ -361,7 +362,7 @@ class RunScreen(Screen):
         return self.query_one(f"#{self.pane}", OptionList)
 
     def in_details(self) -> bool:
-        return self.focused is self.query_one("#content", Log)
+        return self.focused is self.query_one("#content", LinkLog)
 
     def on_descendant_focus(self) -> None:
         self.render_panel()
@@ -399,7 +400,7 @@ class RunScreen(Screen):
             self.render_panel()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        self.query_one("#content", Log).focus()
+        self.query_one("#content", LinkLog).focus()
 
     def tabs(self) -> list[str]:
         if self.node == RUN_ENTRY:
@@ -455,7 +456,7 @@ class RunScreen(Screen):
         rebuilt = key != self.source_key or data != self.source_data
         if key != self.source_key:
             self.shown = []
-            self.query_one("#content", Log).clear()
+            self.query_one("#content", LinkLog).clear()
         if rebuilt:
             # The same view with new data keeps what is shown: only the change is written.
             self.source = self.make_source(current, task_id)
@@ -520,7 +521,7 @@ class RunScreen(Screen):
 
     def show_lines(self, lines: list[str]) -> None:
         """Write only what is new when the lines grew; rewrite them when they changed."""
-        log = self.query_one("#content", Log)
+        log = self.query_one("#content", LinkLog)
         lines = [line or " " for line in lines]  # Log drops empty lines
         if lines == self.shown:
             return
@@ -641,7 +642,7 @@ class RunScreen(Screen):
         if self.in_details():
             self.action_tab(1)
         else:
-            self.query_one("#content", Log).focus()
+            self.query_one("#content", LinkLog).focus()
 
     def action_expand(self) -> None:
         if not self.in_details() or not self.expandable():

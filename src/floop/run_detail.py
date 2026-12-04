@@ -1,6 +1,7 @@
 # ABOUTME: The data behind the run screen's details: a node's tabs, title, execution state,
 # ABOUTME: error, calls, commands, state and files, and incremental readers for logs and traces.
 import json
+import re
 from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -184,6 +185,25 @@ def artifact_files(run_dir: Path) -> list[tuple[str, int]]:
         for p in sorted(root.rglob("*"))
         if p.is_file()
     ]
+
+
+_URL = re.compile(r"https?://[^\s\"'<>]+")
+_URL_END = ".,;:!?)]}"
+
+
+def url_spans(line: str) -> list[tuple[int, int]]:
+    """The `(start, end)` of each http(s) URL in `line`, without trailing punctuation. A closing
+    `)` stays when the URL has an opening `(` for it."""
+    spans = []
+    for m in _URL.finditer(line):
+        start, end = m.start(), m.end()
+        while end > start and line[end - 1] in _URL_END:
+            if line[end - 1] == ")" and line[start:end].count("(") >= line[start:end].count(")"):
+                break
+            end -= 1
+        if end > start + line[start:end].index("://") + len("://"):
+            spans.append((start, end))
+    return spans
 
 
 def _value_lines(value: Any) -> list[str]:

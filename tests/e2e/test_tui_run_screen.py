@@ -742,3 +742,35 @@ def test_t_keeps_the_focus_on_the_details(ff_home, waiting):
         assert focused_id(app) == "timeline"
 
     drive(app, steps)
+
+
+def test_a_url_in_the_state_tab_is_a_coloured_underlined_link_and_a_click_opens_it(
+    ff, ff_home, waiting, tmp_path
+):
+    out = opener_script(tmp_path, ff_home)
+    url = "https://github.com/o/r/pull/7"
+    ff("respond", waiting, "--set", "decision=approve", "--set", f"note={url}")
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        graph = app.screen.query_one("#graph")
+        graph.highlighted = graph_nodes(app).index("human_check")
+        await pilot.press("right")  # to the details
+        await goto_tab(app, "state")(pilot)
+        await wait_until(pilot, lambda: url in panel_text(app))
+        log = app.screen.query_one("#content")
+        y = next(i for i, line in enumerate(log.lines) if url in line)
+        linked = log.render_line(y)
+        segs = [s for s in linked if s.style and s.style.link == url]
+        assert "".join(s.text for s in segs) == url
+        assert all(s.style.underline for s in segs)
+        assert all(s.style.color == Color.parse(styles.LINK) for s in segs)
+        other = next(i for i, line in enumerate(log.lines) if url not in line)
+        assert all(s.style is None or not s.style.link for s in log.render_line(other))
+        x = linked.text.index(url) + 2
+        await pilot.click("#content", offset=(x, y))
+        await wait_until(pilot, out.exists)
+        assert out.read_text().strip() == url
+
+    drive(app, steps)
