@@ -20,6 +20,7 @@ from floop.run_detail import (
     panel_title,
     state_lines,
     trace_lines,
+    url_spans,
 )
 
 pytestmark = pytest.mark.unit
@@ -247,3 +248,36 @@ def test_panel_title_names_the_round_when_there_are_several():
 def test_panel_title_is_the_node_alone_with_one_round_or_none():
     assert panel_title("step", 1, 1) == "step"
     assert panel_title("step", 0, 0) == "step"
+
+
+def urls_in(line):
+    return [line[a:b] for a, b in url_spans(line)]
+
+
+def test_url_spans_finds_http_and_https_urls_and_none_in_plain_text():
+    line = "see http://a.example/x and https://b.example/y?q=1 now"
+    assert urls_in(line) == ["http://a.example/x", "https://b.example/y?q=1"]
+    assert url_spans("no link here, just text") == []
+
+
+@pytest.mark.parametrize("tail", [".", ",", ";", ")", ".)", "),"])
+def test_url_spans_leaves_trailing_punctuation_outside(tail):
+    assert urls_in(f"go to https://x.example/p{tail}") == ["https://x.example/p"]
+
+
+def test_url_spans_finds_a_url_in_json_without_the_quotes():
+    assert urls_in('  "pr_urls": ["https://github.com/o/r/pull/1"],') == [
+        "https://github.com/o/r/pull/1"
+    ]
+
+
+@pytest.mark.parametrize("line", ["https://", "http://.", "see https://).", "x http:// y"])
+def test_url_spans_ignores_a_bare_scheme(line):
+    assert url_spans(line) == []
+
+
+def test_url_spans_keeps_balanced_parentheses():
+    assert urls_in("see https://en.wikipedia.org/wiki/Foo_(bar).") == [
+        "https://en.wikipedia.org/wiki/Foo_(bar)"
+    ]
+    assert urls_in("(see https://x.example/a)") == ["https://x.example/a"]

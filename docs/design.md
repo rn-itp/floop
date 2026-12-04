@@ -367,8 +367,10 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   ←/→ tab  esc graph` in the details; `[ ] round` with more than one round, `enter expand` on a
   commands tab with a command log while the details have the focus, `g` when the flow loads).
   Razvan: `←`/`→` for tabs (most nodes have one round), and no key shown that does nothing.
-- The panel is a `Log` (capped at 5000 lines) updated every second with only the lines that are
-  new; it follows the end unless scrolled up. Logs and traces are read incrementally
+- URLs (`run_detail.url_spans`) in any tab are drawn underlined and coloured (`styles.LINK`) with
+  an OSC 8 link, and a click on one opens it with the opener of `graph --open`.
+- The panel is a `LinkLog` (`tui/link_log.py`, a `Log`; capped at 5000 lines) updated every
+  second with only the lines that are new; it follows the end unless scrolled up. Logs and traces are read incrementally
   (`run_detail.Tail`), and a log or trace keeps only its last 5000 lines in memory. A tab's lines
   are built again when the execution's data changes (the run's status, its steps, commands and
   calls, the writes read), keeping what is already shown. `node_writes` is read in a thread, on
