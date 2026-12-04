@@ -1,6 +1,7 @@
 # ABOUTME: The `floop tui` overview: Needs attention / All runs tables refreshed from factory.db
 # ABOUTME: every second, title counts, the summary strip, and keys that start floop commands.
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -23,7 +24,14 @@ from floop.config import Config
 from floop.discovery import FlowError
 from floop.executor import ExecutorError
 from floop.file_open import editor_command, gate_files, open_command
-from floop.gate_form import delete_argv, form_fields, respond_argv, resume_argv
+from floop.flow_hash import FLOW_CHANGED_EXIT
+from floop.gate_form import (
+    delete_argv,
+    form_fields,
+    respond_argv,
+    resume_argv,
+    with_accept_flow_change,
+)
 from floop.overview import (
     SORT_KEYS,
     STATUS_MARKS,
@@ -691,6 +699,16 @@ class FloopApp(App):
         self.notify(f"{what}: started")
         self.run_command(argv, what)
 
+    def ask_accept_flow_change(self, argv: list[str], what: str, flow: str) -> None:
+        """The flow changed since the run started: ask, then rerun with only that consent."""
+
+        def chosen(yes: bool | None) -> None:
+            if yes:
+                self.start_command(with_accept_flow_change(argv), what)
+
+        message = f"Flow {flow} changed since the run started. Continue anyway? ({what})"
+        self.push_screen(ConfirmScreen("Flow changed", message), chosen)
+
     @work(thread=True)
     def run_command(self, argv: list[str], what: str) -> None:
         """Run a floop command against this app's home; report how it ended."""
@@ -705,6 +723,11 @@ class FloopApp(App):
         )
         if result.returncode == 0:
             self.call_from_thread(self.notify, f"{what}: ok")
+        elif result.returncode == FLOW_CHANGED_EXIT:
+            found = re.search(r"flow (\S+) changed", result.stderr)
+            flow = found.group(1) if found else "the flow"
+            self.call_from_thread(self.ask_accept_flow_change, argv, what, flow)
+            return
         else:
             lines = (result.stderr or result.stdout).strip().splitlines()
             detail = lines[-1] if lines else f"exit {result.returncode}"

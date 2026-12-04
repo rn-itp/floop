@@ -38,7 +38,7 @@ def stopped_line(run: RunRow, status: str) -> str:
 def skipped_line(run: RunRow) -> str:
     return (
         f"warning: skipped {ref(run)}: flow {run.flow} changed since the run started; "
-        f"resume it with: floop resume {ref(run)} --force"
+        f"resume it with: floop resume {ref(run)} --accept-flow-change"
     )
 
 
@@ -63,5 +63,5 @@ def screen_end(kind: Kind, skipped: list[str]) -> str:
         return "All runs awake"
     return (
         f"Awake, except {', '.join(skipped)}: their flow changed "
-        "(resume each with: floop resume <run> --force)"
+        "(resume each with: floop resume <run> --accept-flow-change)"
     )

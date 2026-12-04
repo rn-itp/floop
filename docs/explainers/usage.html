@@ -352,10 +352,10 @@ floop resume &lt;run&gt;</div>
   </div>
   <div class="card case">
     <h3>The flow changed since the run started</h3>
-    <div class="sym">warning: flow implement-review changed since the run started; rerun with --force to continue anyway</div>
-    <div class="cmd">floop respond &lt;run&gt; --force --set decision=approve
-floop resume &lt;run&gt; --force</div>
-    <p>Happens after you edit the flow's files (or merge changes to them) while a run waits. <code>--force</code> continues with the current flow.</p>
+    <div class="sym">warning: flow implement-review changed since the run started; rerun with --accept-flow-change to continue anyway</div>
+    <div class="cmd">floop respond &lt;run&gt; --accept-flow-change --set decision=approve
+floop resume &lt;run&gt; --accept-flow-change</div>
+    <p>Happens after you edit the flow's files (or merge changes to them) while a run waits. <code>--accept-flow-change</code> continues with the current flow, once per change. The TUI asks first.</p>
   </div>
   <div class="card case">
     <h3>Clean up</h3>

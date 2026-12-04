@@ -3,6 +3,9 @@
 import hashlib
 from pathlib import Path
 
+# Exit code of `respond` and `resume` when the flow changed and the change was not accepted.
+FLOW_CHANGED_EXIT = 3
+
 
 def _ignored(rel: Path) -> bool:
     """Bytecode caches, and hidden files and folders (`.DS_Store`, vim swap files, tool caches)."""

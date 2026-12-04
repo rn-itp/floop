@@ -196,7 +196,7 @@ that terminal says how to wake it. `Ctrl-C` on `floop sleep` stops the waiting, 
 
 `floop wake` starts each asleep run in the background (`floop resume <run>` wakes one in your
 terminal). If you changed a flow's files meanwhile, its runs stay asleep with a warning;
-`floop resume <run> --force` continues one anyway.
+`floop resume <run> --accept-flow-change` continues one anyway (once per flow change).
 
 ## When something goes wrong
 
@@ -208,8 +208,8 @@ floop resume <run-id>
 ```
 
 `Ctrl-C` in the middle of an agent call is the same as a kill: `resume` continues that call's
-session. It also kills the commands and agents of parallel branches, which run again on resume. If the flow's files changed since the run started, `resume` refuses; `--force` continues
-anyway.
+session. It also kills the commands and agents of parallel branches, which run again on resume. If the flow's files changed since the run started, `resume` and `respond` refuse (exit 3);
+`--accept-flow-change` continues anyway, once per flow change. `--force` also does that.
 
 Delete runs you no longer need (their folder, database rows and worktree). Sandboxes that only
 deleted runs used are removed too; `--sandboxes` removes every unused sandbox of this home:

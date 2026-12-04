@@ -533,3 +533,11 @@ def test_processes_opening_an_old_or_missing_database_at_once_all_succeed(tmp_pa
     assert results == [""] * len(procs)
     with db.connect(path) as conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+
+
+def test_set_flow_hash_changes_only_the_hash(tmp_path):
+    conn = db.open_db(tmp_path / "factory.db")
+    row = make_run("toy-1", 100.0)
+    db.create_run(conn, row)
+    db.set_flow_hash(conn, "toy-1", "def")
+    assert db.get_run(conn, "toy-1") == db.RunRow(**{**row.__dict__, "flow_hash": "def"})

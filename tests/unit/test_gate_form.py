@@ -14,6 +14,7 @@ from floop.gate_form import (
     resume_argv,
     sleep_argv,
     wake_argv,
+    with_accept_flow_change,
 )
 
 pytestmark = pytest.mark.unit
@@ -69,3 +70,13 @@ def test_delete_argv_does_not_ask():
 def test_sleep_and_wake_argv_take_every_run():
     assert sleep_argv() == [sys.executable, "-m", "floop.cli", "sleep"]
     assert wake_argv() == [sys.executable, "-m", "floop.cli", "wake"]
+
+
+def test_accept_flow_change_goes_after_the_subcommand_once_and_never_forces():
+    argv = respond_argv("run-1", {"decision": "approve"})
+    accepted = with_accept_flow_change(argv)
+    assert accepted.index("--accept-flow-change") == argv.index("respond") + 1
+    assert accepted.count("--accept-flow-change") == 1
+    assert with_accept_flow_change(accepted) == accepted
+    assert "--force" not in accepted
+    assert [a for a in accepted if a != "--accept-flow-change"] == argv

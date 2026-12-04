@@ -26,7 +26,7 @@ from floop.config import Config, ConfigError, factory_home, load_config
 from floop.context import FlowContext
 from floop.discovery import FlowError, args_command, find_flow
 from floop.executor import ExecutorError
-from floop.flow_hash import flow_hash
+from floop.flow_hash import FLOW_CHANGED_EXIT, flow_hash
 from floop.gate import AnswerError, parse_set_args, validate_answer
 from floop.listing import format_listing, list_flows
 from floop.logo import logo_text
@@ -52,6 +52,10 @@ class LogoGroup(TyperGroup):
 
 app = typer.Typer(cls=LogoGroup, no_args_is_help=True, add_completion=False)
 
+AcceptFlowOption = Annotated[
+    bool,
+    typer.Option("--accept-flow-change", help="Continue even if the flow changed (stored once)"),
+]
 ForceOption = Annotated[bool, typer.Option("--force", help="Continue even if the flow changed")]
 
 
@@ -140,14 +144,19 @@ def _report(config: Config, run_id: str, outcome: engine.Outcome, alias: str | N
         raise typer.Exit(1)
 
 
-def _check_hash(run: db.RunRow, force: bool) -> None:
-    if flow_hash(run.flow_dir) == run.flow_hash:
+def _check_hash(config: Config, run: db.RunRow, accept: bool) -> None:
+    """A changed flow stops the command (exit 3) unless the user accepts it; an accepted change
+    is stored, so it is seen once. This happens before the answer or the flow is validated."""
+    current = flow_hash(run.flow_dir)
+    if current == run.flow_hash:
         return
     message = f"warning: flow {run.flow} changed since the run started"
-    if not force:
-        typer.echo(f"{message}; rerun with --force to continue anyway", err=True)
-        raise typer.Exit(1)
-    typer.echo(f"{message}; continuing because of --force", err=True)
+    if not accept:
+        typer.echo(f"{message}; rerun with --accept-flow-change to continue anyway", err=True)
+        raise typer.Exit(FLOW_CHANGED_EXIT)
+    typer.echo(f"{message}; continuing because you accepted the change", err=True)
+    with _open(config) as conn:
+        db.set_flow_hash(conn, run.id, current)
 
 
 def _prompt_answer(schema: type[BaseModel]) -> dict[str, Any]:
@@ -469,6 +478,7 @@ def respond(
     set_: Annotated[
         list[str] | None, typer.Option("--set", help="Answer a field: --set name=value")
     ] = None,
+    accept_flow_change: AcceptFlowOption = False,
     force: ForceOption = False,
     detached: DetachOption = False,
 ) -> None:
@@ -479,7 +489,7 @@ def respond(
     current = _status(run)
     if current != "waiting":
         _fail(f"run {run.id} is {current}, not waiting")
-    _check_hash(run, force)
+    _check_hash(config, run, accept_flow_change or force)
     with _clean_errors():
         payload, schema = engine.waiting_gate(config, run)
         try:
@@ -499,6 +509,7 @@ def respond(
 @app.command()
 def resume(
     run_id: str,
+    accept_flow_change: AcceptFlowOption = False,
     force: ForceOption = False,
     detached: DetachOption = False,
 ) -> None:
@@ -516,7 +527,7 @@ def resume(
         )
     if current == "done":
         _fail(f"run {run.id} is already done")
-    _check_hash(run, force)
+    _check_hash(config, run, accept_flow_change or force)
     if detached:
         _detach(config, run.id, run.alias, force=force)
     with _clean_errors():
