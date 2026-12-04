@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ..conftest import EXAMPLES
+from ..conftest import DEV, EXAMPLES
 from ..explainers import EXAMPLE_FLOWS, EXPLAINERS, html_command_lines
 from ..guides import split_command
 
@@ -13,10 +13,10 @@ pytestmark = pytest.mark.e2e
 
 @pytest.fixture
 def ff_home(tmp_path: Path) -> Path:
-    """The shipped flows and the example flows, so `run <flow> --help` works for both."""
+    """The shipped, example and floop-dev flows, so `run <flow> --help` works for all."""
     home = tmp_path / "ff-home"
     home.mkdir()
-    paths = ", ".join(f'"{p.as_posix()}"' for p in (EXAMPLES, EXAMPLE_FLOWS))
+    paths = ", ".join(f'"{p.as_posix()}"' for p in (EXAMPLES, EXAMPLE_FLOWS, DEV))
     (home / "config.toml").write_text(f"flow_paths = [{paths}]\n")
     return home
 

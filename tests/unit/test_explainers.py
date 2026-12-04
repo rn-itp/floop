@@ -5,7 +5,10 @@ import re
 import pytest
 
 from floop import logo
+from floop.context import FlowContext
+from floop.discovery import load_flow
 
+from ..conftest import DEV
 from ..explainers import (
     EXAMPLE_FLOWS,
     EXPLAINERS,
@@ -181,3 +184,17 @@ def test_footers_link_to_the_previous_and_next_page_in_the_reading_order():
         assert READING_ORDER[i - 1] in links or i == 1, name
         if i + 1 < len(READING_ORDER):
             assert READING_ORDER[i + 1] in links, name
+
+
+EXAMPLE_PAGE = next(p for p in EXPLAINERS if p.name == "example-flows.html").read_text()
+
+
+def test_the_example_flows_tabs_go_from_simple_to_complex():
+    tabs = re.findall(r'<button id="tab-([\w-]+)" role="tab"', EXAMPLE_PAGE)
+    assert tabs == ["simple", "floop-dev", "complex"]
+
+
+def test_the_floop_dev_graph_shows_every_node_of_the_flow():
+    graph = load_flow("floop-dev", DEV / "floop_dev").build(FlowContext(None, None, None))
+    part = EXAMPLE_PAGE.split('id="floop-dev"')[1].split('<div class="part"')[0]
+    assert set(re.findall(r'data-node="(\w+)"', part)) == set(graph.nodes)

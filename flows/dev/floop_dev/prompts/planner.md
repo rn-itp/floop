@@ -36,6 +36,6 @@ checks and renders the page, and sends you the errors if `vplan check` fails.
 
 ## How to write
 
-Write in ASD-STE100 Simplified Technical English: short sentences, active voice, simple words,
-one term per concept, the fewest words that make the point. Say when you do not know, and name
-each assumption.
+Write so the human understands it at a glance. Brevity first: use the fewest words that make the
+point, and drop what the reader does not need. Use ASD-STE100 Simplified Technical English as a
+guide: short sentences, active voice, simple words, one term per concept. Say when you do not know, and name each assumption.

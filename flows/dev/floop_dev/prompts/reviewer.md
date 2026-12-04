@@ -50,3 +50,10 @@ Rules:
 - `verdict` is `approve` only when the plan is implemented, the tests pass, every planned test
   exists, is meaningful and is run by the test command, and no blocking finding is open;
   otherwise `revise`.
+
+## How to write
+
+Write so the human understands it at a glance. Brevity first: use the fewest words that make the
+point, and drop what the reader does not need. Use ASD-STE100 Simplified Technical English as a
+guide: short sentences, active voice, simple words, one term per concept. This applies to every
+finding and every argument in `ledger_updates`.

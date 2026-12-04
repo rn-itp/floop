@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<!-- ABOUTME: Two example flows to step through: a simple one-repo implement-review run (graph, ledger,
-     ABOUTME: commits, artifacts, gate) and a more complex two-repo flow from ticket to two pull requests. -->
+<!-- ABOUTME: Three example flows: a simple one-repo implement-review run to step through (graph, ledger,
+     ABOUTME: commits, artifacts, gate), floop-dev (issue to draft PR) and a two-repo flow to two PRs. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -166,46 +166,50 @@ h2.part-title { font-size: 28px; margin: 0 0 8px; letter-spacing: -0.015em; }
 #simple .place pre { margin: 0; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; }
 #simple .place .life { margin-top: 10px; font-size: 13px; color: var(--muted); }
 
-/* part 2: More complex, two repos */
-#complex p.lead { font-size: 18px; color: var(--muted); max-width: 820px; margin: 0 0 24px; }
-#complex code { font-family: var(--mono); font-size: 0.9em; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
-#complex .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
-#complex .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 14px; font-size: 14px; color: var(--muted); }
-#complex .legend span { display: inline-flex; align-items: center; gap: 7px; }
-#complex .legend i { width: 22px; height: 14px; border-radius: 4px; border: 1.5px solid var(--line); background: var(--soft); }
-#complex .legend i.agent { background: var(--agent-soft); border-color: var(--agent); }
-#complex .legend i.human { background: var(--human-soft); border-color: var(--human); }
-#complex .legend i.out { background: var(--ok-soft); border-color: var(--ok); }
-#complex .legend i.loop { height: 0; border: 0; border-top: 2px dashed var(--agent); border-radius: 0; background: none; }
-#complex .legend i.alt { height: 0; border: 0; border-top: 2px dashed var(--muted); border-radius: 0; background: none; }
-#complex .graph { padding: 16px; }
-#complex .graph svg { width: 100%; height: auto; display: block; }
-#complex .band { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; }
-#complex .side { fill: none; stroke: var(--human); stroke-width: 1.4; stroke-dasharray: 6 5; }
-#complex .bt { font: 700 13px -apple-system, sans-serif; fill: var(--accent); letter-spacing: .04em; }
-#complex .box { fill: var(--soft); stroke: var(--line); stroke-width: 1.5; }
-#complex .box.agent { fill: var(--agent-soft); stroke: var(--agent); }
-#complex .box.human { fill: var(--human-soft); stroke: var(--human); }
-#complex .box.out { fill: var(--ok-soft); stroke: var(--ok); }
-#complex .box.hub { fill: var(--accent-soft); stroke: var(--accent); }
-#complex .t { font: 600 13px var(--mono); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
-#complex .ts { font: 12px -apple-system, sans-serif; fill: var(--muted); text-anchor: middle; }
-#complex .tl { font: 12px -apple-system, sans-serif; fill: var(--muted); }
-#complex .rt { font: 600 12.5px var(--mono); fill: var(--ink); }
-#complex .e { fill: none; stroke: var(--muted); stroke-width: 1.6; marker-end: url(#a); }
-#complex .alt { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-dasharray: 4 4; marker-end: url(#a); }
-#complex .loop { fill: none; stroke: var(--agent); stroke-width: 1.6; stroke-dasharray: 5 4; marker-end: url(#aa); }
-#complex .back { fill: none; stroke: var(--human); stroke-width: 1.6; stroke-dasharray: 5 4; marker-end: url(#ah); }
-#complex .phases { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 24px; }
+/* the floop-dev and the two-repo parts: a static graph and phase cards */
+.flowpart p.lead { font-size: 18px; color: var(--muted); max-width: 820px; margin: 0 0 24px; }
+.flowpart code { font-family: var(--mono); font-size: 0.9em; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+.flowpart .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.flowpart .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 14px; font-size: 14px; color: var(--muted); }
+.flowpart .legend span { display: inline-flex; align-items: center; gap: 7px; }
+.flowpart .legend i { width: 22px; height: 14px; border-radius: 4px; border: 1.5px solid var(--line); background: var(--soft); }
+.flowpart .legend i.agent { background: var(--agent-soft); border-color: var(--agent); }
+.flowpart .legend i.human { background: var(--human-soft); border-color: var(--human); }
+.flowpart .legend i.out { background: var(--ok-soft); border-color: var(--ok); }
+.flowpart .legend i.loop { height: 0; border: 0; border-top: 2px dashed var(--agent); border-radius: 0; background: none; }
+.flowpart .legend i.alt { height: 0; border: 0; border-top: 2px dashed var(--muted); border-radius: 0; background: none; }
+.flowpart .graph { padding: 16px; }
+.flowpart .graph svg { width: 100%; height: auto; display: block; }
+.flowpart .band { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; }
+.flowpart .side { fill: none; stroke: var(--human); stroke-width: 1.4; stroke-dasharray: 6 5; }
+.flowpart .bt { font: 700 13px -apple-system, sans-serif; fill: var(--accent); letter-spacing: .04em; }
+.flowpart .box { fill: var(--soft); stroke: var(--line); stroke-width: 1.5; }
+.flowpart .box.agent { fill: var(--agent-soft); stroke: var(--agent); }
+.flowpart .box.human { fill: var(--human-soft); stroke: var(--human); }
+.flowpart .box.out { fill: var(--ok-soft); stroke: var(--ok); }
+.flowpart .box.hub { fill: var(--accent-soft); stroke: var(--accent); }
+.flowpart .t { font: 600 13px var(--mono); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+.flowpart .ts { font: 12px -apple-system, sans-serif; fill: var(--muted); text-anchor: middle; }
+.flowpart .tl { font: 12px -apple-system, sans-serif; fill: var(--muted); }
+.flowpart .rt { font: 600 12.5px var(--mono); fill: var(--ink); }
+.flowpart .e { fill: none; stroke: var(--muted); stroke-width: 1.6; marker-end: url(#a); }
+.flowpart .alt { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-dasharray: 4 4; marker-end: url(#a); }
+.flowpart .loop { fill: none; stroke: var(--agent); stroke-width: 1.6; stroke-dasharray: 5 4; marker-end: url(#aa); }
+.flowpart .back { fill: none; stroke: var(--human); stroke-width: 1.6; stroke-dasharray: 5 4; marker-end: url(#ah); }
+/* the markers of a hidden tab do not draw: each tab has its own */
+#floop-dev .e, #floop-dev .alt { marker-end: url(#fa); }
+#floop-dev .loop { marker-end: url(#faa); }
+#floop-dev .back { marker-end: url(#fah); }
+.flowpart .phases { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 24px; }
 @media (max-width: 760px) {
-  #complex .phases { grid-template-columns: 1fr; }
+  .flowpart .phases { grid-template-columns: 1fr; }
 }
-#complex .phase { padding: 18px 22px; }
-#complex .phase .n { font: 600 12px var(--mono); color: var(--accent); }
-#complex .phase h2 { margin: 2px 0 8px; font-size: 19px; }
-#complex .phase ul { margin: 0; padding-left: 20px; color: var(--muted); font-size: 15px; }
-#complex .phase li { margin: 3px 0; }
-#complex .note { margin-top: 24px; padding: 16px 22px; font-size: 14.5px; color: var(--muted); }
+.flowpart .phase { padding: 18px 22px; }
+.flowpart .phase .n { font: 600 12px var(--mono); color: var(--accent); }
+.flowpart .phase h2 { margin: 2px 0 8px; font-size: 19px; }
+.flowpart .phase ul { margin: 0; padding-left: 20px; color: var(--muted); font-size: 15px; }
+.flowpart .phase li { margin: 3px 0; }
+.flowpart .note { margin-top: 24px; padding: 16px 22px; font-size: 14.5px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -213,11 +217,12 @@ h2.part-title { font-size: 28px; margin: 0 0 8px; letter-spacing: -0.015em; }
 <a class="logo" href="index.html"><img src="../logo/floop.svg" alt="floop"></a>
 <nav class="top"><a href="index.html">floop explainers</a> › Example flows</nav>
 <h1>Example flows</h1>
-<p class="intro">Two example flows: a simple one that works on one repo, and a more complex one that works
-on two repos at once. Pick one below.</p>
+<p class="intro">Three example flows: a simple one that works on one repo, floop-dev that takes a floop
+issue to a draft pull request, and a more complex one that works on two repos at once. Pick one below.</p>
 
 <div class="tabs" role="tablist">
   <button id="tab-simple" role="tab" aria-controls="simple" aria-selected="true">Simple: one repo</button>
+  <button id="tab-floop-dev" role="tab" aria-controls="floop-dev" aria-selected="false">floop-dev: issue to PR</button>
   <button id="tab-complex" role="tab" aria-controls="complex" aria-selected="false">More complex: two repos</button>
 </div>
 
@@ -439,7 +444,152 @@ gone in the meantime; <code>respond</code> picks the run up from its checkpoint.
 
 </div>
 
-<div class="part" id="complex" role="tabpanel" aria-labelledby="tab-complex" hidden>
+<div class="part flowpart" id="floop-dev" role="tabpanel" aria-labelledby="tab-floop-dev" hidden>
+<h2 class="part-title">floop-dev: issue to PR</h2>
+<p class="lead">The flow floop uses on itself: <code>floop run floop-dev --issue &lt;N&gt;</code>. It plans the
+issue, has the plan reviewed, runs the implement-review loop from the simple example, and opens a draft
+pull request. You decide at two gates.</p>
+<div class="legend">
+  <span><i></i>step (code, no agent)</span>
+  <span><i class="agent"></i>agent call</span>
+  <span><i class="human"></i>your gate</span>
+  <span><i class="out"></i>result</span>
+  <span><i class="loop"></i>agent loop</span>
+  <span><i class="alt"></i>only when needed</span>
+</div>
+
+<section class="card graph">
+<svg viewBox="0 0 900 700" role="img" aria-label="Plan, plan review and the plan gate; the implement/review loop and the human check; squash, push, PR text, draft PR, issue comment and cleanup">
+  <defs>
+    <marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+    <marker id="faa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--agent)"/></marker>
+    <marker id="fah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--human)"/></marker>
+  </defs>
+  <rect class="band" x="10" y="12" width="880" height="238" rx="14"/>
+  <rect class="band" x="10" y="270" width="880" height="270" rx="14"/>
+  <rect class="band" x="10" y="560" width="880" height="128" rx="14"/>
+
+  <!-- 1 · Plan -->
+  <text class="bt" x="28" y="38">1 · PLAN</text>
+  <g data-node="setup"><rect class="box" x="40" y="70" width="120" height="44" rx="9"/><text class="t" x="100" y="92">setup</text></g>
+  <text class="ts" x="100" y="132">worktree + branch</text>
+  <path class="e" d="M160,92 L208,92"/>
+  <g data-node="read_issue"><rect class="box" x="210" y="70" width="120" height="44" rx="9"/><text class="t" x="270" y="92">read_issue</text></g>
+  <text class="ts" x="270" y="132">gh, on the host</text>
+  <path class="e" d="M330,92 L378,92"/>
+  <g data-node="planner"><rect class="box agent" x="380" y="70" width="120" height="44" rx="9"/><text class="t" x="440" y="92">planner</text></g>
+  <path class="e" d="M500,92 L548,92"/>
+  <g data-node="plan_check"><rect class="box" x="550" y="70" width="120" height="44" rx="9"/><text class="t" x="610" y="92">plan_check</text></g>
+  <text class="ts" x="610" y="132">vplan check</text>
+  <path class="loop" d="M610,70 C610,46 450,46 450,68"/>
+  <text class="ts" x="530" y="66">page errors</text>
+  <path class="e" d="M670,92 L718,92"/>
+  <g data-node="plan_review"><rect class="box agent" x="720" y="70" width="120" height="44" rx="9"/><text class="t" x="780" y="92">plan_review</text></g>
+  <text class="ts" x="772" y="132">Opus</text>
+  <path class="loop" d="M780,70 C780,6 430,6 430,68"/>
+  <text class="ts" x="605" y="40">revise</text>
+  <path class="e" d="M810,114 L810,168"/>
+  <g data-node="plan_render"><rect class="box" x="720" y="170" width="120" height="44" rx="9"/><text class="t" x="780" y="192">plan_render</text></g>
+  <text class="ts" x="780" y="232">HTML page</text>
+  <path class="e" d="M720,192 L677,192"/>
+  <g data-node="planner_compact"><rect class="box" x="545" y="170" width="130" height="44" rx="9"/><text class="t" x="610" y="192">planner_compact</text></g>
+  <text class="ts" x="610" y="232">big session only</text>
+  <path class="e" d="M545,192 L502,192"/>
+  <g data-node="plan_gate"><rect class="box human" x="380" y="170" width="120" height="44" rx="9"/><text class="t" x="440" y="192">plan_gate</text></g>
+  <text class="tl" x="370" y="196" text-anchor="end">abort → end</text>
+  <path class="back" d="M440,170 L440,116"/>
+  <text class="tl" x="448" y="148" style="fill: var(--human)">iterate + note</text>
+
+  <!-- approve: to the loop -->
+  <path class="e" d="M440,214 L440,260 L20,260 L20,352 L38,352"/>
+  <text class="tl" x="450" y="240">approve</text>
+
+  <!-- 2 · Build: the implement/review loop -->
+  <text class="bt" x="28" y="296">2 · BUILD</text>
+  <path class="alt" d="M60,330 L60,312 L878,312 L878,492 L867,492"/>
+  <text class="ts" x="460" y="306">blocked: the implementer asks you</text>
+  <g data-node="implement"><rect class="box agent" x="40" y="330" width="120" height="44" rx="9"/><text class="t" x="100" y="352">implement</text></g>
+  <path class="e" d="M160,352 L208,352"/>
+  <g data-node="verify"><rect class="box" x="210" y="330" width="120" height="44" rx="9"/><text class="t" x="270" y="352">verify</text></g>
+  <path class="e" d="M330,352 L378,352"/>
+  <g data-node="commit"><rect class="box" x="380" y="330" width="120" height="44" rx="9"/><text class="t" x="440" y="352">commit</text></g>
+  <path class="e" d="M500,352 L548,352"/>
+  <g data-node="review"><rect class="box agent" x="550" y="330" width="120" height="44" rx="9"/><text class="t" x="610" y="352">review</text></g>
+  <path class="e" d="M670,352 L718,352"/>
+  <g data-node="update_ledger"><rect class="box" x="720" y="330" width="120" height="44" rx="9"/><text class="t" x="780" y="352">update_ledger</text></g>
+  <path class="loop" d="M760,374 C760,408 160,408 160,376"/>
+  <text class="ts" x="460" y="424">revise: open findings go back</text>
+  <path class="e" d="M780,374 L780,468"/>
+  <text class="tl" x="772" y="446" text-anchor="end">approve or out of rounds</text>
+  <g data-node="implementer_compact"><rect class="box" x="700" y="470" width="165" height="44" rx="9"/><text class="t" x="782" y="492">implementer_compact</text></g>
+  <path class="e" d="M700,492 L672,492"/>
+  <g data-node="render"><rect class="box" x="550" y="470" width="120" height="44" rx="9"/><text class="t" x="610" y="492">render</text></g>
+  <path class="e" d="M550,492 L502,492"/>
+  <g data-node="human_check"><rect class="box human" x="380" y="470" width="120" height="44" rx="9"/><text class="t" x="440" y="492">human_check</text></g>
+  <text class="tl" x="370" y="496" text-anchor="end">abort → end</text>
+  <path class="back" d="M440,470 L440,446 L130,446 L130,376"/>
+  <text class="tl" x="140" y="440" style="fill: var(--human)">reject + note</text>
+
+  <!-- approve: ship -->
+  <path class="e" d="M440,514 L440,550 L100,550 L100,598"/>
+  <text class="tl" x="450" y="534">approve</text>
+
+  <!-- 3 · Ship -->
+  <text class="bt" x="28" y="586">3 · SHIP</text>
+  <g data-node="finish"><rect class="box" x="40" y="600" width="120" height="44" rx="9"/><text class="t" x="100" y="622">finish</text></g>
+  <text class="ts" x="100" y="662">squash: one commit</text>
+  <path class="e" d="M160,622 L178,622"/>
+  <g data-node="push"><rect class="box" x="180" y="600" width="120" height="44" rx="9"/><text class="t" x="240" y="622">push</text></g>
+  <text class="ts" x="240" y="662">from the host</text>
+  <path class="e" d="M300,622 L318,622"/>
+  <g data-node="pr_write"><rect class="box agent" x="320" y="600" width="120" height="44" rx="9"/><text class="t" x="380" y="622">pr_write</text></g>
+  <text class="ts" x="380" y="662">Haiku, no tools</text>
+  <path class="e" d="M440,622 L458,622"/>
+  <g data-node="open_pr"><rect class="box out" x="460" y="600" width="120" height="44" rx="9"/><text class="t" x="520" y="622">open_pr</text></g>
+  <text class="ts" x="520" y="662">a draft PR</text>
+  <path class="e" d="M580,622 L598,622"/>
+  <g data-node="comment_issue"><rect class="box" x="600" y="600" width="120" height="44" rx="9"/><text class="t" x="660" y="622">comment_issue</text></g>
+  <text class="ts" x="660" y="662">PR link on the issue</text>
+  <path class="e" d="M720,622 L738,622"/>
+  <g data-node="cleanup"><rect class="box" x="740" y="600" width="120" height="44" rx="9"/><text class="t" x="800" y="622">cleanup</text></g>
+  <text class="ts" x="800" y="662">drops the worktree</text>
+</svg>
+</section>
+
+<div class="phases">
+  <section class="card phase">
+    <div class="n">1</div><h2>Plan</h2>
+    <ul>
+      <li>The planner (Sonnet, read-only) reads the issue and the code, and writes the plan as a visual page.</li>
+      <li><code>vplan check</code> errors and a plan reviewer's <code>revise</code> send it back, twice at most each.</li>
+      <li>The plan reviewer runs on Opus: a bad plan costs a whole loop.</li>
+      <li>Plan gate: approve, iterate with a note (plan again), or abort.</li>
+    </ul>
+  </section>
+  <section class="card phase">
+    <div class="n">2</div><h2>Build</h2>
+    <ul>
+      <li>The implement-review loop of the simple example: implement, verify, commit, review, ledger.</li>
+      <li>It stops at the human check when the reviewer approves, the rounds run out, or the implementer is blocked.</li>
+      <li>Human check: approve, reject with a note (more rounds), or abort.</li>
+    </ul>
+  </section>
+  <section class="card phase">
+    <div class="n">3</div><h2>Ship</h2>
+    <ul>
+      <li>All rounds become one commit, <code>floop-&lt;N&gt;: &lt;issue title&gt;</code>.</li>
+      <li>The host pushes; the sandboxes have no credentials.</li>
+      <li>A Haiku agent writes the PR text from the plan, the review and the open findings. The flow adds <code>Closes #N</code>.</li>
+      <li>The flow opens a draft PR, links it on the issue, and drops the worktree. The branch stays.</li>
+    </ul>
+  </section>
+</div>
+
+<p class="card note">floop-dev lives in <code>flows/dev</code>, for floop contributors. It does not ship with
+floop. Each node name on this graph is a real node of the flow.</p>
+</div>
+
+<div class="part flowpart" id="complex" role="tabpanel" aria-labelledby="tab-complex" hidden>
 <h2 class="part-title">More complex: two repos</h2>
 <p class="lead">One ticket, two repos: a library (<code>shared-lib</code>) and a BFF (backend for frontend) that depends on it
 (<code>bff</code>). The flow plans the change across both, builds and reviews each repo in its own
@@ -680,6 +830,7 @@ const STEPS = [
 
 const TAGS = { step: ["t-step", "step"], agent: ["t-agent", "agent"], human: ["t-human", "gate"] };
 let at = 0;
+const PARTS = ["simple", "floop-dev", "complex"];
 let tab = "simple";
 const $ = (id) => document.getElementById(id);
 
@@ -745,12 +896,12 @@ document.addEventListener("keydown", (e) => {
 });
 
 function writeHash() {
-  history.replaceState(null, "", tab === "complex" ? "#complex" : "#simple&step=" + (at + 1));
+  history.replaceState(null, "", tab === "simple" ? "#simple&step=" + (at + 1) : "#" + tab);
 }
 
 function showTab(name) {
   tab = name;
-  for (const part of ["simple", "complex"]) {
+  for (const part of PARTS) {
     $(part).hidden = part !== name;
     const button = $("tab-" + part);
     button.setAttribute("aria-selected", part === name);
@@ -762,12 +913,12 @@ function showTab(name) {
 function fromLocation() {
   const step = /step=(\d+)/.exec(location.hash);
   if (step) at = Math.min(Math.max(+step[1] - 1, 0), STEPS.length - 1);
-  tab = /complex/.test(location.hash) ? "complex" : "simple";
+  tab = PARTS.find((part) => location.hash.startsWith("#" + part)) || "simple";
   render();
   showTab(tab);
 }
 
-for (const part of ["simple", "complex"]) $("tab-" + part).onclick = () => showTab(part);
+for (const part of PARTS) $("tab-" + part).onclick = () => showTab(part);
 window.addEventListener("hashchange", fromLocation);
 fromLocation();
 </script>
