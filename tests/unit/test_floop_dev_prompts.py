@@ -1,5 +1,5 @@
-# ABOUTME: Unit tests that floop-dev's prompts render with the inputs the flow gives each call, and
-# ABOUTME: that its agent profiles load (the plan reviewer on Opus, the reviewer with a shell).
+# ABOUTME: Unit tests that floop-dev's prompts render with the inputs the flow gives each call and
+# ABOUTME: carry the writing rule, and that its agent profiles load (plan reviewer on Opus, …).
 import pytest
 
 from floop.agents.profile import load_profile, render_prompt
@@ -15,6 +15,26 @@ IMPLEMENTER = ["key", "round", "worktree", "findings", "note", "test_cmd"]
 def fill(name: str, names: list[str]) -> str:
     text = (FLOW / "prompts" / name).read_text()
     return render_prompt(text, {n: f"<{n}>" for n in names})
+
+
+FIRST_PROMPTS = ["planner.md", "plan_reviewer.md", "implementer.md", "reviewer.md", "pr_writer.md"]
+RESUME_PROMPTS = ["planner_resume.md", "implementer_resume.md"]
+
+
+def words(name: str) -> str:
+    return " ".join((FLOW / "prompts" / name).read_text().split())
+
+
+@pytest.mark.parametrize("name", FIRST_PROMPTS)
+def test_first_prompts_carry_the_writing_rule(name):
+    text = words(name)
+    assert "Write so the human understands it at a glance. Brevity first" in text
+    assert "ASD-STE100 Simplified Technical English as a guide" in text
+
+
+@pytest.mark.parametrize("name", RESUME_PROMPTS)
+def test_resume_prompts_keep_the_writing_rules(name):
+    assert "the same writing rules" in words(name)
 
 
 def test_planner_prompts_render():

@@ -26,5 +26,11 @@ finding:
 - A simpler change reaches the same goal.
 
 Mark a finding `blocking` when implementing the plan as it is would give a wrong or unsafe
-result; otherwise `non-blocking`. Report real problems only, each once, in ASD-STE100 Simplified
-Technical English. `verdict` is `approve` when no blocking finding is left; otherwise `revise`.
+result; otherwise `non-blocking`. Report real problems only, each once. `verdict` is `approve`
+when no blocking finding is left; otherwise `revise`.
+
+## How to write
+
+Write so the human understands it at a glance. Brevity first: use the fewest words that make the
+point, and drop what the reader does not need. Use ASD-STE100 Simplified Technical English as a
+guide: short sentences, active voice, simple words, one term per concept.

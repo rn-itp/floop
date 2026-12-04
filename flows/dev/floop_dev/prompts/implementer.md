@@ -34,3 +34,10 @@ $note
 If you cannot continue without a decision from the human, stop and put your question in
 `blocked`. Otherwise leave `blocked` null. Reply with the structured output: a short `summary` of
 what you changed, your `assumptions`, your `responses`, and `blocked`.
+
+## How to write
+
+Write so the human understands it at a glance. Brevity first: use the fewest words that make the
+point, and drop what the reader does not need. Use ASD-STE100 Simplified Technical English as a
+guide: short sentences, active voice, simple words, one term per concept. This applies to
+`summary`, `assumptions`, `responses` and the question in `blocked`.
