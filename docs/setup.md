@@ -163,7 +163,7 @@ add_dirs = ["~/Repos/WorkRepos/Acme"]
 
 - `mounts_readonly`: paths outside the repo, mounted read-only at the same path (files or
   folders; they must exist). Here: Maven's local repository, the parent's `CLAUDE.md` and
-  `.claude`, and for admin the commons repo it builds against.
+  `.claude`, and for `acme-bff` the `acme-lib` repo it builds against.
 - `add_dirs`: folders every agent call of the project gets as `--add-dir`; the parent's
   `.claude/skills` load only that way. An entry must be the project, a folder above it, or
   contain a `mounts_readonly` path.
@@ -172,7 +172,7 @@ add_dirs = ["~/Repos/WorkRepos/Acme"]
   allowed on the `local` executor.
 - Maven's tail repository (`-Dmaven.repo.local.tail=<path>`) lets a sandbox read the host's
   `~/.m2/repository` and write new artifacts into its own repository. Fill `~/.m2` on the host
-  first with `mvn-acme --deps-only`; the sandbox never needs registry credentials.
+  first (for example with `mvn dependency:go-offline`); the sandbox never needs registry credentials.
 - Changing `mounts_readonly` or `hidden` gives the project a fresh sandbox. The old one goes
   when the runs that used it are deleted (`floop delete --sandboxes` removes only sandboxes no
   run uses). `add_dirs` is an argument of each call and changes nothing.
@@ -189,7 +189,7 @@ just sbx-template java-node floop-acme:latest   # JDK 25, Maven and Node 24, und
 ```
 
 `java-node` adds the latest Node.js 24 (official build, checksum checked) for projects whose
-checks need Node (Acme admin's `spec-check.sh`). A project whose `.npmrc` points at a registry
+checks need Node (for example an API spec check). A project whose `.npmrc` points at a registry
 the sandbox cannot reach sets `npm_config_registry = "https://registry.npmjs.org/"` in its
 `env`.
 

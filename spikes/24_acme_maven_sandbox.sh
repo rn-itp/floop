@@ -13,7 +13,7 @@ GIT=(git -c core.hooksPath=/dev/null -c core.fsmonitor=false)
 step() { printf '\n=== %s (%s)\n' "$1" "$(date +%H:%M:%S)"; }
 in_sbx() { sbx exec -w "$1" "$NAME" sh -c "$2" </dev/null; }
 
-step "fresh clones of both repos (Razvan's checkouts stay untouched)"
+step "fresh clones of both repos (the original checkouts stay untouched)"
 rm -rf "$WS"
 mkdir -p "$WS"
 "${GIT[@]}" clone -q --local "$SRC/acme-lib" "$WS/acme-lib"
@@ -35,14 +35,14 @@ step "Maven version, home, and the read-only mount"
 in_sbx "$WS" 'mvn -v | head -1; echo "HOME=$HOME"; ls ~/.m2 2>&1 | head -3'
 in_sbx "$WS" "touch '$M2/com/acme/spike' && echo 'WRITE SUCCEEDED (bad)' || echo 'write refused (good)'"
 
-step "commons: mvn install (tests run) with the tail repository"
+step "acme-lib: mvn install (tests run) with the tail repository"
 time in_sbx "$WS/acme-lib" "mvn -B -q $TAIL install"
 VERSION=$(in_sbx "$WS/acme-lib" \
   "mvn -q $TAIL help:evaluate -Dexpression=project.version -DforceStdout" | tail -1)
-echo "commons version: $VERSION"
+echo "acme-lib version: $VERSION"
 in_sbx "$WS" "ls ~/.m2/repository/com/acme/lib/acme-lib/"
 
-step "admin: mvn verify against the commons SNAPSHOT, pom untouched"
+step "acme-bff: mvn verify against the acme-lib SNAPSHOT, pom untouched"
 time in_sbx "$WS/acme-bff" "mvn -B -q $TAIL verify -Dacme-lib.version=$VERSION"
 "${GIT[@]}" -C "$WS/acme-bff" status --short
 
