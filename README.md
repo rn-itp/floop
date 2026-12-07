@@ -94,3 +94,7 @@ FORCE=1 just demo-reset         # replace an existing copy (deletes its worktree
 ```
 
 Needs a JDK 25 and Maven (`mvn -B -q test` must pass clean).
+
+## Licence
+
+Apache-2.0, see `LICENSE` and `NOTICE`.

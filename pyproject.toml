@@ -5,6 +5,8 @@ description = "A small, fully local runner for agent flows on LangGraph"
 authors = [
     { name = "Razvan Nistor", email = "razvan.nistor@inthepocket.com" }
 ]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
 dependencies = [
     "click>=8.5.1",
