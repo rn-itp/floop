@@ -8,8 +8,14 @@ from pathlib import Path
 from floop.executor import Completed, Executor
 
 # The one list of git settings every git floop starts gets: as `-c` flags (SAFE_GIT, run_git,
-# host_git_config) and as GIT_CONFIG_COUNT variables (host tools).
-GIT_SAFETY = (("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"))
+# host_git_config) and as GIT_CONFIG_COUNT variables (host tools). Hooks and fsmonitor are off
+# because an agent can write them. Signing is off because stdin is closed: gpg cannot prompt.
+GIT_SAFETY = (
+    ("core.hooksPath", "/dev/null"),
+    ("core.fsmonitor", "false"),
+    ("commit.gpgsign", "false"),
+    ("tag.gpgsign", "false"),
+)
 SAFE_GIT = ("git", *(arg for key, value in GIT_SAFETY for arg in ("-c", f"{key}={value}")))
 
 # A host push talks to the network with the user's logins, so repo config must not choose the

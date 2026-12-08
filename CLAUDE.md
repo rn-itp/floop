@@ -21,7 +21,8 @@ improvements there (generic wording; no project or client names).
 - **Flow state holds small structured data only.** Big data goes into write-once, per-round
   artifact files, stored as paths relative to the run folder.
 - **Everything that runs project code goes through an `Executor`** (agent calls, tests, git). Host
-  git uses `-c core.hooksPath=/dev/null -c core.fsmonitor=false`.
+  git uses `-c core.hooksPath=/dev/null -c core.fsmonitor=false -c commit.gpgsign=false -c
+  tag.gpgsign=false` (`floop.git.GIT_SAFETY`).
 - Paths via `pathlib` only; must work on macOS and Linux/WSL.
 - Never use LangGraph's `draw_mermaid_png()` default (it calls mermaid.ink). Nothing leaves the
   machine.

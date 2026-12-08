@@ -34,7 +34,13 @@ def test_cwd_and_projects_are_untrusted_unless_cwd_holds_home():
 
 
 def test_safe_git_holds_the_shared_git_safety_flags():
-    assert SAFE_GIT == ("git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+    assert SAFE_GIT == (
+        "git",
+        *("-c", "core.hooksPath=/dev/null"),
+        *("-c", "core.fsmonitor=false"),
+        *("-c", "commit.gpgsign=false"),
+        *("-c", "tag.gpgsign=false"),
+    )
 
 
 def test_host_env_adds_git_safety_after_the_callers_env():
@@ -43,9 +49,11 @@ def test_host_env_adds_git_safety_after_the_callers_env():
         {"X": "1", "GIT_CONFIG_COUNT": "0", "GIT_CONFIG_KEY_0": "core.hooksPath"},
     )
     assert env["HOME"] == "/h" and env["X"] == "1"
-    assert env["GIT_CONFIG_COUNT"] == "2"
+    assert env["GIT_CONFIG_COUNT"] == "4"
     assert (env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]) == ("core.hooksPath", "/dev/null")
     assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == ("core.fsmonitor", "false")
+    assert (env["GIT_CONFIG_KEY_2"], env["GIT_CONFIG_VALUE_2"]) == ("commit.gpgsign", "false")
+    assert (env["GIT_CONFIG_KEY_3"], env["GIT_CONFIG_VALUE_3"]) == ("tag.gpgsign", "false")
 
 
 def test_allow_check_names_the_listed_tools():

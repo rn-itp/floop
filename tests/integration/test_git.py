@@ -61,3 +61,28 @@ def test_host_git_config_reads_the_global_config_not_the_repos(repo, tmp_path, m
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "global"))
     assert host_git_config(repo, "user.name") == "Global Name"
     assert host_git_config(repo, "user.email") is None
+
+
+@pytest.fixture
+def signing_repo(repo):
+    """A repo whose config signs everything with a gpg that always fails."""
+    gpg = repo.parent / "bad-gpg.sh"
+    gpg.write_text("#!/bin/sh\nexit 1\n")
+    gpg.chmod(0o755)
+    for key, value in (
+        ("commit.gpgsign", "true"),
+        ("tag.gpgsign", "true"),
+        ("gpg.program", str(gpg)),
+    ):
+        subprocess.run(["git", "-C", str(repo), "config", key, value], check=True)
+    return repo
+
+
+def test_commit_and_tag_are_not_signed_when_the_host_config_signs(signing_repo):
+    repo = signing_repo
+    (repo / "a.txt").write_text("a")
+    run_git(LocalExecutor(), repo, "add", "a.txt")
+    run_git(LocalExecutor(), repo, "commit", "-q", "-m", "first")
+    run_git(LocalExecutor(), repo, "tag", "-a", "v1", "-m", "v1")
+    assert "gpgsig" not in run_git(LocalExecutor(), repo, "cat-file", "-p", "HEAD").stdout
+    assert "BEGIN PGP" not in run_git(LocalExecutor(), repo, "cat-file", "-p", "v1").stdout

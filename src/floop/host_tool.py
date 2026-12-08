@@ -38,7 +38,7 @@ def safe_path(path: str, untrusted: Sequence[Path] = ()) -> str:
 
 def host_env(base: Mapping[str, str], extra: Mapping[str, str] | None = None) -> dict[str, str]:
     """The host environment plus the caller's `extra`, plus git safety nothing can override:
-    GIT_CONFIG_COUNT/KEY_n/VALUE_n set core.hooksPath and core.fsmonitor for every git the tool
+    GIT_CONFIG_COUNT/KEY_n/VALUE_n set the GIT_SAFETY settings for every git the tool
     starts."""
     env = {**base, **(extra or {})}
     for key in [k for k in env if k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))]:
