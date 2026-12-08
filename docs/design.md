@@ -879,11 +879,12 @@ class Executor(Protocol):
   so per-call files go to a sandbox-side path such as `/home/agent/floop-call/<call>/`.
 - **Everything that executes project code goes through the executor**: agent calls, tests, and git
   commands (an agent can write `.git/hooks/*` or `core.fsmonitor`; host git would run them). When
-  the host must run git itself, it uses `git -c core.hooksPath=/dev/null -c core.fsmonitor=false`.
-  These settings live in one place, `floop.git.GIT_SAFETY` (as flags: `SAFE_GIT`); `run_git`,
+  the host must run git itself, it uses `git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c commit.gpgsign=false -c
+  tag.gpgsign=false`. Signing is off because stdin is closed and gpg cannot ask for a passphrase;
+  a user who needs signed commits signs when merging the PR. These settings live in one place, `floop.git.GIT_SAFETY` (as flags: `SAFE_GIT`); `run_git`,
   `host_git_config` and host tools use it. `floop.git.run_git(executor, cwd, *args)` always adds
-  both, also inside an executor. The shell scripts (`demo_reset.sh`, `sbx_template.sh`) repeat
-  the two flags.
+  all four, also inside an executor. The shell scripts (`demo_reset.sh`, `sbx_template.sh`) repeat
+  the first two flags.
 - Deterministic steps get their executor with `ctx.executor("<isolation name>", workspace)`, mapped by
   `config.toml` exactly like agent profiles; a flow never picks an executor itself.
 - Claude Code's own sandbox (Seatbelt on macOS, bubblewrap on Linux) is an **adapter option**, not
@@ -905,7 +906,8 @@ the host. It is not for project code: builds, tests and scripts of the repo go t
   The absolute path runs.
 - **Environment:** the host's (logins, `SSH_AUTH_SOCK`), plus the caller's `env`, plus git safety
   that nothing overrides (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`/`VALUE_n`: `core.hooksPath=/dev/null`,
-  `core.fsmonitor=false`), so a git that `gh` or `git` starts runs no repo hook or fsmonitor. The
+  `core.fsmonitor=false`, `commit.gpgsign=false`, `tag.gpgsign=false`), so a git that `gh` or
+  `git` starts runs no repo hook or fsmonitor and never signs. The
   project's `[project] env` is not added.
 - **`git push`** goes through `floop.git.host_push(ctx.host_tool, project, *args)` (for example
   `host_push(ctx.host_tool, project, "-u", "origin", branch)`); all other git stays on the

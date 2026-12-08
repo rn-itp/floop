@@ -37,7 +37,14 @@ def test_graph_lists_the_loop(ff):
     assert "human_check -> __end__ | finish | implement" in edges
 
 
-def test_run_to_human_check_then_approve(ff, ff_home, project, tmp_path):
+def test_run_to_human_check_then_approve(ff, ff_home, project, tmp_path, monkeypatch):
+    # The host signs every commit with a gpg that fails: floop must still commit.
+    gpg = tmp_path / "bad-gpg.sh"
+    gpg.write_text("#!/bin/sh\nexit 1\n")
+    gpg.chmod(0o755)
+    host_config = ff_home / "host.gitconfig"
+    host_config.write_text(f"[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = {gpg}\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(host_config))
     plan = tmp_path / "plan.mdx"
     plan.write_text(PLAN)
     result = ff(

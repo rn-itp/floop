@@ -85,6 +85,25 @@ def test_no_hook_or_fsmonitor_runs_for_a_git_started_by_a_host_tool(ctx):
     assert not marker.exists() and not (work / "fsm-marker").exists()
 
 
+def test_a_git_started_by_a_host_tool_does_not_sign(ctx):
+    context, work, _ = ctx
+    gpg = work.parent / "bad-gpg.sh"
+    gpg.write_text("#!/bin/sh\nexit 1\n")
+    gpg.chmod(0o755)
+    subprocess.run(["git", "init", "-q"], cwd=work, check=True)
+    for key, value in (("commit.gpgsign", "true"), ("gpg.program", str(gpg))):
+        subprocess.run(["git", "config", key, value], cwd=work, check=True)
+    env = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@t",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@t",
+    }
+    (work / "f").write_text("x")
+    for argv in (["git", "add", "f"], ["git", "commit", "-q", "-m", "m"]):
+        assert context.host_tool(argv, cwd=work, env=env).returncode == 0
+
+
 def test_an_executable_in_cwd_is_not_run_even_with_dot_on_path(ctx, monkeypatch):
     context, work, _ = ctx
     fake = work / "git"
