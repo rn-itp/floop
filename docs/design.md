@@ -97,7 +97,7 @@ this file when a decision changes; do not leave stale decisions in place.
   are `floop-<N>`), optional `--description` (text or `@file`). It reads the issue with `gh`, a
   planner writes a vplan page (`vplan check` errors go back to it twice), a plan reviewer (Opus) can
   send the plan back twice, then a human gate (approve / iterate / abort). Then the implement/review
-  loop of implement-review, copied, with a reviewer that has a shell in its read-only sandbox, and a
+  loop of implement-review, copied, and a
   second human gate. On approve it squashes the rounds into one commit `floop-<N>: <issue title>`,
   pushes with `host_push`, opens a draft PR against `--base`, and removes the worktree. The PR body
   is written in two nodes: `pr_write` builds the facts (plan summary, what changed, outcome, finding
@@ -1126,8 +1126,9 @@ human check: approve → done | reject + note → implement | abort → stop
   command" means `Bash`, `Bash(*)`-like patterns, permission mode `bypassPermissions` or `auto`,
   or the same in the profile's settings file. It is a guard against accidents, not a sandbox:
   `Bash(python:*)` is just as wide and is not caught; and the project's own
-  `.claude/settings.json` (loaded as project context, §7) can widen permissions too. Reviewer `Read Bash(git diff/log/show:*)`, denying edits and the web;
-  Claude Code denies a compound shell command unless every part is allowed.
+  `.claude/settings.json` (loaded as project context, §7) can widen permissions too. Reviewer `Read Bash`
+  (a shell to search the code; Claude Code has no Glob or Grep tool) in a read-only sandbox,
+  denying edits and the web.
 - Running out of rounds and open disputes do **not** add a separate escalation path: it is the
   normal human check, with that state shown prominently in the review page.
 

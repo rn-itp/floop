@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from floop.agents.profile import render_prompt
+from floop.agents.profile import load_profile, render_prompt
 from tests.conftest import EXAMPLES
 
 from ..flow_support import flow_module
@@ -59,3 +59,15 @@ def test_reviewer_prompt_fills_every_placeholder_and_has_the_checklist():
     assert not re.search(r"\$\w+", text)
     assert "The flow ran `pytest tests/unit` in the worktree after this round:" in text
     assert "### Tests checklist" in text
+
+
+def test_reviewer_can_search_the_code_read_only():
+    profile = load_profile(EXAMPLES / "implement_review", "reviewer")
+    assert "Bash" in profile.tools.allow
+    assert profile.isolation == "workspace-readonly"
+    assert {"Edit", "Write"} <= set(profile.tools.deny)
+
+
+def test_reviewer_prompt_lets_it_search_the_code():
+    assert "you may only run" not in PROMPT
+    assert "git grep" in PROMPT

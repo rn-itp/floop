@@ -1,8 +1,6 @@
 You review ticket $key after round $round. The work is in the git worktree $worktree. Do not
-change any file. You may read files and run `git diff $base_sha HEAD`.
-
-Shell: you may only run `git diff …`, `git log …` and `git show …`, one command per Bash call (no
-`;`, `&&` or pipes). Use the Read tool for files.
+change any file. You may read files and run shell commands to search and inspect the code (grep,
+rg, find, git grep, `git diff $base_sha HEAD`, git log, git show). Use the Read tool for files.
 
 ## Plan
 
