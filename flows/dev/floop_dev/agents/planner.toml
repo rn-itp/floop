@@ -1,4 +1,5 @@
-model         = "sonnet"
+# Opus: the plan drives the whole run, and the issues it gets are mostly design work.
+model         = "opus"
 isolation     = "workspace-readonly"
 
 [tools]
