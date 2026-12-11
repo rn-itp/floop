@@ -382,3 +382,153 @@ def test_the_overview_is_not_read_while_a_run_screen_is_on_top(ff, ff_home, runs
         await wait_until(pilot, lambda: later in [r.run_id for r in app.rows], timeout=0.5)
 
     drive(app, steps)
+
+
+@pytest.fixture
+def union_run(ff):
+    return run_id_of(ff("run", "toy-union", "--alias", "union-gate"))
+
+
+def shown_rows(app) -> list[str]:
+    return [str(row.id).removeprefix("row-") for row in app.screen.query(".field") if row.display]
+
+
+async def open_answer(pilot, app):
+    await pilot.press("a")
+    await wait_until(pilot, lambda: app.screen.id == "answer")
+
+
+async def pick_reject(pilot, app):
+    await pilot.press("down", "space")
+    await wait_until(pilot, lambda: "note" in shown_rows(app))
+
+
+def test_union_form_shows_only_the_fields_of_the_decision(ff_home, union_run):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_answer(pilot, app)
+        assert shown_rows(app) == ["decision"]
+        await pick_reject(pilot, app)
+        assert shown_rows(app) == ["decision", "note", "hint"]
+        labels = [str(label.content) for label in app.screen.query(".field-name")]
+        assert "note *" in labels
+        assert app.screen.query_one("#field-hint").placeholder == "default: none"
+        assert app.screen.values() == {"decision": "reject", "note": ""}
+
+    drive(app, steps)
+
+
+def test_union_form_refuses_an_empty_required_field(ff_home, union_run):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_answer(pilot, app)
+        await pick_reject(pilot, app)
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.screen.id == "answer"
+        assert any("note is required" in n for n in notifications(app))
+
+    drive(app, steps)
+
+
+def test_union_form_draft_survives_esc_and_is_cleared_by_a_successful_answer(ff_home, union_run):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_answer(pilot, app)
+        await pick_reject(pilot, app)
+        await pilot.press("tab", *"shorter")
+        await pilot.press("escape")
+        await wait_until(pilot, lambda: app.screen.id != "answer")
+        await open_answer(pilot, app)
+        assert shown_rows(app) == ["decision", "note", "hint"]
+        assert app.screen.values() == {"decision": "reject", "note": "shorter"}
+        await pilot.press("enter")
+        artifact = ff_home / "runs" / union_run / "artifacts" / "reject-r1.txt"
+        await wait_until(pilot, lambda: artifact.exists() and not app.drafts)
+        assert artifact.read_text() == "note: shorter\nhint: none"
+        await wait_until(pilot, lambda: stored_status(ff_home, union_run) == "waiting")
+        await open_answer(pilot, app)
+        assert shown_rows(app) == ["decision"]
+
+    drive(app, steps)
+
+
+def test_union_hint_marks_required_only_for_the_visible_fields(ff_home, union_run):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_answer(pilot, app)
+        assert "* required" not in str(app.screen.query_one("#hint").content)
+        await pick_reject(pilot, app)
+        assert "* required" in str(app.screen.query_one("#hint").content)
+
+    drive(app, steps)
+
+
+DIFFERING = '''
+from typing import Annotated, Literal, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel, Field, RootModel
+
+from floop.gate import gate
+
+
+class Args(BaseModel):
+    """Ask one question."""
+
+
+class Reject(BaseModel):
+    decision: Literal["reject"]
+    note: str
+
+
+class Hint(BaseModel):
+    decision: Literal["hint"]
+    note: str = ""
+
+
+class Answer(RootModel[Annotated[Reject | Hint, Field(discriminator="decision")]]):
+    pass
+
+
+def build(ctx):
+    def ask(state):
+        gate("which?", {}, Answer)
+        return {}
+
+    graph = StateGraph(dict)
+    graph.add_node("ask", ask)
+    graph.add_edge(START, "ask")
+    graph.add_edge("ask", END)
+    return graph
+'''
+
+
+def test_a_schema_that_gives_a_flow_error_is_a_notice_not_a_crash(ff, ff_home, tmp_path):
+    flows = tmp_path / "differing-flows"
+    (flows / "differing").mkdir(parents=True)
+    (flows / "differing" / "flow.py").write_text(DIFFERING)
+    config = ff_home / "config.toml"
+    config.write_text(config.read_text().replace("flow_paths = [", f'flow_paths = ["{flows}", '))
+    # The gate refuses a differing schema, so start with a valid one and swap the file.
+    same = DIFFERING.replace('note: str = ""', "note: str")
+    (flows / "differing" / "flow.py").write_text(same)
+    run_id = run_id_of(ff("run", "differing", "--alias", "differing"))
+    (flows / "differing" / "flow.py").write_text(DIFFERING)
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await wait_until(pilot, lambda: run_id in keys_in_table(app))
+        await pilot.press("a")
+        await wait_until(
+            pilot,
+            lambda: any("field 'note' differs" in n for n in notifications(app)),
+            explain=lambda: notifications(app),
+        )
+        assert app.screen.id != "answer"
+
+    drive(app, steps)

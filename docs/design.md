@@ -91,6 +91,7 @@ this file when a decision changes; do not leave stale decisions in place.
   calls end to end.
 - `flows/examples/toy/` is a flow with only deterministic steps, a loop and one gate, for testing the
   factory without an LLM.
+- `flows/examples/toy_union/` (`toy-union`, no LLM) has a gate with a union schema (§5).
 - `tests/flows/toy_branches/` (for testing, no LLM) has two parallel branches (`left`, `right`) that join,
   then a `Send` fan-out of one node into `--items` copies (default 3), to test per-task state writes.
 - `flows/dev/floop_dev/` (`floop-dev`) works on a floop GitHub issue: `--issue N` (the alias and key
@@ -180,6 +181,43 @@ this file when a decision changes; do not leave stale decisions in place.
   runs again (spike 17). A gate node has **no side effects before `interrupt()`**. Rendering the
   page it shows is a separate node before the gate.
 - v1 answers are short values (a note string). Answering from a file is issue #18.
+- **Union schemas: fields per decision.** A gate schema is either flat (one model) or a
+  `RootModel` of a discriminated union, one model per decision, standard pydantic with no floop
+  metadata. `gate()` returns the `RootModel`; the flow reads `answer.root`.
+
+  ```python
+  class Approve(BaseModel):
+      model_config = ConfigDict(extra="forbid")
+      decision: Literal["approve"]
+
+  class Reject(BaseModel):
+      model_config = ConfigDict(extra="forbid")
+      decision: Literal["reject"]
+      note: str           # required: what to change
+      hint: str = "none"  # optional, non-empty default
+
+  class HumanCheck(RootModel[Annotated[Approve | Reject, Field(discriminator="decision")]]):
+      pass
+  ```
+
+  `gate_form.form_fields` returns the discriminator as one `choice` field (the literals, in
+  order), then each other field once, with `when` = the decisions that have it. Only one level:
+  a nested union, a union without a discriminator and a member that is not a model are a
+  `FlowError` at gate time (`gate()` checks the shape before `interrupt()`). A field shared by
+  several variants must be the same in each (type, required flag, default); if not, it is a
+  `FlowError` naming the field and the decisions. The TUI shows the `FlowError` as a notice.
+  The TUI form, the CLI prompt (decision first, then that decision's fields) and `--set` show and
+  accept only the chosen decision's fields. `--set` checks in this order: an unknown name, a
+  missing decision, a decision that is not a literal, a field of another decision, an empty
+  required field. It does not need `extra="forbid"`.
+- **Empty values** (`gate_form.resolve_empty`, one rule in the TUI, the CLI and `--set`): a
+  required text field (no default) that is empty or only whitespace is refused (TUI: `note *` and
+  the hint `* required`; CLI: label `note (required)`, asked again). An optional text field that
+  is empty is left out of the answer, so pydantic uses its default (TUI: a non-empty default
+  shows as the placeholder `default: <value>`; CLI: `[<value>]`). This also changes flat schemas:
+  a required flat `note: str` with `--set note=` is refused (before, floop sent `""`), and a flat
+  text field with a non-empty default starts empty, so the user cannot send `""` for it. Gates
+  with `note: str = ""` (toy, implement-review, floop-dev) do not change.
 
 ## 6. CLI
 
@@ -319,6 +357,12 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
 - `a` answers a waiting run: `engine.waiting_gate` gives the payload and the schema;
   `gate_form.form_fields` makes `Literal` fields radio buttons (the default, else the first,
   selected) and the others text inputs (`ctrl+e`: `$VISUAL`, else `$EDITOR`, else `vi`, named in the form's hint; a priority key, as a text input binds `ctrl+e` itself; newlines shown as `⏎`).
+  For a union schema (§5) only the fields of the chosen decision show; focus and `ctrl+e` use the
+  visible fields, and the answer holds only them. A required text field is marked `*`, a
+  non-empty default is the placeholder, and an empty required field gives a notice. The TUI
+  keeps a draft per gate in memory (key: run id and the gate payload): `esc` or a refused answer
+  keeps it, and `a` reopens the form with the same decision and values (hidden fields too). The
+  draft is cleared when the answer succeeds, when the run's gate changes, or when the TUI quits.
   `r` only for failed or dead runs, `d` refuses a running run (use `floop delete --force`); the
   delete popup names the sandboxes it removes (`deletion.sandboxes_for_delete`, found in a thread
   as `sbx ls` can be slow: `checking…` until then, `unknown (<error>)` when sbx fails). Each confirms
