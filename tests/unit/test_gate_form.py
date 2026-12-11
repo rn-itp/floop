@@ -1,18 +1,22 @@
 # ABOUTME: Unit tests for gate_form: the form fields of a gate schema and the floop argv that
 # ABOUTME: answers a gate, resumes or deletes a run in the background.
 import sys
-from typing import Literal
+from typing import Annotated, Literal, TypedDict
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
+from floop.discovery import FlowError
 from floop.gate_form import (
     FormField,
     delete_argv,
     form_fields,
+    resolve_empty,
     respond_argv,
     resume_argv,
     sleep_argv,
+    union_variants,
+    visible_fields,
     wake_argv,
     with_accept_flow_change,
 )
@@ -80,3 +84,107 @@ def test_accept_flow_change_goes_after_the_subcommand_once_and_never_forces():
     assert with_accept_flow_change(accepted) == accepted
     assert "--force" not in accepted
     assert [a for a in accepted if a != "--accept-flow-change"] == argv
+
+
+class Approve(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["approve"]
+
+
+class Reject(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["reject"]
+    note: str
+    hint: str = "none"
+
+
+class Hint(BaseModel):
+    decision: Literal["hint"]
+    note: str
+    other: str = ""
+
+
+class Union(RootModel[Annotated[Approve | Reject | Hint, Field(discriminator="decision")]]):
+    pass
+
+
+class Loose(BaseModel):
+    decision: Literal["loose"]
+    note: str = ""
+
+
+class Differs(RootModel[Annotated[Reject | Loose, Field(discriminator="decision")]]):
+    pass
+
+
+class Inner(RootModel[Annotated[Approve | Reject, Field(discriminator="decision")]]):
+    pass
+
+
+class Nested(RootModel[Annotated[Inner | Hint, Field(discriminator="decision")]]):
+    pass
+
+
+class NoDiscriminator(RootModel[Approve | Reject]):
+    pass
+
+
+class Plain(TypedDict):
+    decision: Literal["plain"]
+
+
+class NotModel(RootModel[Annotated[Approve | Plain, Field(discriminator="decision")]]):
+    pass
+
+
+def test_union_member_that_is_not_a_model_is_refused():
+    with pytest.raises(FlowError, match="not a model"):
+        form_fields(NotModel)
+
+
+def test_flat_schema_fields_have_no_when():
+    assert all(f.when == () for f in form_fields(Check))
+    assert union_variants(Check) is None
+
+
+def test_union_variants_in_order():
+    discriminator, variants = union_variants(Union)
+    assert discriminator == "decision"
+    assert list(variants) == ["approve", "reject", "hint"]
+    assert variants["reject"] is Reject
+
+
+def test_union_fields_tag_each_field_with_its_decisions():
+    fields = form_fields(Union)
+    assert fields == [
+        FormField("decision", "choice", ("approve", "reject", "hint"), None, True),
+        FormField("note", "text", (), None, True, ("reject", "hint")),
+        FormField("hint", "text", (), "none", False, ("reject",)),
+        FormField("other", "text", (), "", False, ("hint",)),
+    ]
+
+
+def test_shared_field_that_differs_is_a_flow_error():
+    with pytest.raises(FlowError, match="field 'note' differs between decisions reject and loose"):
+        form_fields(Differs)
+
+
+@pytest.mark.parametrize("schema", [Nested, NoDiscriminator])
+def test_refused_union_shapes(schema):
+    with pytest.raises(FlowError):
+        form_fields(schema)
+
+
+def test_visible_fields_filter_by_decision():
+    fields = form_fields(Union)
+    assert [f.name for f in visible_fields(fields, "approve")] == ["decision"]
+    assert [f.name for f in visible_fields(fields, "reject")] == ["decision", "note", "hint"]
+    assert [f.name for f in visible_fields(fields, "hint")] == ["decision", "note", "other"]
+
+
+def test_resolve_empty_reports_required_and_drops_optional():
+    fields = form_fields(Union)
+    values = {"decision": "reject", "note": "  ", "hint": ""}
+    assert resolve_empty(fields, values) == ({"decision": "reject", "note": "  "}, ["note"])
+    ok = {"decision": "reject", "note": "x", "hint": ""}
+    assert resolve_empty(fields, ok) == ({"decision": "reject", "note": "x"}, [])

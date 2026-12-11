@@ -1,10 +1,10 @@
 # ABOUTME: Unit tests for gate answers: parsing --set pairs, validating against the gate's
 # ABOUTME: pydantic schema, finding the schema class by name, and refusing non-module schemas.
 import sys
-from typing import Literal
+from typing import Annotated, Literal
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, RootModel
 
 from floop.discovery import FlowError
 from floop.gate import AnswerError, gate, parse_set_args, resolve_schema, validate_answer
@@ -59,3 +59,65 @@ def test_gate_refuses_schema_not_at_module_level():
 
     with pytest.raises(FlowError, match="module level"):
         gate("message", {}, Local)
+
+
+class Approve(BaseModel):
+    decision: Literal["approve"]
+
+
+class Reject(BaseModel):
+    decision: Literal["reject"]
+    note: str
+    hint: str = "none"
+
+
+class Check(RootModel[Annotated[Approve | Reject, Field(discriminator="decision")]]):
+    pass
+
+
+def test_union_valid_reject_gives_the_variant_in_root():
+    values = parse_set_args(["decision=reject", "note=x", "hint="], Check)
+    assert values == {"decision": "reject", "note": "x"}
+    assert validate_answer(Check, values).root == Reject(decision="reject", note="x")
+
+
+def test_union_unknown_field():
+    with pytest.raises(AnswerError, match=r"unknown field 'colour' \(fields: decision, note, hint"):
+        parse_set_args(["decision=approve", "colour=x"], Check)
+
+
+def test_union_decision_missing():
+    with pytest.raises(AnswerError, match=r"set decision \(approve/reject\)"):
+        parse_set_args(["note=x"], Check)
+
+
+def test_union_decision_unknown():
+    with pytest.raises(AnswerError, match="decision=foo is not one of approve, reject"):
+        parse_set_args(["decision=foo"], Check)
+
+
+def test_union_field_of_another_decision():
+    with pytest.raises(
+        AnswerError, match=r"field 'note' is not for decision=approve \(fields: decision\)"
+    ):
+        parse_set_args(["decision=approve", "note=x"], Check)
+
+
+@pytest.mark.parametrize("pairs", [["decision=reject"], ["decision=reject", "note="]])
+def test_union_empty_required_field(pairs):
+    with pytest.raises(AnswerError, match="note is required for decision=reject"):
+        parse_set_args(pairs, Check)
+
+
+class Flat(BaseModel):
+    decision: Literal["yes", "no"]
+    note: str
+
+
+def test_flat_required_text_cannot_be_empty():
+    with pytest.raises(AnswerError, match="note is required"):
+        parse_set_args(["decision=yes", "note="], Flat)
+
+
+def test_flat_empty_optional_is_left_out():
+    assert parse_set_args(["decision=yes", "note="], HumanAnswer) == {"decision": "yes"}

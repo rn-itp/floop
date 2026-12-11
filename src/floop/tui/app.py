@@ -1,5 +1,6 @@
 # ABOUTME: The `floop tui` overview: Needs attention / All runs tables refreshed from factory.db
 # ABOUTME: every second, title counts, the summary strip, and keys that start floop commands.
+import json
 import os
 import re
 import shutil
@@ -251,6 +252,8 @@ class FloopApp(App):
         self.graphs = FlowGraphs()
         self.stale = False
         """A database read failed; the data shown is from before it."""
+        self.drafts: dict[tuple[str, str], dict[str, str]] = {}
+        """Answer form values kept per gate (run id, payload) until the answer succeeds."""
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="titlebar"):
@@ -536,21 +539,35 @@ class FloopApp(App):
         run = db.get_run(self.conn, row.run_id)
         try:
             payload, schema = engine.waiting_gate(self.config, run)
+            fields = form_fields(schema)
         except FlowError as exc:
             self.notify(str(exc), severity="error")
             return
         ref = row.alias or row.run_id
         artifacts = "  ".join(f"{k}: {v}" for k, v in payload["artifacts"].items())
+        key = (row.run_id, json.dumps(payload, sort_keys=True))
+        # A draft belongs to one gate: another gate of the run drops the old draft.
+        for old in [k for k in self.drafts if k[0] == row.run_id and k != key]:
+            del self.drafts[old]
+
+        def keep(values: dict[str, str]) -> None:
+            self.drafts[key] = values
+
+        def sent() -> None:
+            self.drafts.pop(key, None)
+
         screen = AnswerScreen(
             f"Answer gate · {ref} · {payload['message']}",
-            form_fields(schema),
+            fields,
             artifacts,
             gate_files(payload, engine.run_dir(self.config, row.run_id)),
+            self.drafts.get(key),
+            keep,
         )
 
         def answered(values: dict[str, str] | None) -> None:
             if values is not None:
-                self.start_command(respond_argv(row.run_id, values), f"answer {ref}")
+                self.start_command(respond_argv(row.run_id, values), f"answer {ref}", on_ok=sent)
 
         self.push_screen(screen, answered)
 
@@ -695,22 +712,28 @@ class FloopApp(App):
         self.push_screen(screen, chosen)
         return screen
 
-    def start_command(self, argv: list[str], what: str) -> None:
+    def start_command(
+        self, argv: list[str], what: str, on_ok: Callable[[], None] | None = None
+    ) -> None:
         self.notify(f"{what}: started")
-        self.run_command(argv, what)
+        self.run_command(argv, what, on_ok)
 
-    def ask_accept_flow_change(self, argv: list[str], what: str, flow: str) -> None:
+    def ask_accept_flow_change(
+        self, argv: list[str], what: str, flow: str, on_ok: Callable[[], None] | None = None
+    ) -> None:
         """The flow changed since the run started: ask, then rerun with only that consent."""
 
         def chosen(yes: bool | None) -> None:
             if yes:
-                self.start_command(with_accept_flow_change(argv), what)
+                self.start_command(with_accept_flow_change(argv), what, on_ok)
 
         message = f"Flow {flow} changed since the run started. Continue anyway? ({what})"
         self.push_screen(ConfirmScreen("Flow changed", message), chosen)
 
     @work(thread=True)
-    def run_command(self, argv: list[str], what: str) -> None:
+    def run_command(
+        self, argv: list[str], what: str, on_ok: Callable[[], None] | None = None
+    ) -> None:
         """Run a floop command against this app's home; report how it ended."""
         env = {**os.environ, "FLOOP_HOME": str(self.config.home)}
         result = subprocess.run(
@@ -722,11 +745,13 @@ class FloopApp(App):
             start_new_session=True,
         )
         if result.returncode == 0:
+            if on_ok is not None:
+                self.call_from_thread(on_ok)
             self.call_from_thread(self.notify, f"{what}: ok")
         elif result.returncode == FLOW_CHANGED_EXIT:
             found = re.search(r"flow (\S+) changed", result.stderr)
             flow = found.group(1) if found else "the flow"
-            self.call_from_thread(self.ask_accept_flow_change, argv, what, flow)
+            self.call_from_thread(self.ask_accept_flow_change, argv, what, flow, on_ok)
             return
         else:
             lines = (result.stderr or result.stdout).strip().splitlines()

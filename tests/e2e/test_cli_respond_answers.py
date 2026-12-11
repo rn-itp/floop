@@ -72,7 +72,7 @@ def resume_values(ff_home, run_id):
 
 def test_prompt_labels_show_choices_only_for_literals_and_the_real_defaults(ff, asking):
     result = ff("respond", asking, input="/x\nhello\n\n")
-    assert "where: " in result.stdout
+    assert "where (required): " in result.stdout
     assert "note: " in result.stdout
     assert "tag [made]: " in result.stdout
     assert "NoneType" not in result.stdout

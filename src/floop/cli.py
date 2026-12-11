@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any, Literal, NoReturn, get_args, get_origin
+from typing import Annotated, Any, NoReturn
 
 import typer
 from pydantic import BaseModel
@@ -28,6 +28,7 @@ from floop.discovery import FlowError, args_command, find_flow
 from floop.executor import ExecutorError
 from floop.flow_hash import FLOW_CHANGED_EXIT, flow_hash
 from floop.gate import AnswerError, parse_set_args, validate_answer
+from floop.gate_form import FormField, form_fields, union_variants, visible_fields
 from floop.listing import format_listing, list_flows
 from floop.logo import logo_text
 from floop.node_state import node_rounds, node_writes
@@ -159,13 +160,40 @@ def _check_hash(config: Config, run: db.RunRow, accept: bool) -> None:
         db.set_flow_hash(conn, run.id, current)
 
 
+def _prompt_field(f: FormField, default: Any) -> Any:
+    """Ask for one field until the answer is acceptable."""
+    if f.kind == "choice":
+        label = f"{f.name} ({'/'.join(f.choices)})"
+    else:
+        label = f"{f.name} (required)" if f.required else f.name
+    while True:
+        value = typer.prompt(label, default=default)
+        if f.kind == "choice" and str(value) not in f.choices:
+            typer.echo(f"{value} is not one of {', '.join(f.choices)}", err=True)
+        elif f.required and f.kind == "text" and not str(value).strip():
+            typer.echo(f"{f.name} is required", err=True)
+        else:
+            return value
+
+
 def _prompt_answer(schema: type[BaseModel]) -> dict[str, Any]:
+    """Ask for each field; for a union schema, the decision first, then that decision's fields."""
+    fields = form_fields(schema)
+    union = union_variants(schema)
+    model: type[BaseModel] = schema
+    asked = fields
     values: dict[str, Any] = {}
-    for name, field in schema.model_fields.items():
-        choices = get_args(field.annotation) if get_origin(field.annotation) is Literal else ()
-        label = f"{name} ({'/'.join(map(str, choices))})" if choices else name
+    if union is not None:
+        discriminator, variants = union
+        values[discriminator] = _prompt_field(fields[0], None)
+        model = variants[str(values[discriminator])]
+        asked = [
+            f for f in visible_fields(fields, str(values[discriminator])) if f is not fields[0]
+        ]
+    for f in asked:
+        field = model.model_fields[f.name]
         default = None if field.is_required() else field.get_default(call_default_factory=True)
-        values[name] = typer.prompt(label, default=default)
+        values[f.name] = _prompt_field(f, default)
     return values
 
 

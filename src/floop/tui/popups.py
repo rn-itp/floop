@@ -2,6 +2,7 @@
 # ABOUTME: used by resume and delete, the overview's filters and the key help.
 import subprocess
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from textual.app import ComposeResult
@@ -11,7 +12,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, Label, OptionList, RadioButton, RadioSet, Select, Static
 
 from floop.file_open import editor_command
-from floop.gate_form import FormField
+from floop.gate_form import FormField, resolve_empty, visible_fields
 
 # A text field shows the newlines an editor wrote as this mark; they become newlines again in
 # the answer.
@@ -42,12 +43,14 @@ class FilePickerScreen(ModalScreen[Path | None]):
 
 
 class AnswerScreen(ModalScreen[dict[str, str] | None]):
-    """The answer form: a radio set per choice field, an input per text field. Enter answers,
-    esc closes; ctrl+e edits the focused (or first) text field in $EDITOR."""
+    """The answer form: a radio set per choice field, an input per text field. For a union
+    schema only the fields of the chosen decision show. Enter answers, esc closes; ctrl+e edits
+    the focused (or first) text field in $EDITOR. `on_close` gets every typed value (hidden
+    fields too) when the form closes or answers, so the app can keep a draft."""
 
     BINDINGS = [
         Binding("enter", "answer", "Answer", priority=True),
-        Binding("escape", "dismiss(None)", "Close"),
+        Binding("escape", "close", "Close"),
         # Priority: an Input binds ctrl+e itself (cursor to the end of the line).
         Binding("ctrl+e", "editor", "Editor", priority=True),
         Binding("ctrl+o", "open_file", "Open file", priority=True),
@@ -59,39 +62,90 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
         fields: list[FormField],
         footnote: str,
         artifacts: list[tuple[str, Path]] | None = None,
+        initial: dict[str, str] | None = None,
+        on_close: Callable[[dict[str, str]], None] | None = None,
     ) -> None:
         super().__init__(id="answer")
         self.title_text = title
         self.fields = fields
         self.footnote = footnote
         self.artifacts = artifacts or []
+        self.initial = initial or {}
+        self.on_close = on_close
+        self._ready = False
+
+    def _selected(self, f: FormField) -> str:
+        if self.initial.get(f.name) in f.choices:
+            return self.initial[f.name]
+        return f.default if f.default in f.choices else f.choices[0]
+
+    def _decision(self) -> str:
+        """The chosen decision of a union form; empty for a flat form."""
+        if not any(f.when for f in self.fields):
+            return ""
+        if not self._ready:
+            return self._selected(self.fields[0])
+        button = self.query_one(f"#field-{self.fields[0].name}", RadioSet).pressed_button
+        return str(button.label) if button else ""
 
     def compose(self) -> ComposeResult:
+        decision = self._decision()
+        visible = {f.name for f in visible_fields(self.fields, decision)}
         with Vertical(id="dialog") as dialog:
             dialog.border_title = self.title_text
             for f in self.fields:
-                with Horizontal(classes="field"):
-                    yield Label(f.name, classes="field-name")
+                with Horizontal(classes="field", id=f"row-{f.name}") as row:
+                    row.display = f.name in visible
+                    marked = f.required and f.kind == "text"
+                    yield Label(f"{f.name} *" if marked else f.name, classes="field-name")
                     if f.kind == "choice":
-                        selected = f.default if f.default in f.choices else f.choices[0]
+                        selected = self._selected(f)
                         with RadioSet(id=f"field-{f.name}"):
                             for choice in f.choices:
                                 yield RadioButton(choice, value=choice == selected)
                     else:
-                        yield Input(f.default or "", id=f"field-{f.name}")
+                        shown = f.default not in (None, "")
+                        yield Input(
+                            self.initial.get(f.name, ""),
+                            placeholder=f"default: {f.default}" if shown else "",
+                            id=f"field-{f.name}",
+                        )
             yield Static(self.footnote, id="footnote")
-            hints = ["Answer: enter", "Next field: tab"]
-            if any(f.kind == "text" for f in self.fields):
-                hints.append(f"Editor ({Path(editor_command()[0]).name}): ctrl+e")
-            if self.artifacts:
-                hints.append("Open file: ctrl+o")
-            yield Static(" | ".join([*hints, "Close: esc"]), classes="hint")
+            yield Static(self._hint(decision), id="hint", classes="hint")
+
+    def _hint(self, decision: str) -> str:
+        shown = visible_fields(self.fields, decision)
+        hints = ["Answer: enter", "Next field: tab"]
+        if any(f.kind == "text" for f in shown):
+            hints.append(f"Editor ({Path(editor_command()[0]).name}): ctrl+e")
+        if any(f.required and f.kind == "text" for f in shown):
+            hints.append("* required")
+        if self.artifacts:
+            hints.append("Open file: ctrl+o")
+        return " | ".join([*hints, "Close: esc"])
+
+    def _visible_inputs(self) -> list[Input]:
+        shown = {f.name for f in visible_fields(self.fields, self._decision())}
+        return [i for i in self.query(Input) if str(i.id).removeprefix("field-") in shown]
 
     def on_mount(self) -> None:
-        texts = list(self.query(Input))
+        self._ready = True
+        texts = self._visible_inputs()
         (texts[0] if texts else self.query(RadioSet).first()).focus()
 
-    def values(self) -> dict[str, str]:
+    def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
+        if (
+            not any(f.when for f in self.fields)
+            or event.radio_set.id != f"field-{self.fields[0].name}"
+        ):
+            return
+        shown = {f.name for f in visible_fields(self.fields, self._decision())}
+        for f in self.fields:
+            self.query_one(f"#row-{f.name}").display = f.name in shown
+        self.query_one("#hint", Static).update(self._hint(self._decision()))
+
+    def all_values(self) -> dict[str, str]:
+        """Every field's raw value, hidden fields too."""
         values = {}
         for f in self.fields:
             widget = self.query_one(f"#field-{f.name}")
@@ -102,8 +156,28 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
                 values[f.name] = widget.value.replace(NEWLINE_MARK, "\n")
         return values
 
+    def _resolved(self) -> tuple[dict[str, str], list[str]]:
+        fields = visible_fields(self.fields, self._decision())
+        raw = self.all_values()
+        return resolve_empty(fields, {f.name: raw[f.name] for f in fields})
+
+    def values(self) -> dict[str, str]:
+        """The visible fields: an empty optional text field is left out (its default applies)."""
+        return self._resolved()[0]
+
     def action_answer(self) -> None:
-        self.dismiss(self.values())
+        values, missing = self._resolved()
+        if missing:
+            self.notify(f"{', '.join(missing)} is required", severity="error")
+            return
+        if self.on_close:
+            self.on_close(self.all_values())
+        self.dismiss(values)
+
+    def action_close(self) -> None:
+        if self.on_close:
+            self.on_close(self.all_values())
+        self.dismiss(None)
 
     def action_open_file(self) -> None:
         if self.artifacts:
@@ -111,7 +185,8 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
 
     def action_editor(self) -> None:
         focused = self.focused if isinstance(self.focused, Input) else None
-        field = focused or self.query(Input).first(None)
+        inputs = self._visible_inputs()
+        field = focused or (inputs[0] if inputs else None)
         if field is None:
             return
         with tempfile.TemporaryDirectory() as tmp:
