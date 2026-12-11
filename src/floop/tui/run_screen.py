@@ -371,8 +371,11 @@ class RunScreen(Screen):
         if self.pane == "graph":
             self.pane = "timeline"
             self.show_pane()
+            executions = [k for k in self.timeline_keys if k]
             key = self.timeline_key_of_selection()
-            if key in self.timeline_keys:
+            if key not in executions and executions:
+                key = executions[-1]  # no line for the selection: the last execution
+            if key in executions:
                 widget = self.query_one("#timeline", OptionList)
                 widget.highlighted = widget.get_option_index(key)
         else:

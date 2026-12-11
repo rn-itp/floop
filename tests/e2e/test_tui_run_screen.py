@@ -508,6 +508,21 @@ def test_t_flips_the_left_pane_to_the_timeline_with_the_next_line(ff_home, waiti
     drive(app, steps)
 
 
+def test_t_on_a_node_without_a_timeline_line_goes_to_the_last_execution(ff_home, waiting):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, waiting)(pilot)
+        highlight_node(app, "__run__")
+        await pilot.pause()
+        await pilot.press("t")
+        widget = app.screen.query_one("#timeline")
+        executions = [o.id for o in widget.options if o.id]
+        assert widget.get_option_at_index(widget.highlighted).id == executions[-1]
+
+    drive(app, steps)
+
+
 def test_a_timeline_line_selects_its_node_and_round(ff_home, waiting):
     app = make_app(ff_home)
 
