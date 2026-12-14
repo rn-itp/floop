@@ -23,7 +23,7 @@ def test_union_gate_interrupts_and_resumes_with_the_variant(ff_home):
 
     run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
     _, schema = waiting_gate(config, run)
-    assert [f.name for f in form_fields(schema)] == ["decision", "note", "hint"]
+    assert [f.name for f in form_fields(schema)] == ["decision", "note", "hint", "note"]
 
     answer = validate_answer(schema, {"decision": "reject", "note": "shorter"})
     outcome = continue_run(config, run_id, io.StringIO(), answer.model_dump(mode="json"))
@@ -33,4 +33,15 @@ def test_union_gate_interrupts_and_resumes_with_the_variant(ff_home):
     assert artifact.read_text() == "note: shorter\nhint: none"
 
     outcome = continue_run(config, run_id, io.StringIO(), {"decision": "approve"})
+    assert outcome.status == "done"
+
+
+def test_union_gate_abort_with_an_optional_note_ends_the_run(ff_home):
+    config = load_config(ff_home)
+    spec = find_flow(config, "toy-union")
+    run_id, _ = start_run(config, spec, spec.args_model(), io.StringIO())
+    run = db.get_run(db.open_db(config.home / "factory.db"), run_id)
+    _, schema = waiting_gate(config, run)
+    answer = validate_answer(schema, {"decision": "abort"})
+    outcome = continue_run(config, run_id, io.StringIO(), answer.model_dump(mode="json"))
     assert outcome.status == "done"

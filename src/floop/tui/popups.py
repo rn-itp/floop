@@ -73,6 +73,31 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
         self.initial = initial or {}
         self.on_close = on_close
         self._ready = False
+        kinds: dict[str, set[str]] = {}
+        for f in fields:
+            kinds.setdefault(f.name, set()).add(f.kind)
+        self._mixed = {name for name, k in kinds.items() if len(k) > 1}
+
+    def _slot(self, f: FormField) -> str:
+        """The widget id of a field. A name with two kinds gets one widget per kind; the fields
+        of one name and kind share a widget (their label and placeholder follow the decision)."""
+        return f"{f.name}-{f.kind}" if f.name in self._mixed else f.name
+
+    def _slots(self) -> dict[str, list[FormField]]:
+        slots: dict[str, list[FormField]] = {}
+        for f in self.fields:
+            slots.setdefault(self._slot(f), []).append(f)
+        return slots
+
+    def _shown(self, group: list[FormField], decision: str) -> FormField | None:
+        return next(iter(visible_fields(group, decision)), None)
+
+    def _label(self, f: FormField) -> str:
+        return f"{f.name} *" if f.required and f.kind == "text" else f.name
+
+    @staticmethod
+    def _placeholder(f: FormField) -> str:
+        return f"default: {f.default}" if f.default not in (None, "") else ""
 
     def _selected(self, f: FormField) -> str:
         if self.initial.get(f.name) in f.choices:
@@ -85,31 +110,31 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
             return ""
         if not self._ready:
             return self._selected(self.fields[0])
-        button = self.query_one(f"#field-{self.fields[0].name}", RadioSet).pressed_button
+        button = self.query_one(f"#field-{self._slot(self.fields[0])}", RadioSet).pressed_button
         return str(button.label) if button else ""
 
     def compose(self) -> ComposeResult:
         decision = self._decision()
-        visible = {f.name for f in visible_fields(self.fields, decision)}
         with Vertical(id="dialog") as dialog:
             dialog.border_title = self.title_text
-            for f in self.fields:
-                with Horizontal(classes="field", id=f"row-{f.name}") as row:
-                    row.display = f.name in visible
-                    marked = f.required and f.kind == "text"
-                    yield Label(f"{f.name} *" if marked else f.name, classes="field-name")
+            for slot, group in self._slots().items():
+                shown = self._shown(group, decision)
+                f = shown or group[0]
+                with Horizontal(classes="field", id=f"row-{slot}") as row:
+                    row.display = shown is not None
+                    yield Label(self._label(f), id=f"label-{slot}", classes="field-name")
                     if f.kind == "choice":
                         selected = self._selected(f)
-                        with RadioSet(id=f"field-{f.name}"):
+                        with RadioSet(id=f"field-{slot}"):
                             for choice in f.choices:
                                 yield RadioButton(choice, value=choice == selected)
                     else:
-                        shown = f.default not in (None, "")
-                        yield Input(
-                            self.initial.get(f.name, ""),
-                            placeholder=f"default: {f.default}" if shown else "",
-                            id=f"field-{f.name}",
-                        )
+                        initial = self.initial.get(f.name, "")
+                        if f.name in self._mixed and any(
+                            initial in g.choices for g in self.fields if g.name == f.name
+                        ):
+                            initial = ""  # a choice value never fills a text field
+                        yield Input(initial, placeholder=self._placeholder(f), id=f"field-{slot}")
             yield Static(self.footnote, id="footnote")
             yield Static(self._hint(decision), id="hint", classes="hint")
 
@@ -125,7 +150,8 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
         return " | ".join([*hints, "Close: esc"])
 
     def _visible_inputs(self) -> list[Input]:
-        shown = {f.name for f in visible_fields(self.fields, self._decision())}
+        decision = self._decision()
+        shown = {slot for slot, g in self._slots().items() if self._shown(g, decision)}
         return [i for i in self.query(Input) if str(i.id).removeprefix("field-") in shown]
 
     def on_mount(self) -> None:
@@ -136,30 +162,34 @@ class AnswerScreen(ModalScreen[dict[str, str] | None]):
     def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
         if (
             not any(f.when for f in self.fields)
-            or event.radio_set.id != f"field-{self.fields[0].name}"
+            or event.radio_set.id != f"field-{self._slot(self.fields[0])}"
         ):
             return
-        shown = {f.name for f in visible_fields(self.fields, self._decision())}
-        for f in self.fields:
-            self.query_one(f"#row-{f.name}").display = f.name in shown
-        self.query_one("#hint", Static).update(self._hint(self._decision()))
+        decision = self._decision()
+        for slot, group in self._slots().items():
+            f = self._shown(group, decision)
+            self.query_one(f"#row-{slot}").display = f is not None
+            if f is None:
+                continue
+            self.query_one(f"#label-{slot}", Label).update(self._label(f))
+            if f.kind == "text":
+                self.query_one(f"#field-{slot}", Input).placeholder = self._placeholder(f)
+        self.query_one("#hint", Static).update(self._hint(decision))
 
     def all_values(self) -> dict[str, str]:
         """Every field's raw value, hidden fields too."""
-        values = {}
-        for f in self.fields:
-            widget = self.query_one(f"#field-{f.name}")
-            if isinstance(widget, RadioSet):
-                button = widget.pressed_button
-                values[f.name] = str(button.label) if button else ""
-            else:
-                values[f.name] = widget.value.replace(NEWLINE_MARK, "\n")
-        return values
+        return {f.name: self._value(f) for f in self.fields}
+
+    def _value(self, f: FormField) -> str:
+        widget = self.query_one(f"#field-{self._slot(f)}")
+        if isinstance(widget, RadioSet):
+            button = widget.pressed_button
+            return str(button.label) if button else ""
+        return widget.value.replace(NEWLINE_MARK, "\n")
 
     def _resolved(self) -> tuple[dict[str, str], list[str]]:
         fields = visible_fields(self.fields, self._decision())
-        raw = self.all_values()
-        return resolve_empty(fields, {f.name: raw[f.name] for f in fields})
+        return resolve_empty(fields, {f.name: self._value(f) for f in fields})
 
     def values(self) -> dict[str, str]:
         """The visible fields: an empty optional text field is left out (its default applies)."""

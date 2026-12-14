@@ -164,9 +164,35 @@ def test_union_fields_tag_each_field_with_its_decisions():
     ]
 
 
-def test_shared_field_that_differs_is_a_flow_error():
-    with pytest.raises(FlowError, match="field 'note' differs between decisions reject and loose"):
-        form_fields(Differs)
+def test_a_shared_field_takes_required_and_default_from_its_decision():
+    fields = form_fields(Differs)
+    assert fields == [
+        FormField("decision", "choice", ("reject", "loose"), None, True),
+        FormField("note", "text", (), None, True, ("reject",)),
+        FormField("hint", "text", (), "none", False, ("reject",)),
+        FormField("note", "text", (), "", False, ("loose",)),
+    ]
+    for decision in ("reject", "loose"):
+        names = [f.name for f in visible_fields(fields, decision)]
+        assert names.count("note") == 1
+
+
+class Pick(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["pick"]
+    note: Literal["a", "b"]
+
+
+class Mixed(RootModel[Annotated[Reject | Pick, Field(discriminator="decision")]]):
+    pass
+
+
+def test_a_shared_name_of_two_kinds_gives_one_field_per_kind():
+    assert form_fields(Mixed)[1:] == [
+        FormField("note", "text", (), None, True, ("reject",)),
+        FormField("hint", "text", (), "none", False, ("reject",)),
+        FormField("note", "choice", ("a", "b"), None, True, ("pick",)),
+    ]
 
 
 @pytest.mark.parametrize("schema", [Nested, NoDiscriminator])

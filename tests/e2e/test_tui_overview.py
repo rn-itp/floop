@@ -456,6 +456,30 @@ def test_union_form_draft_survives_esc_and_is_cleared_by_a_successful_answer(ff_
     drive(app, steps)
 
 
+def test_union_note_is_required_for_reject_and_optional_for_abort(ff_home, union_run):
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_answer(pilot, app)
+        await pick_reject(pilot, app)
+        await pilot.press("tab", *"shorter")
+        labels = [str(label.content) for label in app.screen.query(".field-name")]
+        assert "note *" in labels
+        await pilot.press("shift+tab", "down", "space")
+        await wait_until(pilot, lambda: "hint" not in shown_rows(app))
+        assert shown_rows(app) == ["decision", "note"]
+        labels = [str(label.content) for label in app.screen.query(".field-name")]
+        assert "note" in labels
+        assert "note *" not in labels
+        assert app.screen.query_one("#field-note").value == "shorter"
+        assert "* required" not in str(app.screen.query_one("#hint").content)
+        assert app.screen.values() == {"decision": "abort", "note": "shorter"}
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: stored_status(ff_home, union_run) == "done")
+
+    drive(app, steps)
+
+
 def test_union_hint_marks_required_only_for_the_visible_fields(ff_home, union_run):
     app = make_app(ff_home)
 
@@ -468,7 +492,7 @@ def test_union_hint_marks_required_only_for_the_visible_fields(ff_home, union_ru
     drive(app, steps)
 
 
-DIFFERING = '''
+SCHEMA_FLOW = '''
 from typing import Annotated, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -488,7 +512,7 @@ class Reject(BaseModel):
 
 class Hint(BaseModel):
     decision: Literal["hint"]
-    note: str = ""
+    note: str
 
 
 class Answer(RootModel[Annotated[Reject | Hint, Field(discriminator="decision")]]):
@@ -509,16 +533,17 @@ def build(ctx):
 
 
 def test_a_schema_that_gives_a_flow_error_is_a_notice_not_a_crash(ff, ff_home, tmp_path):
-    flows = tmp_path / "differing-flows"
-    (flows / "differing").mkdir(parents=True)
-    (flows / "differing" / "flow.py").write_text(DIFFERING)
+    flows = tmp_path / "broken-flows"
+    (flows / "broken").mkdir(parents=True)
+    (flows / "broken" / "flow.py").write_text(SCHEMA_FLOW)
     config = ff_home / "config.toml"
     config.write_text(config.read_text().replace("flow_paths = [", f'flow_paths = ["{flows}", '))
-    # The gate refuses a differing schema, so start with a valid one and swap the file.
-    same = DIFFERING.replace('note: str = ""', "note: str")
-    (flows / "differing" / "flow.py").write_text(same)
-    run_id = run_id_of(ff("run", "differing", "--alias", "differing"))
-    (flows / "differing" / "flow.py").write_text(DIFFERING)
+    # The gate refuses a broken schema, so start with a valid one and swap the file.
+    run_id = run_id_of(ff("run", "broken", "--alias", "broken"))
+    broken = SCHEMA_FLOW.replace(
+        'Annotated[Reject | Hint, Field(discriminator="decision")]', "Reject | Hint"
+    )
+    (flows / "broken" / "flow.py").write_text(broken)
     app = make_app(ff_home)
 
     async def steps(pilot):
@@ -526,7 +551,7 @@ def test_a_schema_that_gives_a_flow_error_is_a_notice_not_a_crash(ff, ff_home, t
         await pilot.press("a")
         await wait_until(
             pilot,
-            lambda: any("field 'note' differs" in n for n in notifications(app)),
+            lambda: any("needs a discriminator" in n for n in notifications(app)),
             explain=lambda: notifications(app),
         )
         assert app.screen.id != "answer"

@@ -19,11 +19,15 @@ def test_set_answers_with_the_decision_fields(ff, ff_home, waiting):
     assert note.read_text() == "note: x\nhint: none"
 
 
+def test_set_aborts_without_a_note(ff, waiting):
+    assert "done" in ff("respond", waiting, "--set", "decision=abort").stdout
+
+
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        (["note=x"], "set decision (approve/reject)"),
-        (["decision=foo"], "decision=foo is not one of approve, reject"),
+        (["note=x"], "set decision (approve/reject/abort)"),
+        (["decision=foo"], "decision=foo is not one of approve, reject, abort"),
         (["decision=approve", "note=x"], "field 'note' is not for decision=approve"),
         (["decision=reject"], "note is required for decision=reject"),
         (["decision=reject", "note="], "note is required for decision=reject"),

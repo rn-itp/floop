@@ -99,7 +99,10 @@ this file when a decision changes; do not leave stale decisions in place.
   planner writes a vplan page (`vplan check` errors go back to it twice), a plan reviewer (Opus) can
   send the plan back twice, then a human gate (approve / iterate / abort). Then the implement/review
   loop of implement-review, copied, and a
-  second human gate. On approve it squashes the rounds into one commit `floop-<N>: <issue title>`,
+  second human gate (the same words: approve / iterate / abort). Both gates are union schemas, so
+  a `note` shows only where a step reads it: `approve` has no field, `iterate` a required `note`,
+  `abort` an optional `note` (the TUI gate tab shows it). The reviewer's verdicts and the ledger
+  keep `reject`. On approve it squashes the rounds into one commit `floop-<N>: <issue title>`,
   pushes with `host_push`, opens a draft PR against `--base`, and removes the worktree. The PR body
   is written in two nodes: `pr_write` builds the facts (plan summary, what changed, outcome, finding
   counts, unresolved findings, assumptions, diff stat) as the artifact `pr-data.md`, and the role
@@ -201,11 +204,16 @@ this file when a decision changes; do not leave stale decisions in place.
   ```
 
   `gate_form.form_fields` returns the discriminator as one `choice` field (the literals, in
-  order), then each other field once, with `when` = the decisions that have it. Only one level:
+  order), then each other field once per shape (kind, choices, default, required), with `when` = the
+  decisions that have that shape. Only one level:
   a nested union, a union without a discriminator and a member that is not a model are a
-  `FlowError` at gate time (`gate()` checks the shape before `interrupt()`). A field shared by
-  several variants must be the same in each (type, required flag, default); if not, it is a
-  `FlowError` naming the field and the decisions. The TUI shows the `FlowError` as a notice.
+  `FlowError` at gate time (`gate()` checks the shape before `interrupt()`). Each decision's
+  variant sets the required flag and the default of its fields, so a name shared by variants may
+  differ between them (`note` required on `iterate`, optional on `abort`): it gives one field per
+  shape, and one decision sees a name at most once. In the TUI a shared name keeps its draft text
+  across decisions, and its label and placeholder follow the decision; if the kind differs (text
+  against choice), each kind has its own widget and the value does not carry over. The TUI shows a
+  `FlowError` as a notice.
   The TUI form, the CLI prompt (decision first, then that decision's fields) and `--set` show and
   accept only the chosen decision's fields. `--set` checks in this order: an unknown name, a
   missing decision, a decision that is not a literal, a field of another decision, an empty
@@ -217,7 +225,7 @@ this file when a decision changes; do not leave stale decisions in place.
   shows as the placeholder `default: <value>`; CLI: `[<value>]`). This also changes flat schemas:
   a required flat `note: str` with `--set note=` is refused (before, floop sent `""`), and a flat
   text field with a non-empty default starts empty, so the user cannot send `""` for it. Gates
-  with `note: str = ""` (toy, implement-review, floop-dev) do not change.
+  with `note: str = ""` (implement-review) do not change.
 
 ## 6. CLI
 
