@@ -55,9 +55,12 @@ def settled(kind: Kind, status: str, skipped: bool = False) -> bool:
     return skipped or status != "asleep"
 
 
-def screen_end(kind: Kind, skipped: list[str]) -> str:
-    """The TUI sleep screen's last line; `skipped` names the runs a wake left asleep."""
+def screen_end(kind: Kind, skipped: list[str], one: str | None = None) -> str:
+    """The TUI sleep screen's last line; `skipped` names the runs a wake left asleep; `one` is
+    the ref of the only run a sleep put to sleep."""
     if kind == "sleep":
+        if one is not None:
+            return f"{one} is asleep: r wakes it"
         return "All runs asleep: safe to close the lid"
     if not skipped:
         return "All runs awake"

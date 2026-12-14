@@ -134,9 +134,9 @@ def delete_argv(ref: str) -> list[str]:
     return _floop("delete", ref, "--yes")
 
 
-def sleep_argv() -> list[str]:
-    """Stop every running run; the command waits until they stopped."""
-    return _floop("sleep")
+def sleep_argv(run: str | None = None) -> list[str]:
+    """Stop every running run, or only `run`; the command waits until they stopped."""
+    return _floop("sleep") if run is None else _floop("sleep", run)
 
 
 def wake_argv() -> list[str]:

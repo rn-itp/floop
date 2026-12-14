@@ -332,6 +332,11 @@ def resume_key(status: str) -> str | None:
     return None
 
 
+def sleep_key(status: str) -> str | None:
+    """`z` puts the selected run to sleep; only a running one."""
+    return "z sleep" if status == "running" else None
+
+
 def status_text(status: str) -> str:
     mark = STATUS_MARKS.get(status)
     return status if mark is None else f"{mark} {status}"

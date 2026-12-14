@@ -56,6 +56,7 @@ def test_a_run_has_settled_once_it_stopped_or_woke():
 
 def test_the_screen_ends_with_what_happened():
     assert sleep_wake.screen_end("sleep", []) == "All runs asleep: safe to close the lid"
+    assert sleep_wake.screen_end("sleep", [], one="busy") == "busy is asleep: r wakes it"
     assert sleep_wake.screen_end("wake", []) == "All runs awake"
     assert sleep_wake.screen_end("wake", ["a", "b"]) == (
         "Awake, except a, b: their flow changed "

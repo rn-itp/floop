@@ -12,8 +12,8 @@ from floop import db
 from floop.flow_hash import flow_hash
 from floop.tui import styles
 
-from ..conftest import EXAMPLES
-from .cli_support import run_id_of
+from ..conftest import EXAMPLES, wait_for
+from .cli_support import row_pid, run_id_of
 from .tui_support import (
     SIZE,
     drive,
@@ -335,6 +335,35 @@ def test_delete_from_the_run_screen_goes_back_to_the_overview(ff_home, waiting):
     drive(app, steps)
 
 
+def test_z_on_the_run_screen_puts_that_run_to_sleep_and_Z_does_nothing(ff, ff_home, background):
+    run_id = run_id_of(
+        ff("run", "toy", "--alias", "busy", "--sleep", "8", "--rounds", "3", "--detach")
+    )
+    background.append(row_pid(ff_home, run_id))
+    wait_for(lambda: stored_status(ff_home, run_id) == "running")
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        await open_run(app, run_id)(pilot)
+        await wait_until(pilot, lambda: "z sleep" in keys_text(app, "#run-keys"))
+        await pilot.press("Z")
+        await pilot.pause()
+        assert app.screen.id == "run"
+        await pilot.press("z")
+        await wait_until(pilot, lambda: app.screen.id == "confirm")
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: app.screen.id == "sleep")
+        await wait_until(
+            pilot, lambda: "busy is asleep: r wakes it" in text_of(app, "#sleep-end"), timeout=30
+        )
+        await pilot.press("escape")
+        await wait_until(pilot, lambda: app.screen.id == "run")
+        await wait_until(pilot, lambda: "r wake" in keys_text(app, "#run-keys"))
+        assert "z sleep" not in keys_text(app, "#run-keys")
+
+    drive(app, steps)
+
+
 def test_g_writes_the_graph_page_with_the_node_highlighted(ff_home, waiting):
     app = make_app(ff_home)
 
@@ -377,6 +406,7 @@ def test_the_run_keys_show_only_what_applies(ff, ff_home, waiting):
         await open_run(app, waiting)(pilot)
         keys = keys_text(app, "#run-keys")
         assert "a answer" in keys and "r resume" not in keys and "d delete" in keys
+        assert "z sleep" not in keys
         assert "→ details" in keys
         assert "[ ] round" not in keys  # human_check ran once
         assert "enter" not in keys  # the gate tab has no commands to expand
