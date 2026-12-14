@@ -313,6 +313,7 @@ a            answer the gate of a waiting run (ctrl+o in the form: open its file
 r            resume a failed or dead run, wake an asleep one
 d            delete a run
 w            next waiting run
+z            sleep the selected running run
 Z / W        sleep every running run / wake every asleep one
 /            search (alias, run id, flow, node); esc clears
 f            filter all runs by flow, status, age
@@ -330,6 +331,7 @@ t            the left pane: graph / timeline (its lines pick node and round)
 o            open a file of the files or gate tab (text: editor, read-only; else the opener)
 g            the graph in the browser, the node highlighted
 w            the next waiting run's screen
+z            sleep this run
 esc          back to the overview
 
 Answering, resuming, deleting, sleep and wake start a floop

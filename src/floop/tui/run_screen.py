@@ -26,6 +26,7 @@ from floop.overview import (
     created_text,
     resume_key,
     short_duration,
+    sleep_key,
     status_text,
     step_order_graph,
 )
@@ -93,6 +94,7 @@ class RunScreen(Screen):
         Binding("right_square_bracket", "round(1)", "Next round"),
         Binding("a", "answer", "Answer"),
         Binding("r", "resume", "Resume"),
+        Binding("z", "sleep", "Sleep"),
         Binding("d", "delete", "Delete"),
         Binding("w", "next_waiting", "Next waiting"),
         Binding("o", "open", "Open file"),
@@ -506,6 +508,8 @@ class RunScreen(Screen):
             keys.append("a answer")
         if (resume := resume_key(status)) is not None:
             keys.append(resume)
+        if (sleep := sleep_key(status)) is not None:
+            keys.append(sleep)
         keys.append("t graph" if self.pane == "timeline" else "t timeline")
         if status != "running":
             keys.append("d delete")
@@ -676,6 +680,9 @@ class RunScreen(Screen):
 
     def action_resume(self) -> None:
         self.app.resume_run(self.row)
+
+    def action_sleep(self) -> None:
+        self.app.sleep_one(self.row)
 
     def action_delete(self) -> None:
         self.app.delete_run(self.row, confirmed=self.dismiss_screen)

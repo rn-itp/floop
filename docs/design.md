@@ -421,7 +421,7 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   id; rows without one count by row).
 - Both screens' key lines list only the keys that apply: the overview's follow the selected
   row's status (`a` waiting, `r resume` failed or dead, `r wake` asleep, `d` not running, `w` when
-  a run waits, `Z` when one runs, `W` when one is asleep), the run
+  a run waits, `z` running, `Z` when one runs (overview only), `W` when one is asleep), the run
   screen's also the node and the focus (`↑/↓ node  → details` on the left pane, `↑/↓ scroll
   ←/→ tab  esc graph` in the details; `[ ] round` with more than one round, `enter expand` on a
   commands tab with a command log while the details have the focus, `g` when the flow loads).
@@ -452,6 +452,9 @@ a missing opener (`g`, `o`) or editor (`ctrl+e`, `o`) is a notification too.
   opener is a notification. `o open` is in the keys line only when the tab has files. In the
   gate answer form `ctrl+o` opens the same picker with the gate's artifacts (hint shown only
   when there are any).
+- `z` (overview row or run screen) puts one running run to sleep: the same popup and screen,
+  with `floop sleep <run>`, following that run only; its end line is `<run> is asleep: r wakes
+  it`. `Z`/`W` are on the overview only.
 - `Z` (sleep every running run) and `W` (wake every asleep one) ask in the usual popup, then
   open one screen (`src/floop/tui/sleep_screen.py`) that starts `floop sleep` / `floop wake` in
   its own session (output discarded: leaving the screen or quitting the TUI does not stop it)

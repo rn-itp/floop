@@ -125,6 +125,7 @@ agent time, cost, gates answered, the slowest step on average, the run with the 
 - `r` resumes a failed or dead run and wakes an asleep one (`floop resume <run> --detach`), `d`
   deletes a run (`floop delete <run> --yes`; the popup names the sandboxes that go with it).
   Each asks once.
+- `z` puts the selected running run to sleep (overview or run screen), the same way.
 - `Z` puts every running run to sleep and `W` wakes every asleep one (see "Stop for the day"
   below): after one question, a screen follows the runs until "All runs asleep: safe to close
   the lid". You can leave it with `esc`; the runs still go to sleep.

@@ -48,6 +48,7 @@ from floop.overview import (
     needs_attention,
     resume_key,
     short_duration,
+    sleep_key,
     sort_rows,
     summarise,
     title_parts,
@@ -227,6 +228,7 @@ class FloopApp(App):
         Binding("r", "resume", "Resume"),
         Binding("d", "delete", "Delete"),
         Binding("w", "next_waiting", "Next waiting"),
+        Binding("z", "sleep_one", "Sleep"),
         Binding("Z", "sleep_all", "Sleep all"),
         Binding("W", "wake_all", "Wake all"),
         Binding("slash", "search", "Search"),
@@ -432,6 +434,8 @@ class FloopApp(App):
                 keys.append("a answer")
             if (resume := resume_key(row.status)) is not None:
                 keys.append(resume)
+            if (sleep := sleep_key(row.status)) is not None:
+                keys.append(sleep)
             if row.status != "running":
                 keys.append("d delete")
         if any(r.status == "waiting" for r in self.rows):
@@ -630,6 +634,29 @@ class FloopApp(App):
             return
         message = f"Resume {ref} ({row.run_id}, {row.status}) from its last checkpoint?"
         self.confirm("Resume run", message, resume_argv(row.run_id), f"resume {ref}")
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Z and W act on the overview's runs; they do nothing on top of a run's screen."""
+        if action in ("sleep_all", "wake_all", "sleep_one") and not self.overview_shown():
+            return False
+        return True
+
+    def action_sleep_one(self) -> None:
+        row = self.selected()
+        if row is not None:
+            self.sleep_one(row)
+
+    def sleep_one(self, row: OverviewRow) -> None:
+        """Ask, then put the one running run to sleep (the overview's z and the run screen's)."""
+        ref = row.alias or row.run_id
+        if sleep_key(row.status) is None:
+            self.notify(f"{ref} is {row.status}, not running")
+            return
+        message = (
+            f"Put {ref} ({row.run_id}) to sleep? It stops where it is: an agent call is cut off, "
+            "its session compacted. r wakes it."
+        )
+        self.ask_then_show("Sleep run", message, SleepScreen("sleep", [row.run_id], one=True))
 
     def action_sleep_all(self) -> None:
         running = [r.run_id for r in self.rows if r.status == "running"]

@@ -32,10 +32,11 @@ class SleepScreen(Screen):
 
     BINDINGS = [Binding("escape", "app.pop_screen", "Back")]
 
-    def __init__(self, kind: sleep_wake.Kind, run_ids: list[str]) -> None:
+    def __init__(self, kind: sleep_wake.Kind, run_ids: list[str], one: bool = False) -> None:
         super().__init__(id="sleep")
         self.kind = kind
         self.run_ids = run_ids
+        self.one = one
         self.skipped: set[str] = set()
         self.proc: subprocess.Popen | None = None
 
@@ -60,7 +61,10 @@ class SleepScreen(Screen):
             runs = [db.get_run(conn, run_id) for run_id in self.run_ids]
             # The same rule as `floop wake`, which leaves these runs asleep.
             self.skipped = {r.id for r in runs if r is not None and sleep_wake.flow_changed(r)}
-        argv = sleep_argv() if self.kind == "sleep" else wake_argv()
+        if self.kind == "wake":
+            argv = wake_argv()
+        else:
+            argv = sleep_argv(self.run_ids[0] if self.one else None)
         self.proc = subprocess.Popen(
             argv,
             stdin=subprocess.DEVNULL,
@@ -85,10 +89,12 @@ class SleepScreen(Screen):
         lines = Text()
         settled = 0
         skipped_refs = []
+        first_ref = ""
         for run_id in self.run_ids:
             run = runs[run_id]
             status = "deleted" if run is None else run_display_status(run, now)
             ref = run_id if run is None else sleep_wake.ref(run)
+            first_ref = first_ref or ref
             skipped = run_id in self.skipped
             if skipped:
                 skipped_refs.append(ref)
@@ -106,6 +112,8 @@ class SleepScreen(Screen):
         end = self.query_one("#sleep-end", Static)
         exit_code = None if self.proc is None else self.proc.poll()
         if settled == len(self.run_ids):
-            end.update(sleep_wake.screen_end(self.kind, skipped_refs))
+            end.update(
+                sleep_wake.screen_end(self.kind, skipped_refs, first_ref if self.one else None)
+            )
         elif exit_code not in (None, 0):
             end.update(f"floop {self.kind} exited {exit_code}; see floop status")

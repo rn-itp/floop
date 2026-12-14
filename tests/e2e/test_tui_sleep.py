@@ -69,6 +69,43 @@ def test_z_puts_the_running_runs_to_sleep_and_w_wakes_them(ff_home, running, bac
     wait_for(lambda: stored_status(ff_home, running) == "waiting", 60)
 
 
+def test_z_puts_only_the_selected_run_to_sleep(ff, ff_home, running, background):
+    other = run_id_of(
+        ff("run", "toy", "--alias", "other", "--sleep", "8", "--rounds", "3", "--detach")
+    )
+    background.append(row_pid(ff_home, other))
+    wait_for(lambda: stored_status(ff_home, running) == "running")
+    wait_for(lambda: stored_status(ff_home, other) == "running")
+    app = make_app(ff_home)
+
+    async def steps(pilot):
+        table = app.screen.query_one("#runs")
+        await pilot.press("right")
+        table.move_cursor(row=table.get_row_index(running))
+        await wait_until(pilot, lambda: "z sleep" in text_of(app, "#keys"))
+        await pilot.press("z")
+        await wait_until(pilot, lambda: app.screen.id == "confirm")
+        assert "Put busy" in text_of(app, "#message")
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: app.screen.id == "sleep")
+        assert "busy" in text_of(app, "#sleep-runs")
+        assert "other" not in text_of(app, "#sleep-runs")
+        await wait_until(
+            pilot, lambda: "busy is asleep: r wakes it" in text_of(app, "#sleep-end"), timeout=30
+        )
+        assert stored_status(ff_home, running) == "asleep"
+        assert stored_status(ff_home, other) == "running"
+        await pilot.press("escape")
+        await wait_until(pilot, lambda: "r wake" in text_of(app, "#keys"))
+        assert "z sleep" not in text_of(app, "#keys")
+        await pilot.press("z")
+        await pilot.pause()
+        assert app.screen.id != "confirm"
+        assert any("busy is asleep, not running" in n.message for n in app._notifications)
+
+    drive(app, steps)
+
+
 def test_r_wakes_an_asleep_run(ff, ff_home, running, background):
     wait_for(lambda: stored_status(ff_home, running) == "running")
     ff("sleep")

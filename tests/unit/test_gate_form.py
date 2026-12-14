@@ -73,6 +73,7 @@ def test_delete_argv_does_not_ask():
 
 def test_sleep_and_wake_argv_take_every_run():
     assert sleep_argv() == [sys.executable, "-m", "floop.cli", "sleep"]
+    assert sleep_argv("toy-1") == [sys.executable, "-m", "floop.cli", "sleep", "toy-1"]
     assert wake_argv() == [sys.executable, "-m", "floop.cli", "wake"]
 
 

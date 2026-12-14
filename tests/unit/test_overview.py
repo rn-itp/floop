@@ -19,6 +19,7 @@ from floop.overview import (
     node_text,
     resume_key,
     short_duration,
+    sleep_key,
     sort_rows,
     status_text,
     summarise,
@@ -411,6 +412,12 @@ def test_cost_text():
 )
 def test_status_text(status, text):
     assert status_text(status) == text
+
+
+def test_z_sleeps_only_a_running_run():
+    assert sleep_key("running") == "z sleep"
+    others = ("waiting", "asleep", "done", "failed", "dead")
+    assert [sleep_key(s) for s in others] == [None] * len(others)
 
 
 def test_r_resumes_a_failed_or_dead_run_and_wakes_an_asleep_one():
