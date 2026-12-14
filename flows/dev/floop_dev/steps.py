@@ -94,18 +94,39 @@ def diff_since(ex: Executor, worktree: Path, base_sha: str) -> tuple[str, str]:
     return stat, patch
 
 
-def squash(ex: Executor, worktree: Path, base_sha: str, message: str) -> str:
-    """Turn every commit since `base_sha` into one commit with `message`. Safe to rerun: a branch
-    that already is that one commit is kept, and a squash cut short after the reset is finished."""
+def current_base(ex: Executor, worktree: Path, onto: str, fallback: str) -> str:
+    """Where the branch meets `onto` now (a merge of a newer base moves it); `fallback` when
+    `onto` is missing or shares no history with HEAD."""
+    done = run_git(ex, worktree, "merge-base", "HEAD", onto, check=False)
+    return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else fallback
+
+
+def squash_onto(
+    ex: Executor, worktree: Path, onto: str, message: str
+) -> tuple[str | None, list[str]]:
+    """Turn the branch into one commit with `message` on top of `onto`. Returns (sha, []), or
+    (None, files) when the change conflicts with `onto`: then nothing is touched. Safe to rerun:
+    a branch that already is that one commit on `onto` is kept."""
     subject = message.splitlines()[0]
-    log = run_git(ex, worktree, "log", "--format=%s", f"{base_sha}..HEAD").stdout.splitlines()
-    if log == [subject]:
-        return run_git(ex, worktree, "rev-parse", "HEAD").stdout.strip()
-    run_git(ex, worktree, "reset", "-q", "--soft", base_sha)
-    if run_git(ex, worktree, "diff", "--cached", "--quiet", check=False).returncode == 0:
-        raise WorktreeError(f"no changes since {base_sha}: nothing to open a pull request for")
-    run_git(ex, worktree, "commit", "-q", "-m", message)
-    return run_git(ex, worktree, "rev-parse", "HEAD").stdout.strip()
+    onto_sha = run_git(ex, worktree, "rev-parse", "--verify", f"{onto}^{{commit}}").stdout.strip()
+    log = run_git(ex, worktree, "log", "--format=%s", f"{onto_sha}..HEAD").stdout.splitlines()
+    parent = run_git(ex, worktree, "rev-parse", "--verify", "-q", "HEAD^", check=False)
+    if log == [subject] and parent.stdout.strip() == onto_sha:
+        return run_git(ex, worktree, "rev-parse", "HEAD").stdout.strip(), []
+    merged = run_git(
+        ex, worktree, "merge-tree", "--write-tree", "--name-only", onto_sha, "HEAD", check=False
+    )
+    if merged.returncode == 1:
+        lines = merged.stdout.splitlines()[1:]
+        return None, lines[: lines.index("")] if "" in lines else lines
+    if merged.returncode != 0:
+        raise WorktreeError(f"git merge-tree failed ({merged.returncode}): {merged.stderr.strip()}")
+    tree = merged.stdout.splitlines()[0]
+    if tree == run_git(ex, worktree, "rev-parse", f"{onto_sha}^{{tree}}").stdout.strip():
+        raise WorktreeError(f"no changes against {onto}: nothing to open a pull request for")
+    new = run_git(ex, worktree, "commit-tree", tree, "-p", onto_sha, "-m", message).stdout.strip()
+    run_git(ex, worktree, "reset", "-q", "--keep", new)
+    return new, []
 
 
 def remove_worktree(ex: Executor, project: Path, worktree: Path) -> bool:

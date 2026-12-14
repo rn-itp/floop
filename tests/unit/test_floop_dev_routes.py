@@ -89,3 +89,21 @@ def test_human_approve_has_no_note_and_abort_keeps_its_note():
 )  # fmt: skip
 def test_prompt_for_session(role, session, compacted, prompt):
     assert routes.prompt_for(role, session, compacted) == prompt
+
+
+def test_finish_with_conflicts_goes_to_the_implementer():
+    assert routes.after_finish({"conflicts": ["a.txt"]}) == "implement"
+    assert routes.after_finish({"conflicts": []}) == "push"
+
+
+def test_a_clean_finish_after_a_conflict_loop_goes_to_push():
+    state = {"conflicts": ["a.txt"]} | {"squashed": "abc", "conflicts": []}
+    assert routes.after_finish(state) == "push"
+
+
+def test_conflict_update_asks_for_a_merge_and_resets_the_loop():
+    update = routes.conflict_update("main", ["a.txt", "b/c.txt"])
+    assert "git merge origin/main" in update["note"]
+    assert "a.txt" in update["note"] and "b/c.txt" in update["note"]
+    assert update["rounds_since_reset"] == 0
+    assert update["decision"] == ""

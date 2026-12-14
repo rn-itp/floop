@@ -229,7 +229,8 @@ def two_rounds(project):
 def test_squash_makes_one_commit_with_the_message(two_rounds):
     worktree, base = two_rounds
     message = "floop-7: Fix the thing\n\nWhy and what.\n"
-    sha = steps.squash(EX, worktree, base, message)
+    sha, conflicts = steps.squash_onto(EX, worktree, "main", message)
+    assert conflicts == []
     assert subjects(worktree, base) == ["floop-7: Fix the thing"]
     assert run_git(EX, worktree, "log", "-1", "--format=%B").stdout.strip() == message.strip()
     assert sha == head(worktree)
@@ -237,23 +238,65 @@ def test_squash_makes_one_commit_with_the_message(two_rounds):
 
 
 def test_squash_again_keeps_the_commit(two_rounds):
-    worktree, base = two_rounds
-    first = steps.squash(EX, worktree, base, "floop-7: Fix the thing\n\nWhy.\n")
-    assert steps.squash(EX, worktree, base, "floop-7: Fix the thing\n\nWhy.\n") == first
-
-
-def test_squash_cut_short_after_the_reset_is_finished(two_rounds):
-    worktree, base = two_rounds
-    run_git(EX, worktree, "reset", "-q", "--soft", base)
-    steps.squash(EX, worktree, base, "floop-7: Fix the thing\n\nWhy.\n")
-    assert subjects(worktree, base) == ["floop-7: Fix the thing"]
+    worktree, _ = two_rounds
+    message = "floop-7: Fix the thing\n\nWhy.\n"
+    first, _ = steps.squash_onto(EX, worktree, "main", message)
+    assert steps.squash_onto(EX, worktree, "main", message) == (first, [])
 
 
 def test_squash_without_changes_is_refused(project):
     worktree = project / ".worktrees" / "run-1"
-    base = steps.create_worktree(EX, project, worktree, "floop/floop-7-x", "main")
+    steps.create_worktree(EX, project, worktree, "floop/floop-7-x", "main")
     with pytest.raises(steps.WorktreeError, match="nothing to open a pull request for"):
-        steps.squash(EX, worktree, base, "floop-7: Fix the thing\n\nWhy.\n")
+        steps.squash_onto(EX, worktree, "main", "floop-7: Fix the thing\n\nWhy.\n")
+
+
+def commit_on_main(project, name, text):
+    (project / name).write_text(text)
+    run_git(EX, project, "add", "-A")
+    run_git(EX, project, "commit", "-q", "-m", f"main: {name}")
+
+
+def test_squash_after_merging_a_newer_main_holds_only_the_run_change(two_rounds, project):
+    worktree, base = two_rounds
+    commit_on_main(project, "m.txt", "from main\n")
+    run_git(EX, worktree, "merge", "-q", "--no-edit", "main")
+    message = "floop-7: Fix the thing\n\nWhy.\n"
+    sha, conflicts = steps.squash_onto(EX, worktree, "main", message)
+    assert conflicts == []
+    assert (
+        run_git(EX, worktree, "rev-parse", "HEAD^").stdout
+        == run_git(EX, worktree, "rev-parse", "main").stdout
+    )
+    changed = run_git(EX, worktree, "diff", "--name-only", "main", "HEAD").stdout.split()
+    assert sorted(changed) == ["a.txt", "b.txt"]
+    assert sha == head(worktree)
+
+
+def test_current_base_follows_a_merge_of_main(two_rounds, project):
+    worktree, base = two_rounds
+    commit_on_main(project, "m.txt", "from main\n")
+    run_git(EX, worktree, "merge", "-q", "--no-edit", "main")
+    new_base = steps.current_base(EX, worktree, "main", base)
+    assert new_base == run_git(EX, worktree, "rev-parse", "main").stdout.strip()
+    stat, _ = steps.diff_since(EX, worktree, new_base)
+    assert "a.txt" in stat and "b.txt" in stat and "m.txt" not in stat
+
+
+def test_current_base_without_the_ref_gives_the_fallback(two_rounds):
+    worktree, base = two_rounds
+    assert steps.current_base(EX, worktree, "origin/nope", base) == base
+
+
+def test_squash_with_conflicts_returns_the_files_and_changes_nothing(two_rounds, project):
+    worktree, _ = two_rounds
+    commit_on_main(project, "a.txt", "other\n")
+    before = head(worktree)
+    sha, conflicts = steps.squash_onto(EX, worktree, "main", "floop-7: Fix the thing\n\nWhy.\n")
+    assert sha is None and conflicts == ["a.txt"]
+    assert head(worktree) == before
+    assert (worktree / "a.txt").read_text() == "a.txt"
+    assert run_git(EX, worktree, "status", "--porcelain").stdout == ""
 
 
 PR_DATA = """# Fix the thing

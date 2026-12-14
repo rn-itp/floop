@@ -102,7 +102,12 @@ this file when a decision changes; do not leave stale decisions in place.
   second human gate (the same words: approve / iterate / abort). Both gates are union schemas, so
   a `note` shows only where a step reads it: `approve` has no field, `iterate` a required `note`,
   `abort` an optional `note` (the TUI gate tab shows it). The reviewer's verdicts and the ledger
-  keep `reject`. On approve it squashes the rounds into one commit `floop-<N>: <issue title>`,
+  keep `reject`. On approve it fetches `origin/<base>` (`host_fetch`, same safety as `host_push`; a failed
+  fetch stops the run) and squashes the branch into one commit `floop-<N>: <issue title>` on top of
+  it (`merge-tree`, `commit-tree`). The base follows the branch: the reviewer and the human check
+  diff against `git merge-base HEAD origin/<base>`, so a merge of newer `main` adds nothing to the
+  change. A conflict with `origin/<base>` sends the run back to the implementer with a note to run
+  `git merge origin/<base>`, then through review and the human check again. It then
   pushes with `host_push`, opens a draft PR against `--base`, and removes the worktree. The PR body
   is written in two nodes: `pr_write` builds the facts (plan summary, what changed, outcome, finding
   counts, unresolved findings, assumptions, diff stat) as the artifact `pr-data.md`, and the role
@@ -964,6 +969,8 @@ the host. It is not for project code: builds, tests and scripts of the repo go t
   `core.fsmonitor=false`, `commit.gpgsign=false`, `tag.gpgsign=false`), so a git that `gh` or
   `git` starts runs no repo hook or fsmonitor and never signs. The
   project's `[project] env` is not added.
+- **`git fetch`** goes through `floop.git.host_fetch(ctx.host_tool, project, *args)`, with the same
+  safety as `host_push` (below).
 - **`git push`** goes through `floop.git.host_push(ctx.host_tool, project, *args)` (for example
   `host_push(ctx.host_tool, project, "-u", "origin", branch)`); all other git stays on the
   executor. Never `ctx.host_tool(["git", "push", ...], cwd=worktree)`: a worktree's `.git` file
