@@ -2,10 +2,10 @@
 # ABOUTME: a human check the plan, an implement/review loop changes the code, a human approves it.
 import json
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator
 
 from floop.agents.runner import Session
 from floop.context import FlowContext
@@ -53,14 +53,32 @@ class Args(BaseModel):
         return path.expanduser().resolve()
 
 
-class HumanPlan(BaseModel):
-    decision: Literal["approve", "iterate", "abort"]
-    note: str = ""
+class Approve(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["approve"]
 
 
-class HumanCheck(BaseModel):
-    decision: Literal["approve", "reject", "abort"]
-    note: str = ""
+class Iterate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["iterate"]
+    note: str  # required: what to change
+
+
+class Abort(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["abort"]
+    note: str = ""  # optional: why the run stops (the TUI gate tab shows it)
+
+
+Decision = Annotated[Approve | Iterate | Abort, Field(discriminator="decision")]
+
+
+class HumanPlan(RootModel[Decision]):
+    pass
+
+
+class HumanCheck(RootModel[Decision]):
+    pass
 
 
 class State(TypedDict, total=False):
@@ -278,7 +296,7 @@ def build(ctx: FlowContext) -> StateGraph:
             {"plan": state["plan_page"], "plan_review": state["plan_review"]},
             HumanPlan,
         )
-        return routes.on_plan_answer(answer.model_dump())
+        return routes.on_plan_answer(answer.root.model_dump())
 
     # ---- the implement/review loop (a copy of implement-review's) ---------------------------
     def implement(state: State) -> State:
@@ -412,7 +430,7 @@ def build(ctx: FlowContext) -> StateGraph:
             {"review": state["review"]},
             HumanCheck,
         )
-        return routes.on_human_answer(state, answer.model_dump())
+        return routes.on_human_answer(state, answer.root.model_dump())
 
     # ---- squash, push and the pull request -------------------------------------------------
     def finish(state: State) -> State:

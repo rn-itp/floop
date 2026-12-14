@@ -4,7 +4,7 @@ import sys
 from typing import Annotated, Literal
 
 import pytest
-from pydantic import BaseModel, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from floop.discovery import FlowError
 from floop.gate import AnswerError, gate, parse_set_args, resolve_schema, validate_answer
@@ -121,3 +121,28 @@ def test_flat_required_text_cannot_be_empty():
 
 def test_flat_empty_optional_is_left_out():
     assert parse_set_args(["decision=yes", "note="], HumanAnswer) == {"decision": "yes"}
+
+
+class MustNote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["must"]
+    note: str
+
+
+class MayNote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["may"]
+    note: str = ""
+
+
+class Notes(RootModel[Annotated[MustNote | MayNote, Field(discriminator="decision")]]):
+    pass
+
+
+def test_set_accepts_an_optional_note_left_out():
+    assert parse_set_args(["decision=may"], Notes) == {"decision": "may"}
+
+
+def test_set_refuses_an_empty_required_note():
+    with pytest.raises(AnswerError, match="note is required for decision=must"):
+        parse_set_args(["decision=must", "note="], Notes)

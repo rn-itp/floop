@@ -28,8 +28,7 @@ def after_plan_gate(state: dict[str, Any]) -> str:
 
 def on_plan_answer(answer: dict[str, Any]) -> dict[str, Any]:
     """An iterate sends the note to the planner, with fresh retry limits."""
-    note = answer["note"] if answer["decision"] == "iterate" else ""
-    update = {"decision": answer["decision"], "note": note}
+    update = {"decision": answer["decision"], "note": answer.get("note", "")}
     if answer["decision"] == "iterate":
         update |= {"plan_check_tries": 0, "plan_review_rounds": 0}
     return update
@@ -47,13 +46,13 @@ def after_review(state: dict[str, Any], max_rounds: int) -> str:
 
 
 def after_human(state: dict[str, Any]) -> str:
-    return {"approve": "finish", "reject": "implement"}.get(state["decision"], END)
+    return {"approve": "finish", "iterate": "implement"}.get(state["decision"], END)
 
 
 def on_human_answer(state: dict[str, Any], answer: dict[str, Any]) -> dict[str, Any]:
-    """State update for a human answer. A reject gives the loop a fresh round limit."""
-    update = {"decision": answer["decision"], "note": answer["note"]}
-    if answer["decision"] == "reject":
+    """State update for a human answer. An iterate gives the loop a fresh round limit."""
+    update = {"decision": answer["decision"], "note": answer.get("note", "")}
+    if answer["decision"] == "iterate":
         update["rounds_since_reset"] = 0
     return update
 

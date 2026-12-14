@@ -43,8 +43,9 @@ def test_plan_iterate_gives_the_planner_the_note_and_fresh_limits():
     }  # fmt: skip
 
 
-def test_plan_approve_clears_the_note():
-    assert routes.on_plan_answer({"decision": "approve", "note": "ok"})["note"] == ""
+def test_plan_approve_has_no_note_and_abort_keeps_its_note():
+    assert routes.on_plan_answer({"decision": "approve"})["note"] == ""
+    assert routes.on_plan_answer({"decision": "abort", "note": "why"})["note"] == "why"
 
 
 def test_loop_routes():
@@ -60,15 +61,23 @@ def test_loop_routes():
 
 
 @pytest.mark.parametrize(
-    ("decision", "nxt"), [("approve", "finish"), ("reject", "implement"), ("abort", END)]
+    ("decision", "nxt"), [("approve", "finish"), ("iterate", "implement"), ("abort", END)]
 )
 def test_after_code_gate(decision, nxt):
     assert routes.after_human({"decision": decision}) == nxt
 
 
-def test_reject_gives_the_loop_fresh_rounds():
-    update = routes.on_human_answer({}, {"decision": "reject", "note": "n"})
-    assert update == {"decision": "reject", "note": "n", "rounds_since_reset": 0}
+def test_iterate_gives_the_loop_fresh_rounds():
+    update = routes.on_human_answer({}, {"decision": "iterate", "note": "n"})
+    assert update == {"decision": "iterate", "note": "n", "rounds_since_reset": 0}
+
+
+def test_human_approve_has_no_note_and_abort_keeps_its_note():
+    assert routes.on_human_answer({}, {"decision": "approve"}) == {
+        "decision": "approve",
+        "note": "",
+    }
+    assert routes.on_human_answer({}, {"decision": "abort", "note": "why"})["note"] == "why"
 
 
 @pytest.mark.parametrize(

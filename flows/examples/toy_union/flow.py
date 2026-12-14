@@ -1,5 +1,5 @@
-# ABOUTME: Toy flow with a union gate schema, no LLM: one step, then a human gate where approve
-# ABOUTME: ends the run and reject (with a note and a hint) loops again.
+# ABOUTME: Toy flow with a union gate schema, no LLM: one step, then a human gate. Approve and abort
+# ABOUTME: end the run (abort with an optional note); reject (a note and a hint) loops again.
 from typing import Annotated, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -25,7 +25,13 @@ class Reject(BaseModel):
     hint: str = "none"
 
 
-class HumanCheck(RootModel[Annotated[Approve | Reject, Field(discriminator="decision")]]):
+class Abort(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["abort"]
+    note: str = ""  # optional: why the run stops
+
+
+class HumanCheck(RootModel[Annotated[Approve | Reject | Abort, Field(discriminator="decision")]]):
     pass
 
 

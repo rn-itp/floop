@@ -73,28 +73,16 @@ def form_fields(schema: type[BaseModel]) -> list[FormField]:
         return [_field(name, field) for name, field in schema.model_fields.items()]
     discriminator, variants = union
     fields = [FormField(discriminator, "choice", tuple(variants), None, True)]
-    found: dict[str, tuple[FormField, list[str]]] = {}
+    # One field per name and shape (kind, choices, default, required); `when` lists its decisions.
+    groups: dict[tuple, tuple[FormField, list[str]]] = {}
     for decision, variant in variants.items():
         for name, field in variant.model_fields.items():
             if name == discriminator:
                 continue
             one = _field(name, field)
-            if name not in found:
-                found[name] = (one, [decision])
-                continue
-            first, decisions = found[name]
-            if (first.kind, first.choices, first.default, first.required) != (
-                one.kind,
-                one.choices,
-                one.default,
-                one.required,
-            ) or variants[decisions[0]].model_fields[name].annotation != field.annotation:
-                raise FlowError(
-                    f"field {name!r} differs between decisions {decisions[0]} and {decision}"
-                )
-            decisions.append(decision)
-    for one, decisions in found.values():
-        fields.append(replace(one, when=tuple(decisions)))
+            key = (name, one.kind, one.choices, one.default, one.required)
+            groups.setdefault(key, (one, []))[1].append(decision)
+    fields += [replace(one, when=tuple(decisions)) for one, decisions in groups.values()]
     return fields
 
 
