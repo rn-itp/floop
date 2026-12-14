@@ -87,3 +87,10 @@ def host_push(host_tool: Callable[..., Completed], project: Path, *args: str) ->
     git_dir = main_git_dir(project)
     argv = [*SAFE_GIT, f"--git-dir={git_dir}", *push_config(project), "push", *args]
     return host_tool(argv, project)
+
+
+def host_fetch(host_tool: Callable[..., Completed], project: Path, *args: str) -> Completed:
+    """`git fetch <args>` on the host, with the same safety as `host_push`."""
+    git_dir = main_git_dir(project)
+    argv = [*SAFE_GIT, f"--git-dir={git_dir}", *push_config(project), "fetch", *args]
+    return host_tool(argv, project)

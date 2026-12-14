@@ -11,7 +11,7 @@ from floop.agents.runner import Session
 from floop.context import FlowContext
 from floop.executor import ExecutorError
 from floop.gate import gate
-from floop.git import host_push, run_git
+from floop.git import host_fetch, host_push, run_git
 
 from . import github, naming, routes, steps
 from . import ledger as ledger_rules
@@ -115,7 +115,8 @@ class State(TypedDict, total=False):
     note: str
     review: str
     decision: str
-    squashed: str
+    squashed: str | None
+    conflicts: list[str]
     pr_description: str
     pr_url: str
     commented: bool
@@ -163,6 +164,7 @@ def build(ctx: FlowContext) -> StateGraph:
             "rounds_since_reset": 0,
             "implementer_session": None,
             "ledger": [],
+            "conflicts": [],
             "assumptions": [],
             "note": "",
         }
@@ -366,8 +368,19 @@ def build(ctx: FlowContext) -> StateGraph:
         )
         return {"commit": sha}
 
+    def fetch_base() -> None:
+        """Bring `origin/<base>` up to date on the host; a failed fetch stops the run."""
+        refspec = f"+refs/heads/{args.base}:refs/remotes/origin/{args.base}"
+        done = host_fetch(ctx.host_tool, args.project, "origin", refspec)
+        if done.returncode != 0:
+            raise RuntimeError(f"git fetch failed ({done.returncode}): {done.stderr.strip()}")
+
     def review(state: State) -> State:
-        stat, patch = steps.diff_since(executor(state), Path(state["worktree"]), state["base_sha"])
+        fetch_base()
+        base = steps.current_base(
+            executor(state), Path(state["worktree"]), f"origin/{args.base}", state["base_sha"]
+        )
+        stat, patch = steps.diff_since(executor(state), Path(state["worktree"]), base)
         ctx.write_artifact(f"diff-r{state['round']}.patch", patch)
         diff = patch if len(patch) <= DIFF_LIMIT else patch[:DIFF_LIMIT] + "\n[diff truncated]"
         tests = steps.test_excerpt(read(state["test_artifact"]), TEST_LIMIT)
@@ -378,7 +391,7 @@ def build(ctx: FlowContext) -> StateGraph:
                 "key": key(),
                 "round": str(state["round"]),
                 "worktree": state["worktree"],
-                "base_sha": state["base_sha"],
+                "base_sha": base,
                 "issue": read(state["issue"]),
                 "plan": read(state["plan_mdx"]),
                 "diff": diff or "(no changes)",
@@ -440,7 +453,15 @@ def build(ctx: FlowContext) -> StateGraph:
             executor(state), worktree, naming.round_commit(key(), state["round"]), state["base_sha"]
         )
         message = naming.squash_message(key(), state["issue_title"], state["plan"]["summary"])
-        return {"squashed": steps.squash(executor(state), worktree, state["base_sha"], message)}
+        fetch_base()
+        sha, conflicts = steps.squash_onto(
+            executor(state), worktree, f"origin/{args.base}", message
+        )
+        if conflicts:
+            return {"squashed": None, "conflicts": conflicts} | routes.conflict_update(
+                args.base, conflicts
+            )
+        return {"squashed": sha, "conflicts": []}
 
     def push(state: State) -> State:
         # From the main checkout's .git: a worktree's .git file is agent-writable.
@@ -546,7 +567,7 @@ def build(ctx: FlowContext) -> StateGraph:
     graph.add_edge("implementer_compact", "render")
     graph.add_edge("render", "human_check")
     graph.add_conditional_edges("human_check", routes.after_human, ["implement", "finish", END])
-    graph.add_edge("finish", "push")
+    graph.add_conditional_edges("finish", routes.after_finish, ["push", "implement"])
     graph.add_edge("push", "pr_write")
     graph.add_edge("pr_write", "open_pr")
     graph.add_edge("open_pr", "comment_issue")

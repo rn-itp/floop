@@ -7,7 +7,7 @@ import pytest
 
 from floop.config import Config
 from floop.context import FlowContext
-from floop.git import GitError, host_push, push_config
+from floop.git import GitError, host_fetch, host_push, push_config
 from tests.git_https_server import https_git_server
 
 pytestmark = pytest.mark.integration
@@ -150,3 +150,47 @@ def test_a_push_over_https_reaches_the_remote(setup, monkeypatch):
         text=True,
     ).stdout
     assert "b" in heads.split()
+
+
+def rev(repo, ref):
+    return subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", ref], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+REFSPEC = "+refs/heads/main:refs/remotes/origin/main"
+
+
+def test_fetch_updates_origin_main_and_ignores_a_repo_helper(setup, monkeypatch):
+    ctx, project, tmp = setup
+    remotes = tmp / "remotes"
+    subprocess.run(["git", "init", "-q", "--bare", str(remotes / "x.git")], check=True)
+    git(project, "config", "credential.helper", f"!touch {tmp / 'ran'}; true")
+    with https_git_server(remotes, tmp) as (url, cert):
+        monkeypatch.setenv("GIT_SSL_CAINFO", str(cert))
+        git(project, "remote", "set-url", "origin", f"{url}/x.git")
+        git(project, "push", "-q", "origin", "main")
+        git(project, *ID, "commit", "-q", "--allow-empty", "-m", "two")
+        git(project, "push", "-q", "origin", "main")
+        done = host_fetch(ctx.host_tool, project, "origin", REFSPEC)
+    assert done.returncode == 0, done.stderr
+    assert rev(project, "origin/main") == rev(project, "main")
+    assert not (tmp / "ran").exists()
+
+
+def test_fetch_with_a_plus_refspec_follows_a_force_pushed_main(setup, monkeypatch):
+    ctx, project, tmp = setup
+    remotes = tmp / "remotes"
+    subprocess.run(["git", "init", "-q", "--bare", str(remotes / "x.git")], check=True)
+    with https_git_server(remotes, tmp) as (url, cert):
+        monkeypatch.setenv("GIT_SSL_CAINFO", str(cert))
+        git(project, "remote", "set-url", "origin", f"{url}/x.git")
+        git(project, *ID, "commit", "-q", "--allow-empty", "-m", "two")
+        git(project, "push", "-q", "origin", "main")
+        assert host_fetch(ctx.host_tool, project, "origin", REFSPEC).returncode == 0
+        git(project, "checkout", "-q", "--detach", "HEAD~1")
+        git(project, *ID, "commit", "-q", "--allow-empty", "-m", "other")
+        git(project, "push", "-q", "-f", "origin", "HEAD:main")
+        done = host_fetch(ctx.host_tool, project, "origin", REFSPEC)
+    assert done.returncode == 0, done.stderr
+    assert rev(project, "origin/main") == rev(project, "HEAD")

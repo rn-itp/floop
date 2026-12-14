@@ -72,3 +72,14 @@ def prompt_for(role: str, session_id: str | None, compacted: bool) -> str:
     if session_id is None or compacted:
         return f"prompts/{role}.md"
     return f"prompts/{role}_resume.md"
+
+
+def after_finish(state: dict[str, Any]) -> str:
+    """Conflicts with the newest base go back to the implementer; a clean squash goes on."""
+    return "implement" if state["conflicts"] else "push"
+
+
+def conflict_update(base: str, files: list[str]) -> dict[str, Any]:
+    """The note for the implementer, a fresh round limit, and no decision left over."""
+    note = f"Run `git merge origin/{base}` and resolve the conflicts in: {', '.join(files)}"
+    return {"note": note, "rounds_since_reset": 0, "decision": ""}
