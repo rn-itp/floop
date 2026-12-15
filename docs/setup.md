@@ -28,7 +28,7 @@ it with you, and stops. With a valid file it runs `floop list` and a short toy r
 that it works"). `FLOOP_SETUP_SKIP_SMOKE=1 just setup` skips that last part.
 
 To work on floop itself with the `floop-dev` flow, run `just setup-dev` after it. It checks that
-`flows/dev` is on `flow_paths`, that `gh` and `git` are in `host_tools` (`vplan` is optional), the
+this repo is a trusted project (it holds `.floop/flows/floop_dev`), that `gh` and `git` are in `host_tools` (`vplan` is optional), the
 sbx template of the floop repo, the `gh` login and the installed `floop`, and prints a fix for
 each gap. Like `just setup`, it never writes the config and installs nothing.
 
@@ -70,9 +70,6 @@ The factory reads one file. `FLOOP_HOME` points it at another folder (the config
 `$FLOOP_HOME/config.toml`), for a second setup or for experiments.
 
 ```toml
-# Where flows live: absolute, with ~, or relative to the factory home.
-flow_paths = ["~/floop/flows/examples"]  # a floop contributor adds "~/floop/flows/dev"
-
 # The weakest executor an isolation profile may resolve to: "local" (this machine, no isolation)
 # or "sbx". With "sbx", a profile that says "local" is refused.
 min_executor = "sbx"
@@ -113,11 +110,18 @@ template = "floop-java:latest"   # sbx image for this project's sandboxes
 env = { UV_PROJECT_ENVIRONMENT = ".venv-sbx" }   # variables for every command of this project
 ```
 
+Flows are not in the config: floop finds them by location. General flows (any repo) live in
+`~/.floop/flows/<name>/`. Project flows live in `<project>/.floop/flows/<name>/`, committed with the
+project; floop finds them from the project folder and from any folder below it (or from
+`--dir`). The first time floop would import a project's flow code, it asks "Run flows from
+`<project>`?" and stores the answer in `~/.floop/trusted.json`. `floop trust [path]` trusts a project
+without a run. Without a terminal, floop fails and names `floop trust <path>`. The old list-of-folders key
+in the config is an error. A project that holds a `.floop/` needs an sbx profile.
+
 Every key:
 
 | Key | Meaning |
 | --- | --- |
-| `flow_paths` | Folders searched for flows. |
 | `min_executor` | Floor for isolation (`local` or `sbx`, default `local`). |
 | `command_timeout_min` | Default timeout for executor commands, in minutes (default 10). |
 | `compact_above_tokens`, `compact_before_gate_above_tokens` | Compaction thresholds (design §7). |
@@ -222,8 +226,8 @@ Add `.venv-sbx/` to that project's `.gitignore`.
 floop list                # the flows, what they do and their arguments
 ```
 
-`just setup` runs `floop list` too, then the `toy` flow when it is on your `flow_paths` (this
-repo's `flows/examples/`): one counting step and a gate, without an LLM or a sandbox. It deletes that run
+`just setup` runs `floop list` too, then the `toy` flow when it is a general flow (link this
+repo's `flows/examples/toy` into `~/.floop/flows/`): one counting step and a gate, without an LLM or a sandbox. It deletes that run
 at once.
 
 Then the demo: a small Java project, copied to its own git repo.

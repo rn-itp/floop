@@ -60,7 +60,7 @@ def test_the_html_page_loads_nothing_from_the_network(toy_graph):
 
 
 def config_with(opener):
-    return Config(home=Path("/tmp"), flow_paths=[], opener=opener)
+    return Config(home=Path("/tmp"), opener=opener)
 
 
 def test_opener_from_config():

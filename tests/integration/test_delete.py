@@ -12,12 +12,11 @@ from floop import db
 from floop.config import load_config
 from floop.context import FlowContext
 from floop.deletion import delete_run, latest_state, sandboxes_for_delete
-from floop.discovery import find_flow
 from floop.engine import start_run
 from floop.executor import LocalExecutor
 from floop.git import GitError, run_git
 
-from ..flow_support import flow_module
+from ..flow_support import find_flow, flow_module
 
 pytestmark = pytest.mark.integration
 

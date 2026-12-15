@@ -10,7 +10,7 @@ default:
 setup:
     scripts/setup.sh
 
-# Setup check for floop contributors (run `just setup` first): flows/dev on flow_paths, host tools,
+# Setup check for floop contributors (run `just setup` first): .floop/flows/floop_dev trusted, host tools,
 # the sbx template, gh login, vplan, the installed floop. Prints fixes; never writes or installs.
 setup-dev:
     scripts/setup-dev.sh

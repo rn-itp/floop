@@ -2,6 +2,8 @@
 # ABOUTME: the host, shown by `show` with `host`; and the refusal when config.toml does not list it.
 import pytest
 
+from ..conftest import only_flows
+
 pytestmark = pytest.mark.e2e
 
 FLOW = '''# ABOUTME: test flow
@@ -40,9 +42,8 @@ def setup(ff_home, tmp_path, host_tools):
     flows = tmp_path / "flows"
     (flows / "hostflow").mkdir(parents=True)
     (flows / "hostflow" / "flow.py").write_text(FLOW)
-    (ff_home / "config.toml").write_text(
-        f'flow_paths = ["{flows.as_posix()}"]\nhost_tools = {host_tools}\n'
-    )
+    only_flows(ff_home, flows)
+    (ff_home / "config.toml").write_text(f"host_tools = {host_tools}\n")
 
 
 def test_a_listed_host_tool_runs_and_show_marks_it(ff, ff_home, tmp_path):

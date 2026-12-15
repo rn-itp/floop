@@ -20,8 +20,10 @@ from it, never from a repo.
    - Java: `template = "floop-java:latest"` (build it with `just sbx-template java`).
    - Other: an own template, see `setup.md` "Templates".
    - Variables every command of the project needs go in `env`.
-3. Which flows? Folders with flows go in `flow_paths`. The shipped flows are in this repo's
-   `flows/examples/` folder. A floop contributor also lists `flows/dev/` (floop's own flows).
+3. Which flows? floop finds them by location, not in the config: general flows in
+   `~/.floop/flows/<name>/`, project flows in `<project>/.floop/flows/<name>/`. Example flows are in
+   this repo's `flows/examples/` folder: link one into `~/.floop/flows/`. A floop contributor runs
+   `floop trust <this repo>` (floop's own flows are in `.floop/flows/`).
 4. Which trusted tools may flows run on the host with the user's logins? Flows that open PRs need
    `host_tools = ["gh", "git"]`, plus `"acli"` for Jira. Ask; the default is none.
 5. Does a project need files outside its repo (a Maven cache, a parent `CLAUDE.md`)? Put them in

@@ -45,7 +45,6 @@ class ProjectSettings:
 @dataclass(frozen=True)
 class Config:
     home: Path
-    flow_paths: list[Path]
     opener: str | None
     isolation: dict[str, IsolationProfile] = field(default_factory=dict)
     model_override: str | None = None
@@ -70,7 +69,7 @@ class Config:
     def settings_for(self, workspace: Path) -> ProjectSettings:
         """The [project."<path>"] table for a workspace (the same folder), else the defaults."""
         for path, settings in self.projects.items():
-            if _same_folder(path, workspace):
+            if same_folder(path, workspace):
                 return settings
         return ProjectSettings()
 
@@ -87,7 +86,7 @@ class Config:
         return dict(self.settings_for(workspace).env)
 
 
-def _same_folder(a: Path, b: Path) -> bool:
+def same_folder(a: Path, b: Path) -> bool:
     # samefile also matches a key whose letter case differs on a case-insensitive disk (macOS).
     if a.exists() and b.exists():
         return os.path.samefile(a, b)
@@ -108,13 +107,12 @@ def load_config(home: Path) -> Config:
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
 
-    raw_paths = data.get("flow_paths", [])
-    if not isinstance(raw_paths, list) or not all(isinstance(p, str) for p in raw_paths):
-        raise ConfigError(f"{path}: flow_paths must be a list of strings")
-    flow_paths = [_resolve(home, p) for p in raw_paths]
-    for flow_path in flow_paths:
-        if not flow_path.is_dir():
-            raise ConfigError(f"{path}: flow path {flow_path} does not exist")
+    if "flow_paths" in data:
+        raise ConfigError(
+            f"{path}: flow_paths is no longer used; floop finds flows by location. Move each "
+            "flow folder to ~/.floop/flows/<name>/ (a general flow) or to "
+            "<project>/.floop/flows/<name>/ (a project flow), then delete flow_paths"
+        )
 
     opener = data.get("opener")
     if opener is not None and not isinstance(opener, str):
@@ -143,7 +141,6 @@ def load_config(home: Path) -> Config:
     host_tools = _host_tools(path, data.get("host_tools", []))
     return Config(
         home=home,
-        flow_paths=flow_paths,
         opener=opener,
         isolation=isolation,
         model_override=model_override,
@@ -224,7 +221,7 @@ def _projects(path: Path, raw: object, home: Path) -> dict[Path, ProjectSettings
         template = table.get("template")
         if template is not None and not isinstance(template, str):
             raise ConfigError(f"{where}: template must be a string")
-        same = next((p for p in projects if _same_folder(p, project)), None)
+        same = next((p for p in projects if same_folder(p, project)), None)
         if same is not None:
             raise ConfigError(f'{where} is the same folder as [project."{same}"]')
         env = _project_env(where, table.get("env", {}))
@@ -321,8 +318,3 @@ def _project_env(where: str, raw: object) -> dict[str, str]:
         if not isinstance(value, str):
             raise ConfigError(f"{where}: env {key} must be a string")
     return dict(raw)
-
-
-def _resolve(home: Path, raw: str) -> Path:
-    path = Path(raw).expanduser()
-    return path if path.is_absolute() else home / path

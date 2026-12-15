@@ -169,16 +169,12 @@ don't need fade out below.</p>
 </section>
 
 <h2 id="where">Where a flow lives</h2>
-<p class="sub">Any folder you list in <code>flow_paths</code>. Each subfolder with a <code>flow.py</code> is a flow;
-anything else is skipped, so a <code>tests/</code> folder can sit next to your flows.</p>
+<p class="sub">floop finds flows by location. General flows (any repo) live in <code>~/.floop/flows/</code>;
+project flows live in <code>&lt;project&gt;/.floop/flows/</code>, committed with the project. Each subfolder with a
+<code>flow.py</code> is a flow; anything else is skipped, so a <code>tests/</code> folder can sit next to your flows.
+The first run in a project asks you to trust it (<code>floop trust</code> does it without a run).</p>
 <div class="cols">
-  <pre class="code"><span class="c"># ~/.floop/config.toml</span>
-flow_paths = [
-  "~/Repos/WorkRepos/floop/flows/examples",   <span class="c"># the shipped flows</span>
-  "~/my-flows",                                      <span class="c"># yours</span>
-]
-
-<span class="c"># ~/my-flows/</span>
+  <pre class="code"><span class="c"># my-project/.floop/flows/</span>
 release_notes/        <span class="c"># → the flow "release-notes"</span>
   flow.py
   ...
@@ -186,7 +182,7 @@ tests/                <span class="c"># no flow.py: skipped</span>
   test_release_notes.py</pre>
   <ul class="rules">
     <li>The flow's name is the folder's with <code>_</code> → <code>-</code>: <code>release_notes</code> runs as <code>release-notes</code>.</li>
-    <li>The same name in two folders is an error naming both. Nothing silently wins.</li>
+    <li>The same name twice (general and project, or two projects) is an error naming both folders. Nothing silently wins.</li>
     <li><code>floop list</code> shows every flow with its arguments, or the error that stops it from loading. A broken flow doesn't break the others.</li>
     <li><code>flow.py</code> is imported as the package <code>floop_flows.&lt;folder&gt;</code>, so files next to it are imported <b>relatively</b>: <code>from .routes import after_check</code>.</li>
     <li>At run start the whole folder is hashed. Edit it while a run waits and <code>respond</code>/<code>resume</code> stop (exit 3) until you pass <code>--accept-flow-change</code>.</li>
@@ -487,7 +483,7 @@ extra_args = ["--effort", "high"]</pre>
 
 <h2 id="example">The whole example: release-notes</h2>
 <p class="sub">The example lives in this repo at <code>docs/examples/flows/</code>, and its own tests run as part of
-the factory's slow test suite. To try it, add that folder to <code>flow_paths</code>.</p>
+the factory's slow test suite. To try it, link <code>release_notes</code> into <code>~/.floop/flows/</code>.</p>
 <section class="card graph" style="padding: 18px 20px; margin-bottom: 16px;">
   <svg viewBox="0 0 1040 222" role="img" aria-label="collect fans out to authors and draft, both lead to render, then the check gate, which loops back to draft or ends">
     <defs>
@@ -696,10 +692,10 @@ def test_a_run_drafts_notes_and_stops_at_the_gate(tmp_path):
     for msg in ["first", "Add login page", "Fix crash on empty cart"]:
         subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", msg], check=True)
     home = tmp_path / "home"
-    home.mkdir()
+    (home / "flows").mkdir(parents=True)
+    (home / "flows" / "release_notes").symlink_to(FLOWS / "release_notes")
     (home / "config.toml").write_text(
-        f'flow_paths = ["{FLOWS}"]\nmodel_override = "haiku"\n'
-        '[isolation.workspace-readonly]\nexecutor = "local"\n'
+        'model_override = "haiku"\n[isolation.workspace-readonly]\nexecutor = "local"\n'
     )
     started = ff(home, "run", "release-notes", "--project", str(repo), "--since", "HEAD~2")
     assert "gate: Release notes, round 1." in started.stdout, started.stderr

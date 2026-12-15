@@ -9,6 +9,7 @@ from floop.overview import title_text
 from floop.tui import styles
 from floop.tui.app import FloopApp
 
+from ..conftest import link_flows
 from .cli_support import run_id_of
 from .tui_support import (
     drive,
@@ -536,8 +537,7 @@ def test_a_schema_that_gives_a_flow_error_is_a_notice_not_a_crash(ff, ff_home, t
     flows = tmp_path / "broken-flows"
     (flows / "broken").mkdir(parents=True)
     (flows / "broken" / "flow.py").write_text(SCHEMA_FLOW)
-    config = ff_home / "config.toml"
-    config.write_text(config.read_text().replace("flow_paths = [", f'flow_paths = ["{flows}", '))
+    link_flows(ff_home, flows)
     # The gate refuses a broken schema, so start with a valid one and swap the file.
     run_id = run_id_of(ff("run", "broken", "--alias", "broken"))
     broken = SCHEMA_FLOW.replace(

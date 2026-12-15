@@ -11,7 +11,7 @@ import pytest
 
 from floop import db
 
-from ..conftest import TEST_FLOWS
+from ..conftest import TEST_FLOWS, only_flows
 from ..sbx_support import (
     remove_sandboxes_mounting,
     sandboxes_mounting,
@@ -47,9 +47,9 @@ def sandboxed_toy(ff_home, tmp_path):
     profile.write_text(
         profile.read_text().replace('isolation = "local"', 'isolation = "workspace-readwrite"')
     )
+    only_flows(ff_home, flows)
     (ff_home / "config.toml").write_text(
-        f'flow_paths = ["{flows.as_posix()}"]\nopener = "true"\nmodel_override = "haiku"\n'
-        + sbx_isolation_toml()
+        'opener = "true"\nmodel_override = "haiku"\n' + sbx_isolation_toml()
     )
 
     def setup(prompt: str, tools: str) -> None:

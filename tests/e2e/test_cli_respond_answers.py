@@ -6,6 +6,8 @@ import textwrap
 import pytest
 from langgraph.checkpoint.sqlite import SqliteSaver
 
+from ..conftest import link_flows
+
 pytestmark = pytest.mark.e2e
 
 FLOW = '''
@@ -51,8 +53,7 @@ def asking(ff, ff_home, tmp_path):
     flows = tmp_path / "answer-flows"
     (flows / "ask").mkdir(parents=True)
     (flows / "ask" / "flow.py").write_text(textwrap.dedent(FLOW))
-    config = ff_home / "config.toml"
-    config.write_text(config.read_text().replace("flow_paths = [", f'flow_paths = ["{flows}", '))
+    link_flows(ff_home, flows)
     return ff("run", "ask").stdout.splitlines()[0].split()[1]
 
 

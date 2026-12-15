@@ -30,7 +30,7 @@ def ctx(tmp_path):
     home = tmp_path / "ff-home"
     run_dir = home / "runs" / "r1"
     run_dir.mkdir(parents=True)
-    config = Config(home=home, flow_paths=[], opener=None, host_tools=("git", "sh", "sleep"))
+    config = Config(home=home, opener=None, host_tools=("git", "sh", "sleep"))
     work = tmp_path / "work"
     work.mkdir()
     return FlowContext("r1", run_dir, None, config=config), work, home / "factory.db"
@@ -128,7 +128,6 @@ def test_an_absolute_path_entry_inside_cwd_or_a_project_is_skipped(ctx, monkeypa
     fake_git(project / "node_modules" / ".bin", tmp_path / "ran-project")
     config = Config(
         home=context.config.home,
-        flow_paths=[],
         opener=None,
         host_tools=("git",),
         projects={project: ProjectSettings()},
@@ -198,7 +197,6 @@ def test_project_env_is_not_added_to_a_host_tool(ctx):
     context, work, _ = ctx
     config = Config(
         home=context.config.home,
-        flow_paths=[],
         opener=None,
         host_tools=("sh",),
         projects={work: ProjectSettings(env={"PROJ": "secret"})},

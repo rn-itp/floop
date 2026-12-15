@@ -32,7 +32,7 @@ def setup(tmp_path, monkeypatch):
     git(project, "remote", "add", "origin", "https://127.0.0.1:1/x.git")
     home = tmp_path / "home"
     (home / "runs" / "r1").mkdir(parents=True)
-    config = Config(home=home, flow_paths=[], opener=None, host_tools=("git",))
+    config = Config(home=home, opener=None, host_tools=("git",))
     return FlowContext("r1", home / "runs" / "r1", None, config=config), project, tmp_path
 
 

@@ -20,17 +20,20 @@ def write_config(home: Path, text: str) -> None:
     (home / "config.toml").write_text(text)
 
 
-def test_loads_flow_paths_relative_to_home(tmp_path):
-    (tmp_path / "flows").mkdir()
+def test_flow_paths_is_refused_and_the_error_says_what_to_do(tmp_path):
     write_config(tmp_path, 'flow_paths = ["flows"]\n')
-    config = load_config(tmp_path)
-    assert config.flow_paths == [tmp_path / "flows"]
-    assert config.home == tmp_path
+    with pytest.raises(ConfigError) as info:
+        load_config(tmp_path)
+    message = str(info.value)
+    assert "flow_paths" in message
+    assert "~/.floop/flows/<name>/" in message
+    assert "<project>/.floop/flows/<name>/" in message
+    assert str(tmp_path / "config.toml") in message
 
 
-def test_expands_tilde(tmp_path):
-    write_config(tmp_path, 'flow_paths = ["~"]\n')
-    assert load_config(tmp_path).flow_paths == [Path.home()]
+def test_the_home_is_the_given_folder(tmp_path):
+    write_config(tmp_path, "")
+    assert load_config(tmp_path).home == tmp_path
 
 
 def test_missing_file_names_path(tmp_path):
@@ -39,27 +42,15 @@ def test_missing_file_names_path(tmp_path):
 
 
 def test_invalid_toml_names_path(tmp_path):
-    write_config(tmp_path, "flow_paths = [\n")
+    write_config(tmp_path, "opener = [\n")
     with pytest.raises(ConfigError, match="config.toml"):
         load_config(tmp_path)
 
 
-def test_flow_paths_must_be_list_of_strings(tmp_path):
-    write_config(tmp_path, "flow_paths = 3\n")
-    with pytest.raises(ConfigError, match="flow_paths"):
-        load_config(tmp_path)
-
-
-def test_missing_flow_dir_names_it(tmp_path):
-    write_config(tmp_path, 'flow_paths = ["nope"]\n')
-    with pytest.raises(ConfigError, match="nope"):
-        load_config(tmp_path)
-
-
 def test_opener_optional(tmp_path):
-    write_config(tmp_path, "flow_paths = []\n")
+    write_config(tmp_path, "")
     assert load_config(tmp_path).opener is None
-    write_config(tmp_path, 'flow_paths = []\nopener = "xdg-open"\n')
+    write_config(tmp_path, 'opener = "xdg-open"\n')
     assert load_config(tmp_path).opener == "xdg-open"
 
 
@@ -71,30 +62,30 @@ def test_home_from_env(tmp_path, monkeypatch):
 
 
 def test_isolation_profiles_map_names_to_executors(tmp_path):
-    write_config(tmp_path, 'flow_paths = []\n[isolation.workspace-readwrite]\nexecutor = "local"\n')
+    write_config(tmp_path, '[isolation.workspace-readwrite]\nexecutor = "local"\n')
     config = load_config(tmp_path)
     assert config.isolation == {"workspace-readwrite": IsolationProfile(executor="local")}
 
 
 def test_no_isolation_profiles_by_default(tmp_path):
-    write_config(tmp_path, "flow_paths = []\n")
+    write_config(tmp_path, "")
     assert load_config(tmp_path).isolation == {}
 
 
 def test_isolation_profile_needs_executor(tmp_path):
-    write_config(tmp_path, "flow_paths = []\n[isolation.rw]\n")
+    write_config(tmp_path, "[isolation.rw]\n")
     with pytest.raises(ConfigError, match="isolation.rw"):
         load_config(tmp_path)
 
 
 def test_isolation_profile_unknown_key_refused(tmp_path):
-    write_config(tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "local"\nmout = "ro"\n')
+    write_config(tmp_path, '[isolation.rw]\nexecutor = "local"\nmout = "ro"\n')
     with pytest.raises(ConfigError, match="mout"):
         load_config(tmp_path)
 
 
 def test_isolation_executor_not_available_refused(tmp_path):
-    write_config(tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "docker"\n')
+    write_config(tmp_path, '[isolation.rw]\nexecutor = "docker"\n')
     with pytest.raises(ConfigError, match="docker.*local, sbx"):
         load_config(tmp_path)
 
@@ -102,8 +93,7 @@ def test_isolation_executor_not_available_refused(tmp_path):
 def test_sbx_profile_with_mount(tmp_path):
     write_config(
         tmp_path,
-        'flow_paths = []\n[isolation.ro]\nexecutor = "sbx"\nmount = "readonly"\n'
-        '[isolation.rw]\nexecutor = "sbx"\n',
+        '[isolation.ro]\nexecutor = "sbx"\nmount = "readonly"\n[isolation.rw]\nexecutor = "sbx"\n',
     )
     config = load_config(tmp_path)
     assert config.isolation["ro"] == IsolationProfile(executor="sbx", mount="readonly")
@@ -111,22 +101,20 @@ def test_sbx_profile_with_mount(tmp_path):
 
 
 def test_mount_must_be_readwrite_or_readonly(tmp_path):
-    write_config(tmp_path, 'flow_paths = []\n[isolation.ro]\nexecutor = "sbx"\nmount = "ro"\n')
+    write_config(tmp_path, '[isolation.ro]\nexecutor = "sbx"\nmount = "ro"\n')
     with pytest.raises(ConfigError, match=r"\[isolation.ro\].*mount.*readwrite.*readonly"):
         load_config(tmp_path)
 
 
 def test_local_executor_cannot_be_readonly(tmp_path):
     # local has no way to make the project read-only; never silently drop isolation.
-    write_config(
-        tmp_path, 'flow_paths = []\n[isolation.ro]\nexecutor = "local"\nmount = "readonly"\n'
-    )
+    write_config(tmp_path, '[isolation.ro]\nexecutor = "local"\nmount = "readonly"\n')
     with pytest.raises(ConfigError, match=r"\[isolation.ro\].*readonly.*sbx"):
         load_config(tmp_path)
 
 
 def test_template_is_not_an_isolation_setting(tmp_path):
-    write_config(tmp_path, 'flow_paths = []\n[isolation.rw]\nexecutor = "sbx"\ntemplate = "x"\n')
+    write_config(tmp_path, '[isolation.rw]\nexecutor = "sbx"\ntemplate = "x"\n')
     with pytest.raises(ConfigError, match=r"template.*\[project"):
         load_config(tmp_path)
 
@@ -134,8 +122,7 @@ def test_template_is_not_an_isolation_setting(tmp_path):
 def test_project_templates_keyed_by_absolute_path(tmp_path):
     write_config(
         tmp_path,
-        'flow_paths = []\n[project."~/scratch/floop-demo"]\ntemplate = "floop-java:latest"\n'
-        '[project."/abs/py"]\n',
+        '[project."~/scratch/floop-demo"]\ntemplate = "floop-java:latest"\n[project."/abs/py"]\n',
     )
     config = load_config(tmp_path)
     assert config.projects == {
@@ -145,7 +132,7 @@ def test_project_templates_keyed_by_absolute_path(tmp_path):
 
 
 def test_no_projects_by_default(tmp_path):
-    write_config(tmp_path, "flow_paths = []\n")
+    write_config(tmp_path, "")
     assert load_config(tmp_path).projects == {}
 
 
@@ -159,13 +146,13 @@ def test_no_projects_by_default(tmp_path):
     ],
 )
 def test_bad_project_tables_refused(tmp_path, table, match):
-    write_config(tmp_path, "flow_paths = []\n" + table)
+    write_config(tmp_path, "" + table)
     with pytest.raises(ConfigError, match=match):
         load_config(tmp_path)
 
 
 def test_template_for_a_workspace(tmp_path):
-    write_config(tmp_path, f'flow_paths = []\n[project."{tmp_path}/p"]\ntemplate = "t:1"\n')
+    write_config(tmp_path, f'[project."{tmp_path}/p"]\ntemplate = "t:1"\n')
     config = load_config(tmp_path)
     assert config.template_for(tmp_path / "p") == "t:1"
     assert config.template_for(tmp_path / "p" / ".." / "p") == "t:1"
@@ -173,50 +160,50 @@ def test_template_for_a_workspace(tmp_path):
 
 
 def test_min_executor_defaults_to_local(tmp_path):
-    write_config(tmp_path, "flow_paths = []\n")
+    write_config(tmp_path, "")
     assert load_config(tmp_path).min_executor == "local"
 
 
 def test_min_executor_read(tmp_path):
-    write_config(tmp_path, 'flow_paths = []\nmin_executor = "sbx"\n')
+    write_config(tmp_path, 'min_executor = "sbx"\n')
     assert load_config(tmp_path).min_executor == "sbx"
 
 
 def test_min_executor_must_be_a_known_executor(tmp_path):
-    write_config(tmp_path, 'flow_paths = []\nmin_executor = "sandbox"\n')
+    write_config(tmp_path, 'min_executor = "sandbox"\n')
     with pytest.raises(ConfigError, match="min_executor.*local, sbx"):
         load_config(tmp_path)
 
 
 def test_model_override_optional(tmp_path):
-    write_config(tmp_path, "flow_paths = []\n")
+    write_config(tmp_path, "")
     assert load_config(tmp_path).model_override is None
-    write_config(tmp_path, 'flow_paths = []\nmodel_override = "haiku"\n')
+    write_config(tmp_path, 'model_override = "haiku"\n')
     assert load_config(tmp_path).model_override == "haiku"
 
 
 def test_model_override_must_be_a_string(tmp_path):
-    write_config(tmp_path, "flow_paths = []\nmodel_override = 3\n")
+    write_config(tmp_path, "model_override = 3\n")
     with pytest.raises(ConfigError, match="model_override"):
         load_config(tmp_path)
 
 
 def test_command_timeout_defaults_to_ten_minutes(tmp_path):
-    write_config(tmp_path, "flow_paths = []\n")
+    write_config(tmp_path, "")
     assert load_config(tmp_path).command_timeout_min == 10
-    write_config(tmp_path, "flow_paths = []\ncommand_timeout_min = 2.5\n")
+    write_config(tmp_path, "command_timeout_min = 2.5\n")
     assert load_config(tmp_path).command_timeout_min == 2.5
 
 
 @pytest.mark.parametrize("value", ["0", "-1", '"10"', "true"])
 def test_command_timeout_must_be_a_positive_number(tmp_path, value):
-    write_config(tmp_path, f"flow_paths = []\ncommand_timeout_min = {value}\n")
+    write_config(tmp_path, f"command_timeout_min = {value}\n")
     with pytest.raises(ConfigError, match="command_timeout_min"):
         load_config(tmp_path)
 
 
 def test_compaction_thresholds_have_defaults(tmp_path):
-    write_config(tmp_path, "flow_paths = []\n")
+    write_config(tmp_path, "")
     config = load_config(tmp_path)
     assert (config.compact_above_tokens, config.compact_before_gate_above_tokens) == (
         150_000,
@@ -224,7 +211,7 @@ def test_compaction_thresholds_have_defaults(tmp_path):
     )
     write_config(
         tmp_path,
-        "flow_paths = []\ncompact_above_tokens = 1000\ncompact_before_gate_above_tokens = 10\n",
+        "compact_above_tokens = 1000\ncompact_before_gate_above_tokens = 10\n",
     )
     config = load_config(tmp_path)
     assert (config.compact_above_tokens, config.compact_before_gate_above_tokens) == (1000, 10)
@@ -233,7 +220,7 @@ def test_compaction_thresholds_have_defaults(tmp_path):
 @pytest.mark.parametrize("key", ["compact_above_tokens", "compact_before_gate_above_tokens"])
 @pytest.mark.parametrize("value", ["0", "1.5", '"x"', "true"])
 def test_compaction_thresholds_must_be_positive_integers(tmp_path, key, value):
-    write_config(tmp_path, f"flow_paths = []\n{key} = {value}\n")
+    write_config(tmp_path, f"{key} = {value}\n")
     with pytest.raises(ConfigError, match=key):
         load_config(tmp_path)
 
@@ -242,7 +229,7 @@ def test_project_key_matches_through_symlinks_and_letter_case(tmp_path):
     real = tmp_path / "Repos" / "Proj"
     real.mkdir(parents=True)
     (tmp_path / "link").symlink_to(real)
-    write_config(tmp_path, f'flow_paths = []\n[project."{tmp_path}/link"]\ntemplate = "t:1"\n')
+    write_config(tmp_path, f'[project."{tmp_path}/link"]\ntemplate = "t:1"\n')
     config = load_config(tmp_path)
     assert config.template_for(real) == "t:1"
     if (tmp_path / "repos" / "proj").exists():  # case-insensitive disk (macOS default)
@@ -254,19 +241,18 @@ def test_two_project_keys_for_one_folder_refused(tmp_path):
     (tmp_path / "q").symlink_to(tmp_path / "p")
     write_config(
         tmp_path,
-        f'flow_paths = []\n[project."{tmp_path}/p"]\ntemplate = "a"\n'
-        f'[project."{tmp_path}/q"]\ntemplate = "b"\n',
+        f'[project."{tmp_path}/p"]\ntemplate = "a"\n[project."{tmp_path}/q"]\ntemplate = "b"\n',
     )
     with pytest.raises(ConfigError, match="same folder"):
         load_config(tmp_path)
 
 
 def test_any_shell_on_local_is_off_by_default(tmp_path):
-    write_config(tmp_path, "flow_paths = []\n")
+    write_config(tmp_path, "")
     assert load_config(tmp_path).allow_any_shell_on_local is False
-    write_config(tmp_path, "flow_paths = []\nallow_any_shell_on_local = true\n")
+    write_config(tmp_path, "allow_any_shell_on_local = true\n")
     assert load_config(tmp_path).allow_any_shell_on_local is True
-    write_config(tmp_path, 'flow_paths = []\nallow_any_shell_on_local = "yes"\n')
+    write_config(tmp_path, 'allow_any_shell_on_local = "yes"\n')
     with pytest.raises(ConfigError, match="allow_any_shell_on_local"):
         load_config(tmp_path)
 
@@ -274,7 +260,7 @@ def test_any_shell_on_local_is_off_by_default(tmp_path):
 def test_project_env_parsed_and_missing_is_empty(tmp_path):
     write_config(
         tmp_path,
-        'flow_paths = []\n[project."/a"]\nenv = { UV_PROJECT_ENVIRONMENT = ".venv-sbx" }\n'
+        '[project."/a"]\nenv = { UV_PROJECT_ENVIRONMENT = ".venv-sbx" }\n'
         '[project."/b"]\ntemplate = "t"\n',
     )
     projects = load_config(tmp_path).projects
@@ -294,7 +280,7 @@ def test_project_env_parsed_and_missing_is_empty(tmp_path):
     ],
 )
 def test_bad_project_env_refused_naming_the_key(tmp_path, env, match):
-    write_config(tmp_path, f'flow_paths = []\n[project."/p"]\nenv = {env}\n')
+    write_config(tmp_path, f'[project."/p"]\nenv = {env}\n')
     with pytest.raises(ConfigError, match=match):
         load_config(tmp_path)
 
@@ -302,7 +288,7 @@ def test_bad_project_env_refused_naming_the_key(tmp_path, env, match):
 def test_env_for_a_workspace_also_through_a_symlink(tmp_path):
     (tmp_path / "p").mkdir()
     (tmp_path / "link").symlink_to(tmp_path / "p")
-    write_config(tmp_path, f'flow_paths = []\n[project."{tmp_path}/p"]\nenv = {{ A = "1" }}\n')
+    write_config(tmp_path, f'[project."{tmp_path}/p"]\nenv = {{ A = "1" }}\n')
     config = load_config(tmp_path)
     assert config.env_for(tmp_path / "p") == {"A": "1"}
     assert config.env_for(tmp_path / "link") == {"A": "1"}
@@ -310,7 +296,7 @@ def test_env_for_a_workspace_also_through_a_symlink(tmp_path):
 
 
 def project_config(tmp_path, body: str, key: str | None = None):
-    write_config(tmp_path / "ff", f'flow_paths = []\n[project."{key or tmp_path / "p"}"]\n{body}')
+    write_config(tmp_path / "ff", f'[project."{key or tmp_path / "p"}"]\n{body}')
     return load_config(tmp_path / "ff")
 
 
@@ -372,7 +358,7 @@ def test_add_dirs_may_be_the_project_a_parent_or_contain_a_mount(tmp_path):
 def test_bad_sandbox_path_settings_refused_naming_the_table(tmp_path, body, match):
     write_config(
         tmp_path / "ff",
-        f'flow_paths = []\n[project."{tmp_path}/p"]\n{body.replace("{tmp}", str(tmp_path))}',
+        f'[project."{tmp_path}/p"]\n{body.replace("{tmp}", str(tmp_path))}',
     )
     with pytest.raises(ConfigError, match=rf"\[project.*/p\"\].*{match}"):
         load_config(tmp_path / "ff")

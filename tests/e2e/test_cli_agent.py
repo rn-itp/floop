@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from ..conftest import TEST_FLOWS
+from ..conftest import TEST_FLOWS, swap_flows
 from .cli_support import run_id_of
 
 pytestmark = pytest.mark.e2e
@@ -38,8 +38,7 @@ def test_refused_profile_stops_the_run_before_it_starts(ff, ff_home, tmp_path, w
     shutil.copytree(TEST_FLOWS / "toy_agent", flows / "toy_agent")
     profile = flows / "toy_agent" / "agents" / "echo.toml"
     profile.write_text(profile.read_text() + '\n[tools]\nallow = ["Reed"]\n')
-    config = (ff_home / "config.toml").read_text()
-    (ff_home / "config.toml").write_text(config.replace(TEST_FLOWS.as_posix(), flows.as_posix()))
+    swap_flows(ff_home, flows)
     result = ff("run", "toy-agent", "--cwd", str(workdir), check=False)
     assert result.returncode == 1
     assert result.stderr.startswith("error: ")

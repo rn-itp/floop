@@ -6,10 +6,11 @@ import pytest
 
 from floop import db
 from floop.config import load_config
-from floop.discovery import find_flow
 from floop.engine import continue_run, start_run, waiting_gate
 from floop.gate import validate_answer
 from floop.gate_form import form_fields
+
+from ..flow_support import find_flow
 
 pytestmark = pytest.mark.integration
 

@@ -10,7 +10,7 @@ import pytest
 
 from floop import db
 
-from ..conftest import EXAMPLES
+from ..conftest import EXAMPLES, swap_flows
 
 pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
@@ -31,11 +31,9 @@ def git(repo, *args) -> str:
 def setup(ff_home, tmp_path):
     flows = tmp_path / "my-flows"
     shutil.copytree(EXAMPLES / "implement_review", flows / "implement_review")
+    swap_flows(ff_home, flows)
     config = (ff_home / "config.toml").read_text()
-    (ff_home / "config.toml").write_text(
-        "compact_before_gate_above_tokens = 1\n"
-        + config.replace(EXAMPLES.as_posix(), flows.as_posix())
-    )
+    (ff_home / "config.toml").write_text("compact_before_gate_above_tokens = 1\n" + config)
     repo = tmp_path / "project"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")

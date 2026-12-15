@@ -38,10 +38,10 @@ def test_a_run_drafts_notes_and_stops_at_the_gate(tmp_path):
     for msg in ["first", "Add login page", "Fix crash on empty cart"]:
         subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", msg], check=True)
     home = tmp_path / "home"
-    home.mkdir()
+    (home / "flows").mkdir(parents=True)
+    (home / "flows" / "release_notes").symlink_to(FLOWS / "release_notes")
     (home / "config.toml").write_text(
-        f'flow_paths = ["{FLOWS}"]\nmodel_override = "haiku"\n'
-        '[isolation.workspace-readonly]\nexecutor = "local"\n'
+        'model_override = "haiku"\n[isolation.workspace-readonly]\nexecutor = "local"\n'
     )
     started = ff(home, "run", "release-notes", "--project", str(repo), "--since", "HEAD~2")
     assert "gate: Release notes, round 1." in started.stdout, started.stderr

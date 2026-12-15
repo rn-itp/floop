@@ -10,7 +10,7 @@ import pytest
 
 from floop import db
 
-from ..conftest import EXAMPLES
+from ..conftest import EXAMPLES, only_flows
 from .cli_support import run_id_of, status_of
 from .test_cli_runs import wait_for_steps
 
@@ -21,7 +21,8 @@ pytestmark = pytest.mark.e2e
 def flow_file(ff_home, tmp_path):
     flows = tmp_path / "my-flows"
     shutil.copytree(EXAMPLES / "toy", flows / "toy")
-    (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
+    (ff_home / "config.toml").write_text("")
+    only_flows(ff_home, flows)
     return flows / "toy" / "flow.py"
 
 

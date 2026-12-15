@@ -1,4 +1,5 @@
-# ABOUTME: Finds flows in the configured flow_paths, imports their flow.py, and turns a flow's
+# ABOUTME: Finds flows by location (general: ~/.floop/flows; project: .floop/flows up the tree),
+# ABOUTME: imports their flow.py, and turns a flow's
 # ABOUTME: pydantic Args model into a click command so flow arguments become CLI options.
 from __future__ import annotations
 
@@ -40,7 +41,7 @@ class FlowSpec:
     """Optional `alias(args) -> str`: a run's alias unless `--alias` is given."""
 
 
-RESERVED_ARGS = ("alias", "detach")
+RESERVED_ARGS = ("alias", "detach", "dir")
 """Option names floop owns on every flow; a flow's `Args` cannot have a field of that name."""
 
 
@@ -51,23 +52,66 @@ def flow_name(folder: Path) -> str:
 FLOWS_PACKAGE = "floop_flows"
 
 
-def flow_dirs(config: Config) -> dict[str, Path]:
-    found: dict[str, Path] = {}
-    for root in config.flow_paths:
-        for folder in sorted(p for p in root.iterdir() if (p / "flow.py").is_file()):
-            name = flow_name(folder)
-            if name in found:
-                raise FlowError(f"flow {name!r} is defined twice: {found[name]} and {folder}")
-            found[name] = folder
+@dataclass(frozen=True)
+class FlowLocation:
+    name: str
+    dir: Path
+    project: Path | None
+    """The project folder a project flow belongs to; None for a general flow."""
+
+
+def general_flows_dir(config: Config) -> Path:
+    return config.home / "flows"
+
+
+def floop_folders(config: Config, start: Path) -> list[Path]:
+    """Every `.floop` folder from `start` up to the file system root, nearest first. The home
+    folder is skipped (its `.floop` is the floop home) and so is the floop home itself."""
+    home = Path.home().resolve()
+    floop_home = config.home.resolve()
+    found = []
+    here = start.resolve()
+    for folder in (here, *here.parents):
+        if folder == home:
+            continue
+        candidate = folder / ".floop"
+        if candidate.is_dir() and candidate.resolve() != floop_home:
+            found.append(candidate)
     return found
 
 
-def find_flow(config: Config, name: str) -> FlowSpec:
-    folders = flow_dirs(config)
-    if name not in folders:
-        known = ", ".join(sorted(folders)) or "none"
+def _flows_in(root: Path) -> list[Path]:
+    if not root.is_dir():
+        return []
+    return sorted(p for p in root.iterdir() if (p / "flow.py").is_file())
+
+
+def general_flow_dirs(config: Config) -> list[Path]:
+    return _flows_in(general_flows_dir(config))
+
+
+def find_flows(config: Config, start: Path) -> dict[str, FlowLocation]:
+    """Every flow visible from `start`: the general flows and the project flows of `start` and
+    of every folder above it. The same name twice is a FlowError that names both folders."""
+    found: dict[str, FlowLocation] = {}
+    places = [(general_flows_dir(config), None)]
+    places += [(f / "flows", f.parent) for f in floop_folders(config, start)]
+    for root, project in places:
+        for folder in _flows_in(root):
+            name = flow_name(folder)
+            if name in found:
+                raise FlowError(f"flow {name!r} is defined twice: {found[name].dir} and {folder}")
+            found[name] = FlowLocation(name, folder, project)
+    return found
+
+
+def find_flow(config: Config, name: str, start: Path) -> FlowLocation:
+    """Where a flow is. It does not import it: the caller checks trust first (`load_flow`)."""
+    flows = find_flows(config, start)
+    if name not in flows:
+        known = ", ".join(sorted(flows)) or "none"
         raise FlowError(f"unknown flow {name!r} (known flows: {known})")
-    return load_flow(name, folders[name])
+    return flows[name]
 
 
 def load_flow(name: str, folder: Path) -> FlowSpec:
@@ -192,10 +236,17 @@ def args_command(
                 help="Start the run in a background process, print its id and return",
             )
         )
+        params.append(
+            click.Option(
+                ["--dir", "start_dir"],
+                help="Folder to find project flows from (already used to find this flow)",
+            )
+        )
 
     def invoke(**values: Any) -> None:
         run_alias = values.pop("run_alias", None)
         detach = values.pop("detach", False)
+        values.pop("start_dir", None)
         try:
             args = model.model_validate(values)
         except ValidationError as exc:

@@ -1,11 +1,8 @@
 # Flows for working on floop
 
-Flows that work on floop itself. They do not ship with floop. A floop contributor adds this
-folder to `flow_paths` in `~/.floop/config.toml`, next to `flows/examples`:
-
-```toml
-flow_paths = ["~/Repos/floop/flows/examples", "~/Repos/floop/flows/dev"]
-```
+Flows that work on floop itself. They are project flows of this repository: floop finds them
+here because they live in `.floop/flows/`. The first `floop run` in this repository asks you to
+trust the project (or run `floop trust` once).
 
 - `floop_dev` (`floop run floop-dev --issue N`): from a floop GitHub issue to a draft PR. It needs
   `gh` and `git` in `host_tools`; `vplan` there is optional (the rendered plan page).

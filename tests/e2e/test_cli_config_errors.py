@@ -30,17 +30,24 @@ def test_missing_config_exits_2(tmp_path):
 
 
 def test_broken_config_exits_2(tmp_path):
-    (tmp_path / "config.toml").write_text("flow_paths = [\n")
+    (tmp_path / "config.toml").write_text("opener = [\n")
     result = run_cli(tmp_path, "status")
     assert result.returncode == 2
     assert "config.toml" in result.stderr
     assert "Traceback" not in result.stderr
 
 
+def test_flow_paths_exits_2_with_the_move_instructions(tmp_path):
+    (tmp_path / "config.toml").write_text('flow_paths = ["/x"]\n')
+    result = run_cli(tmp_path, "list")
+    assert result.returncode == 2
+    assert "flow_paths" in result.stderr
+    assert "~/.floop/flows/<name>/" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_project_env_with_a_factory_name_exits_2(tmp_path):
-    (tmp_path / "config.toml").write_text(
-        'flow_paths = []\n[project."/p"]\nenv = { FLOOP_X = "1" }\n'
-    )
+    (tmp_path / "config.toml").write_text('[project."/p"]\nenv = { FLOOP_X = "1" }\n')
     result = run_cli(tmp_path, "status")
     assert result.returncode == 2
     assert result.stderr.startswith("error:")
