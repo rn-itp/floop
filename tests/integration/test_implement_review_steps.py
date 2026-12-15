@@ -155,7 +155,7 @@ def test_exclude_not_written_when_already_gitignored(project):
 def test_exclude_is_appended_through_the_executor(project, tmp_path):
     home = tmp_path / "ff-home"
     (home / "runs" / "r1").mkdir(parents=True)
-    log = CommandLog(Config(home=home, flow_paths=[], opener=None), "r1", home / "runs" / "r1")
+    log = CommandLog(Config(home=home, opener=None), "r1", home / "runs" / "r1")
     ex = LocalExecutor(commands=log)
     steps.create_worktree(ex, project, project / ".worktrees" / "run-1", "floop/K-1", "main")
     argvs = [row.argv for row in db.list_commands(db.open_db(home / "factory.db"), "r1")]
@@ -196,7 +196,7 @@ def test_run_tests_times_out(project):
 def test_run_tests_leaves_a_command_row_and_a_log(project, tmp_path):
     home = tmp_path / "ff-home"
     (home / "runs" / "r1").mkdir(parents=True)
-    log = CommandLog(Config(home=home, flow_paths=[], opener=None), "r1", home / "runs" / "r1")
+    log = CommandLog(Config(home=home, opener=None), "r1", home / "runs" / "r1")
     steps.run_tests(LocalExecutor(commands=log), project, "echo test-output")
     (row,) = db.list_commands(db.open_db(home / "factory.db"), "r1")
     assert row.status == "done" and row.argv[:2] == ["sh", "-c"]

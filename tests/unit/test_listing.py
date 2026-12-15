@@ -44,11 +44,11 @@ def test_format_aligns_columns_and_separates_flows():
         ]
     )
     assert text == (
-        "a  Does a.\n"
+        "a  general  Does a.\n"
         "    --project PATH  required   The repo\n"
         "    --n INTEGER     default 3  Rounds\n"
         "\n"
-        "b  (no description)"
+        "b  general  (no description)"
     )
 
 
@@ -57,4 +57,16 @@ def test_format_without_args_and_with_error():
         FlowListing("a", "Does a.", (ArgRow("--n", "INTEGER", "default 3", "Rounds"),)),
         FlowListing("broken", "", error="boom"),
     ]
-    assert format_listing(listings, with_args=False) == ("a  Does a.\n\nbroken  cannot load: boom")
+    assert format_listing(listings, with_args=False) == (
+        "a  general  Does a.\n\nbroken  general  cannot load: boom"
+    )
+
+
+def test_format_shows_the_project_place_and_marks_an_untrusted_project():
+    listings = [
+        FlowListing("mine", "Does it.", place="/work/p"),
+        FlowListing("theirs", "", place="/work/q", trusted=False),
+    ]
+    assert format_listing(listings) == (
+        "mine  /work/p  Does it.\n\ntheirs  /work/q  untrusted: floop trust /work/q"
+    )

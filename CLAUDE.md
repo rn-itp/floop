@@ -46,7 +46,7 @@ improvements there (generic wording; no project or client names).
 
 - Work on a GitHub issue with `floop run floop-dev --issue <N>` (optionally `--description
   @notes.md`): it plans, reviews, implements and opens a draft PR. The run is `floop-<N>`.
-  `just setup-dev` checks what it needs (`flows/dev` on `flow_paths`, `gh` and `git` in
+  `just setup-dev` checks what it needs (this repo trusted, `gh` and `git` in
   `host_tools`; `vplan` is optional, for the rendered plan page).
 - Every other run key starts with `floop-` too: implement-review with `--key floop-<short-name>`
   (`floop-uv-cache`). implement-review uses the key as the run's alias, branch name and commit

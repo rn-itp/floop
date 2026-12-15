@@ -6,7 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from ..conftest import DEV, EXAMPLES, REPO, flow_paths_toml
+from floop.config import load_config
+from floop.trust import trust
+
+from ..conftest import REPO
 
 pytestmark = pytest.mark.integration
 
@@ -30,10 +33,11 @@ def write_config(tmp_path: Path, text: str) -> Path:
 def test_a_full_contributor_config_passes_the_config_checks(tmp_path):
     home = write_config(
         tmp_path,
-        flow_paths_toml(EXAMPLES, DEV) + 'host_tools = ["gh", "git", "vplan"]\n' + SBX + TEMPLATE,
+        'host_tools = ["gh", "git", "vplan"]\n' + SBX + TEMPLATE,
     )
+    trust(load_config(home), REPO)
     out = setup_dev(home).stdout
-    assert f"ok       {DEV} is on flow_paths" in out
+    assert f"ok       {REPO} is a trusted project" in out
     assert "ok       host_tools: gh, git" in out
     assert "ok       host_tools: vplan" in out
     assert "ok       sbx template for this repo: floop-python:latest" in out
@@ -42,12 +46,12 @@ def test_a_full_contributor_config_passes_the_config_checks(tmp_path):
 
 
 def test_missing_settings_are_reported_with_fixes_and_the_config_is_left_alone(tmp_path):
-    text = flow_paths_toml(EXAMPLES) + SBX
+    text = SBX
     home = write_config(tmp_path, text)
     done = setup_dev(home)
     assert done.returncode != 0
-    assert f"MISSING  {DEV} on flow_paths" in done.stdout
-    assert f'"{DEV.as_posix()}"' in done.stdout  # the fix names the folder to add
+    assert f"MISSING  {REPO} trusted" in done.stdout
+    assert f"fix: floop trust {REPO.as_posix()}" in done.stdout
     assert "MISSING  host_tools: gh, git" in done.stdout
     assert "optional vplan in host_tools" in done.stdout
     assert "MISSING  sbx template for this repo" in done.stdout
@@ -56,7 +60,7 @@ def test_missing_settings_are_reported_with_fixes_and_the_config_is_left_alone(t
 
 
 def test_no_template_needed_when_the_repo_runs_without_sbx(tmp_path):
-    home = write_config(tmp_path, flow_paths_toml(DEV))
+    home = write_config(tmp_path, "")
     assert "ok       no sbx for workspace-readwrite: no template needed" in setup_dev(home).stdout
 
 

@@ -17,7 +17,7 @@ from floop import db
 from floop.agents.profile import ProfileError
 from floop.agents.runner import check_agents
 from floop.config import load_config
-from floop.discovery import FlowError, find_flow, load_flow
+from floop.discovery import FlowError, load_flow
 from floop.engine import (
     RunClaimedError,
     _watch,
@@ -31,6 +31,7 @@ from floop.engine import (
 from floop.node_state import node_rounds, node_writes
 
 from ..conftest import EXAMPLES, TEST_FLOWS
+from ..flow_support import find_flow
 
 pytestmark = pytest.mark.integration
 

@@ -6,8 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from ..conftest import EXAMPLES, flow_paths_toml
-
 pytestmark = pytest.mark.integration
 
 REPO = Path(__file__).resolve().parents[2]
@@ -33,10 +31,20 @@ def test_without_a_config_it_prints_the_guidance_writes_nothing_and_fails(tmp_pa
 def test_a_valid_config_passes_the_config_check(tmp_path):
     home = tmp_path / "floop-home"
     home.mkdir()
-    (home / "config.toml").write_text(flow_paths_toml(EXAMPLES))
+    (home / "config.toml").write_text("")
     done = setup(home)
     assert f"config: {home / 'config.toml'} is valid" in done.stdout
     assert "smoke check skipped (FLOOP_SETUP_SKIP_SMOKE)" in done.stdout
+
+
+def test_without_a_toy_flow_the_smoke_hint_says_how_to_link_it(tmp_path):
+    home = tmp_path / "floop-home"
+    home.mkdir()
+    (home / "config.toml").write_text("")
+    env = {**os.environ, "FLOOP_HOME": str(home)}
+    done = subprocess.run([str(SCRIPT)], capture_output=True, text=True, env=env, timeout=120)
+    assert "toy run skipped" in done.stdout
+    assert f"ln -s {REPO}/flows/examples/toy {home}/flows/toy" in done.stdout
 
 
 def test_an_invalid_config_is_reported_with_the_loaders_message(tmp_path):

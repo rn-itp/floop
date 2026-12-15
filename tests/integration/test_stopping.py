@@ -54,7 +54,7 @@ def test_a_command_in_another_thread_is_killed_and_recorded_interrupted(tmp_path
     run_dir.mkdir(parents=True)
     work = tmp_path / "work"
     work.mkdir()
-    config = Config(home=home, flow_paths=[], opener=None)
+    config = Config(home=home, opener=None)
     executor = LocalExecutor(commands=CommandLog(config, "r1", run_dir))
     pidfile = work / "pid"
     outcome = {}

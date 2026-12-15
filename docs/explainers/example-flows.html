@@ -585,7 +585,7 @@ pull request. You decide at two gates.</p>
   </section>
 </div>
 
-<p class="card note">floop-dev lives in <code>flows/dev</code>, for floop contributors. It does not ship with
+<p class="card note">floop-dev lives in <code>.floop/flows</code> of the floop repo, for floop contributors. It does not ship with
 floop. Each node name on this graph is a real node of the flow.</p>
 </div>
 
@@ -772,7 +772,7 @@ loop, checks them together, and opens one pull request per repo. You decide at t
 
 <p class="card note">This is an example shape. floop does not ship this flow, and the names on this page
 (<code>shared-lib</code>, <code>bff</code>) are made up. A flow like this is a project flow: it lives in the
-project's own repo, on <code>flow_paths</code>, not in floop. A big agent session (above 50k tokens by
+project's own repo, in <code>.floop/flows</code>, not in floop. A big agent session (above 50k tokens by
 default) is compacted before a gate, so a loop resumes cheaply after a long wait.</p>
 </div>
 

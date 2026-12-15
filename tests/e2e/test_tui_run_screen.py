@@ -12,7 +12,7 @@ from floop import db
 from floop.flow_hash import flow_hash
 from floop.tui import styles
 
-from ..conftest import EXAMPLES, wait_for
+from ..conftest import EXAMPLES, only_flows, wait_for
 from .cli_support import row_pid, run_id_of
 from .tui_support import (
     SIZE,
@@ -827,7 +827,8 @@ def changed_flow(ff, ff_home, tmp_path):
     """A waiting run of a flow whose file changed after the run started."""
     flows = tmp_path / "my-flows"
     shutil.copytree(EXAMPLES / "toy", flows / "toy")
-    (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
+    (ff_home / "config.toml").write_text("")
+    only_flows(ff_home, flows)
     run_id = run_id_of(ff("run", "toy", "--rounds", "2", "--alias", "gate-me"))
     with (flows / "toy" / "flow.py").open("a") as f:
         f.write("# changed\n")
@@ -869,7 +870,8 @@ def test_cancelling_the_flow_change_popup_leaves_the_run_waiting(ff_home, change
 def test_resume_with_a_changed_flow_asks_then_reruns_with_the_accept_option(ff, ff_home, tmp_path):
     flows = tmp_path / "my-flows"
     shutil.copytree(EXAMPLES / "toy", flows / "toy")
-    (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
+    (ff_home / "config.toml").write_text("")
+    only_flows(ff_home, flows)
     run_id = run_id_of(ff("run", "toy", "--fail-at", "1", check=False))
     with (flows / "toy" / "flow.py").open("a") as f:
         f.write("# changed\n")

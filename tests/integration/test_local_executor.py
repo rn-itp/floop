@@ -189,7 +189,7 @@ def logged(tmp_path):
     home = tmp_path / "ff-home"
     run_dir = home / "runs" / "r1"
     run_dir.mkdir(parents=True)
-    config = Config(home=home, flow_paths=[], opener=None)
+    config = Config(home=home, opener=None)
     work = tmp_path / "work"
     work.mkdir()
     executor = LocalExecutor(commands=CommandLog(config, "r1", run_dir))

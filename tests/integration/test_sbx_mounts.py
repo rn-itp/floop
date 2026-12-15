@@ -23,7 +23,7 @@ def make_config(root: Path, project: Path, body: str):
     home = root / "ff-home"
     home.mkdir(exist_ok=True)
     (home / "config.toml").write_text(
-        "flow_paths = []\n" + sbx_isolation_toml() + f'[project."{project.as_posix()}"]\n{body}'
+        "" + sbx_isolation_toml() + f'[project."{project.as_posix()}"]\n{body}'
     )
     return load_config(home)
 
@@ -75,7 +75,7 @@ def test_a_hidden_project_on_local_is_refused(root):
     home = root / "ff-home"
     home.mkdir()
     (home / "config.toml").write_text(
-        'flow_paths = []\n[isolation.local]\nexecutor = "local"\n'
+        '[isolation.local]\nexecutor = "local"\n'
         f'[project."{project.as_posix()}"]\nhidden = [".env"]\n'
     )
     with pytest.raises(ExecutorError, match="local"):

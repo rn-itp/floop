@@ -10,8 +10,9 @@ git=(git -C "$OUT/repo" -c user.name=Ann -c user.email=a@x)
 for msg in first "Add login page" "Fix crash on empty cart"; do
   "${git[@]}" commit -q --allow-empty -m "$msg"
 done
+mkdir -p "$OUT/home/flows"
+ln -s "$ROOT/docs/examples/flows/release_notes" "$OUT/home/flows/release_notes"
 cat >"$OUT/home/config.toml" <<EOF
-flow_paths = ["$ROOT/docs/examples/flows"]
 model_override = "haiku"
 [isolation.workspace-readonly]
 executor = "local"

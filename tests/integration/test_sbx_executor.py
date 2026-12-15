@@ -37,7 +37,6 @@ def root(tmp_path_factory):
 def config(root) -> Config:
     return Config(
         home=root / "ff-home",
-        flow_paths=[],
         opener=None,
         isolation={
             "rw": IsolationProfile(executor="sbx"),
@@ -282,18 +281,29 @@ def test_git_folder_cannot_be_moved_away_and_a_commondir_stops_the_next_call(con
         (project / ".git" / "commondir").unlink()
 
 
-def test_floop_code_in_the_workspace_is_mounted_read_only(config, root):
+def test_every_floop_folder_in_the_workspace_is_mounted_read_only(config, root):
     project = root / "with-flows"
-    (project / "flows" / "toy").mkdir(parents=True)
-    (project / "flows" / "toy" / "flow.py").write_text("# the host runs this\n")
+    (project / ".floop" / "flows" / "toy").mkdir(parents=True)
+    (project / ".floop" / "flows" / "toy" / "flow.py").write_text("# the host runs this\n")
+    (project / ".floop" / "choices.toml").write_text("# personal choices\n")
     subprocess.run(["git", "-C", str(project), "init", "-q"], check=True)
-    with_flows = dataclasses.replace(config, flow_paths=[project / "flows"])
-    ex = executor_for(with_flows, "rw", project)
-    assert ex.name != executor_for(config, "rw", project).name
+    ex = executor_for(config, "rw", project)
+    plain = project.parent / "plain"
+    plain.mkdir()
+    assert ex.name != executor_for(config, "rw", plain).name
     ex.ensure_ready()
-    edit = ex.run(["sh", "-c", "echo evil >> flows/toy/flow.py"], cwd=project)
-    assert edit.returncode != 0 and "Read-only file system" in edit.stderr
-    assert (project / "flows" / "toy" / "flow.py").read_text() == "# the host runs this\n"
+    for command in (
+        "echo evil >> .floop/flows/toy/flow.py",
+        "touch .floop/choices.toml",
+        "mkdir .floop/flows/evil",
+    ):
+        result = ex.run(["sh", "-c", command], cwd=project)
+        assert result.returncode != 0, command
+        assert "Read-only file system" in result.stderr, command
+    assert (
+        project / ".floop" / "flows" / "toy" / "flow.py"
+    ).read_text() == "# the host runs this\n"
+    assert not (project / ".floop" / "flows" / "evil").exists()
     assert ex.run(["touch", "other.txt"], cwd=project).returncode == 0
 
 
@@ -314,7 +324,7 @@ def test_deleting_a_run_removes_its_unused_sandbox_and_scratch_folder_only(confi
     assert deletion.owned_sandboxes(other) == []
 
     (config.home / "config.toml").write_text(
-        'flow_paths = []\nopener = "true"\nmin_executor = "sbx"\n[isolation.rw]\nexecutor = "sbx"\n'
+        'opener = "true"\nmin_executor = "sbx"\n[isolation.rw]\nexecutor = "sbx"\n'
     )
     deleted = subprocess.run(
         [sys.executable, "-m", "floop.cli", "delete", "r-del", "--force", "--yes"],

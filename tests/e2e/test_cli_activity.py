@@ -10,7 +10,7 @@ import pytest
 
 from floop import db
 
-from ..conftest import TEST_FLOWS, wait_for
+from ..conftest import TEST_FLOWS, swap_flows, wait_for
 from .cli_support import run_id_in
 
 pytestmark = pytest.mark.e2e
@@ -43,8 +43,7 @@ def test_status_and_show_report_the_running_agent(ff, ff_home, tmp_path, workdir
     (folder / "prompts" / "echo.md").write_text(PROMPT)
     profile = folder / "agents" / "echo.toml"
     profile.write_text(profile.read_text() + '\n[tools]\nallow = ["Bash(sleep:*)"]\n')
-    config = (ff_home / "config.toml").read_text()
-    (ff_home / "config.toml").write_text(config.replace(TEST_FLOWS.as_posix(), flows.as_posix()))
+    swap_flows(ff_home, flows)
 
     env = {**os.environ, "FLOOP_HOME": str(ff_home)}
     proc = subprocess.Popen(

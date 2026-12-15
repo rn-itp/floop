@@ -197,14 +197,15 @@ progress is saved in this browser.</p>
       <h3>Write <code>~/.floop/config.toml</code></h3>
       <p class="why">The one file that decides isolation on this machine. floop never writes it: you do, or a coding agent does with you. When it is missing, <code>just setup</code> prints <code>docs/setup-agent.md</code>, a guide for that. The annotated example below explains every line.</p>
       <div class="cols">
-        <div class="term"><button class="copy">copy</button><pre><span class="p">$ </span>mkdir -p ~/.floop
+        <div class="term"><button class="copy">copy</button><pre><span class="p">$ </span>mkdir -p ~/.floop/flows
 <span class="p">$ </span>$EDITOR ~/.floop/config.toml
+<span class="p">$ </span>ln -s "$PWD/flows/examples/toy" ~/.floop/flows/toy   <span class="c"># general flows live here</span>
+<span class="p">$ </span>ln -s "$PWD/flows/examples/implement_review" ~/.floop/flows/implement_review
 <span class="p">$ </span>just setup                <span class="c"># validates it, then a toy run</span></pre></div>
         <div>
-          <div class="see"><b>You should see</b> <code>config: … is valid</code>, the flows (<code>implement-review</code> and the toy flows) and <code>toy run … reached its gate; deleted</code>.</div>
+          <div class="see"><b>You should see</b> <code>config: … is valid</code>, the flows you linked (<code>implement-review</code>, <code>toy</code>) with <code>~/.floop/flows</code> as their place, and <code>toy run … reached its gate; deleted</code>.</div>
           <div class="fail"><b>Typical first errors</b>
             <span class="msg">no config file at ~/.floop/config.toml</span>
-            <span class="msg">…: flow path … does not exist</span>
             <span class="msg">…[project."…"] has unknown keys: …</span></div>
         </div>
       </div>
@@ -311,8 +312,6 @@ document.querySelectorAll("button.copy").forEach((b) => (b.onclick = () => {
 
 // [html, title, tags, text, default]
 const CFG = [
-  ['<span class="k">flow_paths</span> = [<span class="s">"~/Repos/floop/flows/examples"</span>]', "flow_paths", ["req"],
-   "The folders searched for flows. Each subfolder with a <code>flow.py</code> is a flow, named after the folder (<code>implement_review</code> → <code>implement-review</code>). Absolute, with <code>~</code>, or relative to the factory home.", "Required in practice: without it there are no flows."],
   ['<span class="k">min_executor</span> = <span class="s">"sbx"</span>', "min_executor", ["sec"],
    "The weakest executor any isolation profile may resolve to. With <code>\"sbx\"</code>, a profile that says <code>local</code> is refused and the run doesn't start.", "Default \"local\". Set it to \"sbx\" on any machine where agents do real work."],
   ['', null],
@@ -367,7 +366,7 @@ function pick(i) {
   $("x-text").innerHTML = text;
   $("x-def").textContent = def;
 }
-pick(1);
+pick(0);
 
 const CHOICES = {
   python: ['[project."~/code/my-api"]\nenv = { UV_PROJECT_ENVIRONMENT = ".venv-sbx" }',

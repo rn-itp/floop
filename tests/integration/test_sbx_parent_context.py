@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from ..conftest import TEST_FLOWS
+from ..conftest import TEST_FLOWS, only_flows
 from ..sbx_support import remove_sandboxes_mounting, sbx_isolation_toml
 
 pytestmark = [pytest.mark.integration, pytest.mark.sbx]
@@ -39,8 +39,9 @@ def test_the_agent_names_the_parents_codeword_and_skill(ff, ff_home, tmp_path):
         profile.read_text().replace('isolation = "local"', 'isolation = "workspace-readwrite"')
     )
     (folder / "prompts" / "echo.md").write_text(PROMPT)
+    only_flows(ff_home, flows)
     (ff_home / "config.toml").write_text(
-        f'flow_paths = ["{flows.as_posix()}"]\nopener = "true"\nmodel_override = "haiku"\n'
+        'opener = "true"\nmodel_override = "haiku"\n'
         + sbx_isolation_toml()
         + f'[project."{child}"]\n'
         f'mounts_readonly = ["{parent}/CLAUDE.md", "{parent}/.claude"]\n'

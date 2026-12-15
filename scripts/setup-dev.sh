@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ABOUTME: Setup check for floop contributors (`just setup-dev`): the config for the floop-dev flow,
+# ABOUTME: Setup check for floop contributors (`just setup-dev`): the floop-dev flow's trust and config,
 # ABOUTME: gh, vplan and the installed floop. Prints a fix for each gap; never writes or installs.
 set -uo pipefail
 
@@ -26,6 +26,7 @@ CHECK='
 import sys
 from pathlib import Path
 from floop.config import ConfigError, factory_home, load_config
+from floop.trust import is_trusted
 
 root = Path(sys.argv[1]).resolve()
 try:
@@ -42,11 +43,13 @@ def missing(text, fix):
     failed = True
     print(f"  MISSING  {text}\n           fix: {fix}")
 
-dev = root / "flows" / "dev"
-if any(p.resolve() == dev for p in config.flow_paths):
-    ok(f"{dev} is on flow_paths")
+dev = root / ".floop" / "flows" / "floop_dev"
+if not dev.is_dir():
+    missing(f"{dev}", "run this script from a floop checkout that has .floop/flows/floop_dev")
+elif is_trusted(config, root):
+    ok(f"{root} is a trusted project (floop finds {dev.name} there)")
 else:
-    missing(f"{dev} on flow_paths", f"add \"{dev.as_posix()}\" to flow_paths in config.toml")
+    missing(f"{root} trusted", f"floop trust {root.as_posix()}")
 
 needed = [t for t in ("gh", "git") if t not in config.host_tools]
 if needed:

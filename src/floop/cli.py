@@ -24,7 +24,7 @@ from floop.agents.stream import format_trace, parse
 from floop.command_log import short_argv
 from floop.config import Config, ConfigError, factory_home, load_config
 from floop.context import FlowContext
-from floop.discovery import FlowError, args_command, find_flow
+from floop.discovery import FlowError, FlowLocation, args_command, find_flow, load_flow
 from floop.executor import ExecutorError
 from floop.flow_hash import FLOW_CHANGED_EXIT, flow_hash
 from floop.gate import AnswerError, parse_set_args, validate_answer
@@ -40,6 +40,8 @@ from floop.run_status import (
     run_display_status,
 )
 from floop.step_rows import format_duration, format_step_rows, merge_gates
+from floop.trust import is_trusted
+from floop.trust import trust as trust_project
 
 
 class LogoGroup(TyperGroup):
@@ -197,22 +199,86 @@ def _prompt_answer(schema: type[BaseModel]) -> dict[str, Any]:
     return values
 
 
-def _paths(config: Config) -> str:
-    return ", ".join(str(p) for p in config.flow_paths)
+DirOption = Annotated[
+    Path | None,
+    typer.Option("--dir", help="Folder to find project flows from (default: the current folder)"),
+]
+
+
+def _start_dir(raw: Path | str | None) -> Path:
+    return Path(raw) if raw is not None else Path.cwd()
+
+
+def _no_flows(start: Path) -> str:
+    return f"no flows found in ~/.floop/flows or in a .floop/flows at or above {start}"
+
+
+def _pop_dir(args: list[str]) -> tuple[list[str], str | None]:
+    """Take `--dir X` or `--dir=X` out of the arguments after a flow name: `run` needs it to
+    find the flow, before the flow's own options exist."""
+    rest: list[str] = []
+    value: str | None = None
+    it = iter(args)
+    for arg in it:
+        if arg == "--dir":
+            value = next(it, None)
+            if value is None:
+                _fail("--dir needs a folder", code=2)
+        elif arg.startswith("--dir="):
+            value = arg.split("=", 1)[1]
+        else:
+            rest.append(arg)
+    return rest, value
+
+
+def _ensure_trusted(config: Config, location: FlowLocation) -> None:
+    """Ask before floop imports a project's flow code the first time; without a terminal fail
+    and name `floop trust`. A general flow needs no question."""
+    project = location.project
+    if project is None or is_trusted(config, project):
+        return
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        _fail(
+            f"flows of project {project} are not trusted; they run code on this machine. "
+            f"Run: floop trust {project}"
+        )
+    if not typer.confirm(f"Run flows from {project}? They run code on this machine."):
+        raise typer.Exit(1)
+    trust_project(config, project)
+
+
+def _load_trusted(config: Config, name: str, start: Path):
+    """Find a flow, make sure its project is trusted, then import it."""
+    location = find_flow(config, name, start)
+    _ensure_trusted(config, location)
+    return load_flow(location.name, location.dir)
 
 
 @app.command(name="list")
-def list_command() -> None:
-    """List the flows, what they do and their arguments."""
+def list_command(dir: DirOption = None) -> None:
+    """List the flows (general and project), what they do and their arguments."""
     config = _config()
+    start = _start_dir(dir)
     with _clean_errors():
-        listings = list_flows(config)
+        listings = list_flows(config, start)
     if not listings:
-        typer.echo(f"no flows found in {_paths(config)}")
+        typer.echo(_no_flows(start))
         return
     typer.echo(format_listing(listings))
     if any(f.error is not None for f in listings):
         raise typer.Exit(1)
+
+
+@app.command(name="trust")
+def trust_command(path: Annotated[Path | None, typer.Argument(help="The project")] = None) -> None:
+    """Trust a project: its flows may run code on this machine. Default: the current folder."""
+    config = _config()
+    project = (path if path is not None else Path.cwd()).resolve()
+    flows = project / ".floop" / "flows"
+    if not flows.is_dir():
+        _fail(f"{project} has no flows: {flows} does not exist")
+    trust_project(config, project)
+    typer.echo(f"trusted {project}")
 
 
 @app.command(
@@ -222,18 +288,20 @@ def list_command() -> None:
 def run(ctx: typer.Context, flow: Annotated[str | None, typer.Argument()] = None) -> None:
     """Start a run of a flow. Flow arguments follow the flow name (see `run <flow> --help`)."""
     config = _config()
+    flow_args, raw_dir = _pop_dir(list(ctx.args))
+    start = _start_dir(raw_dir)
     if flow is None or flow in ("--help", "-h"):
         with _clean_errors():
-            listings = list_flows(config)
+            listings = list_flows(config, start)
         typer.echo("Usage: floop run <flow> [flow arguments…]\n")
         if listings:
             typer.echo(format_listing(listings, with_args=False) + "\n")
         else:
-            typer.echo(f"no flows found in {_paths(config)}\n")
+            typer.echo(_no_flows(start) + "\n")
         typer.echo("See `floop list` for the arguments, or `floop run <flow> --help`.")
         raise typer.Exit(0 if flow is not None else 2)
     try:
-        spec = find_flow(config, flow)
+        spec = _load_trusted(config, flow, start)
         command = args_command(
             spec.args_model,
             lambda args, name, detached: _start(config, spec, args, name, detached),
@@ -241,7 +309,7 @@ def run(ctx: typer.Context, flow: Annotated[str | None, typer.Argument()] = None
         )
     except FlowError as exc:
         _fail(str(exc))
-    command.main(ctx.args, prog_name=f"floop run {flow}", standalone_mode=True)
+    command.main(flow_args, prog_name=f"floop run {flow}", standalone_mode=True)
 
 
 class BackgroundStartError(Exception):
@@ -697,6 +765,7 @@ def tui() -> None:
 @app.command()
 def graph(
     flow: str,
+    dir: DirOption = None,
     open_page: Annotated[
         bool, typer.Option("--open", help="Write a local HTML page and open it")
     ] = False,
@@ -704,7 +773,7 @@ def graph(
     """Print a flow's graph: an edge list and Mermaid text."""
     config = _config()
     try:
-        spec = find_flow(config, flow)
+        spec = _load_trusted(config, flow, _start_dir(dir))
     except FlowError as exc:
         _fail(str(exc))
     drawn = spec.build(FlowContext(None, None, None)).compile().get_graph()

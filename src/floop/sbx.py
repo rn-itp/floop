@@ -297,7 +297,7 @@ class SbxExecutor:
         self.home = config.home.resolve()
         # Mounted read-only like mounts_readonly, so agents cannot change what the host runs.
         self.floop_code = (
-            code_in_workspace(self.workspace, floop_code(config))
+            code_in_workspace(self.workspace, floop_code(config, self.workspace))
             if profile.mount == "readwrite"
             else []
         )

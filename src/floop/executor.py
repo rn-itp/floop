@@ -22,6 +22,8 @@ from floop.config import (
     Config,
     IsolationProfile,
 )
+from floop.discovery import floop_folders, general_flow_dirs
+from floop.trust import trusted_projects
 
 
 class ExecutorError(Exception):
@@ -357,10 +359,18 @@ def check_workspace(config: Config, workspace: Path) -> None:
         raise ExecutorError(f"workspace {workspace} is inside the factory home {config.home}")
 
 
-def floop_code(config: Config) -> list[Path]:
-    """What the host runs as floop itself: the flow folders, the floop package and the Python
-    environment floop runs in. An agent must never be able to change them."""
-    return [*config.flow_paths, Path(floop.__file__).parent, Path(sys.prefix)]
+def floop_code(config: Config, workspace: Path) -> list[Path]:
+    """What the host runs as floop itself: every `.floop` folder the walk from the workspace
+    finds (flows, personal choices), the `.floop` of each trusted project (for a workspace above
+    a project), the general flow folders, the floop package and the Python environment floop
+    runs in. An agent must never be able to change them. It does not depend on the cwd."""
+    return [
+        *floop_folders(config, workspace),
+        *(p / ".floop" for p in trusted_projects(config)),
+        *general_flow_dirs(config),
+        Path(floop.__file__).parent,
+        Path(sys.prefix),
+    ]
 
 
 def code_in_workspace(workspace: Path, code: Sequence[Path]) -> list[Path]:
@@ -407,7 +417,7 @@ def executor_for(
                 f"project {workspace} has hidden paths, which the local executor cannot hide; "
                 "use an sbx isolation profile"
             )
-        code = code_in_workspace(workspace, floop_code(config))
+        code = code_in_workspace(workspace, floop_code(config, workspace))
         if code:
             # local cannot make them read-only; sbx mounts them read-only (SbxExecutor).
             raise ExecutorError(

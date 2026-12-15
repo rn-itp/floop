@@ -8,6 +8,8 @@ import time
 
 import pytest
 
+from ..conftest import only_flows
+
 pytestmark = pytest.mark.e2e
 
 FLOW = """
@@ -51,7 +53,8 @@ def setup(ff_home, tmp_path):
     flows = tmp_path / "flows"
     (flows / "stamp").mkdir(parents=True)
     (flows / "stamp" / "flow.py").write_text(FLOW)
-    (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
+    (ff_home / "config.toml").write_text("")
+    only_flows(ff_home, flows)
     slow, marker = tmp_path / "slow", tmp_path / "marker"
     return ff_home, slow, marker
 
@@ -163,7 +166,8 @@ def test_killed_step_cannot_overwrite_another_steps_artifact(ff, ff_home, tmp_pa
     flows = tmp_path / "flows2"
     (flows / "two").mkdir(parents=True)
     (flows / "two" / "flow.py").write_text(TWO_NODES)
-    (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
+    (ff_home / "config.toml").write_text("")
+    only_flows(ff_home, flows)
     slow = tmp_path / "slow"
     slow.touch()
     env = {**os.environ, "FLOOP_HOME": str(ff_home)}

@@ -365,7 +365,7 @@ const LAYERS = {
     "a run started from the terminal keeps running there; Ctrl-C is safe" ] },
   cli: { title: "CLI", where: "src/floop/cli.py", items: [
     "loads <code>~/.floop/config.toml</code> (or <code>$FLOOP_HOME</code>)",
-    "finds flows in <code>flow_paths</code> and turns a flow's <code>Args</code> model into CLI options",
+    "finds flows by location (<code>~/.floop/flows</code>, <code>.floop/flows</code> up the tree) and turns a flow's <code>Args</code> model into CLI options",
     "checks every agent profile of the flow before a run starts" ] },
   engine: { title: "engine", where: "src/floop/engine.py · factory.db", items: [
     "LangGraph runs the flow's graph; a checkpoint after every node",

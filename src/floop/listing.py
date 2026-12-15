@@ -2,14 +2,17 @@
 # ABOUTME: plain text for `floop list`. Argument rows come from the click command of `run`.
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 import click
 
 from floop.config import Config
-from floop.discovery import FlowError, FlowSpec, args_command, flow_dirs, load_flow
+from floop.discovery import FlowError, FlowSpec, args_command, find_flows, load_flow
+from floop.trust import is_trusted
 
 NO_DESCRIPTION = "(no description)"
+GENERAL = "general"
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,10 @@ class FlowListing:
     description: str
     args: tuple[ArgRow, ...] = ()
     error: str | None = None
+    place: str = GENERAL
+    """`general`, or the path of the project the flow belongs to."""
+    trusted: bool = True
+    """False: a project flow of an untrusted project, listed by name only (never imported)."""
 
 
 def _one_line(text: str | None) -> str:
@@ -57,15 +64,21 @@ def describe_flow(spec: FlowSpec) -> FlowListing:
     return FlowListing(spec.name, description, arg_rows(command))
 
 
-def list_flows(config: Config) -> list[FlowListing]:
-    """Every flow in flow_paths, sorted by name. A flow that cannot be loaded is listed with its
-    error instead of stopping the listing."""
+def list_flows(config: Config, start: Path) -> list[FlowListing]:
+    """Every flow visible from `start`, sorted by name. A flow of an untrusted project is listed
+    by name only and not imported. A flow that cannot be loaded is listed with its error
+    instead of stopping the listing."""
     listings = []
-    for name, folder in sorted(flow_dirs(config).items()):
+    for name, found in sorted(find_flows(config, start).items()):
+        place = GENERAL if found.project is None else str(found.project)
+        if found.project is not None and not is_trusted(config, found.project):
+            listings.append(FlowListing(name, "", place=place, trusted=False))
+            continue
         try:
-            listings.append(describe_flow(load_flow(name, folder)))
+            listing = describe_flow(load_flow(name, found.dir))
+            listings.append(replace(listing, place=place))
         except FlowError as exc:
-            listings.append(FlowListing(name, "", error=_one_line(str(exc))))
+            listings.append(FlowListing(name, "", error=_one_line(str(exc)), place=place))
     return listings
 
 
@@ -73,9 +86,12 @@ def format_listing(listings: list[FlowListing], with_args: bool = True) -> str:
     blocks = []
     for flow in listings:
         if flow.error is not None:
-            blocks.append(f"{flow.name}  cannot load: {flow.error}")
+            blocks.append(f"{flow.name}  {flow.place}  cannot load: {flow.error}")
             continue
-        lines = [f"{flow.name}  {flow.description}"]
+        if not flow.trusted:
+            blocks.append(f"{flow.name}  {flow.place}  untrusted: floop trust {flow.place}")
+            continue
+        lines = [f"{flow.name}  {flow.place}  {flow.description}"]
         if with_args and flow.args:
             width_o = max(len(a.option) + len(a.type) + 1 for a in flow.args)
             width_d = max(len(a.default) for a in flow.args)

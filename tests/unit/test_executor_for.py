@@ -17,6 +17,7 @@ from floop.executor import (
     floop_code,
     resolve_isolation,
 )
+from floop.trust import trust
 
 pytestmark = pytest.mark.unit
 
@@ -27,7 +28,6 @@ WS = Path("/work/project")
 def config_with(min_executor: str = "local", **profiles: str) -> Config:
     return Config(
         home=Path("/ff"),
-        flow_paths=[],
         opener=None,
         isolation={name: IsolationProfile(executor=ex) for name, ex in profiles.items()},
         min_executor=min_executor,
@@ -85,7 +85,7 @@ def test_workspace_that_exposes_too_much_refused(workspace):
 
 
 def test_workspace_containing_the_factory_home_refused():
-    config = Config(home=Path("/work/project/.ff"), flow_paths=[], opener=None)
+    config = Config(home=Path("/work/project/.ff"), opener=None)
     with pytest.raises(ExecutorError, match="factory home"):
         check_workspace(config, WS)
 
@@ -109,7 +109,7 @@ def test_ordinary_workspace_allowed():
 def test_local_executor_gets_the_projects_add_dirs(tmp_path):
     (tmp_path / "ff").mkdir()
     (tmp_path / "ff" / "config.toml").write_text(
-        f'flow_paths = []\n[isolation.rw]\nexecutor = "local"\n'
+        f'[isolation.rw]\nexecutor = "local"\n'
         f'[project."{tmp_path}/ws"]\nadd_dirs = ["{tmp_path}"]\n'
     )
     config = load_config(tmp_path / "ff")
@@ -121,22 +121,48 @@ def test_local_executor_gets_the_projects_add_dirs(tmp_path):
 def test_local_executor_refuses_a_project_with_hidden_paths(tmp_path):
     (tmp_path / "ff").mkdir()
     (tmp_path / "ff" / "config.toml").write_text(
-        f'flow_paths = []\n[isolation.rw]\nexecutor = "local"\n'
-        f'[project."{tmp_path}/ws"]\nhidden = [".env"]\n'
+        f'[isolation.rw]\nexecutor = "local"\n[project."{tmp_path}/ws"]\nhidden = [".env"]\n'
     )
     config = load_config(tmp_path / "ff")
     with pytest.raises(ExecutorError, match="hidden.*local"):
         executor_for(config, "rw", tmp_path / "ws")
 
 
-def test_floop_code_is_the_flow_folders_the_package_and_the_python_environment(tmp_path):
-    config = Config(home=Path("/ff"), flow_paths=[tmp_path / "a", tmp_path / "b"], opener=None)
-    assert floop_code(config) == [
-        tmp_path / "a",
-        tmp_path / "b",
+def test_floop_code_lists_every_floop_folder_the_general_flows_the_package_and_the_prefix(
+    tmp_path,
+):
+    home = tmp_path / "ff"
+    (home / "flows" / "g").mkdir(parents=True)
+    (home / "flows" / "g" / "flow.py").write_text("")
+    target = tmp_path / "elsewhere" / "linked"
+    target.mkdir(parents=True)
+    (target / "flow.py").write_text("")
+    (home / "flows" / "linked").symlink_to(target)
+    ws = tmp_path / "ws"
+    (ws / ".floop").mkdir(parents=True)
+    trusted = tmp_path / "trusted-project"
+    (trusted / ".floop").mkdir(parents=True)
+    trust(Config(home=home, opener=None), trusted)
+    config = Config(home=home, opener=None)
+    assert floop_code(config, ws) == [
+        ws.resolve() / ".floop",
+        trusted.resolve() / ".floop",
+        home / "flows" / "g",
+        home / "flows" / "linked",
         Path(floop.__file__).parent,
         Path(sys.prefix),
     ]
+    # the resolved general flow folder is what the sandbox hides
+    assert target.resolve() in [p.resolve() for p in floop_code(config, ws)]
+
+
+def test_floop_code_finds_the_floop_folders_above_the_workspace_too(tmp_path):
+    (tmp_path / "project" / ".floop").mkdir(parents=True)
+    (tmp_path / "project" / "sub").mkdir()
+    config = Config(home=tmp_path / "ff", opener=None)
+    assert (tmp_path / "project" / ".floop").resolve() in floop_code(
+        config, tmp_path / "project" / "sub"
+    )
 
 
 def test_code_in_workspace_lists_the_outermost_code_folders_inside_it(tmp_path):
@@ -167,25 +193,20 @@ def test_a_workspace_that_is_or_is_inside_floop_code_is_refused(tmp_path, inside
         code_in_workspace(tmp_path / inside, [tmp_path / "flows"])
 
 
-def local_config(tmp_path, flow_paths) -> Config:
+def local_config(tmp_path) -> Config:
     (tmp_path / "ff").mkdir()
-    paths = ", ".join(f'"{p.as_posix()}"' for p in flow_paths)
-    (tmp_path / "ff" / "config.toml").write_text(
-        f'flow_paths = [{paths}]\n[isolation.rw]\nexecutor = "local"\n'
-    )
+    (tmp_path / "ff" / "config.toml").write_text('[isolation.rw]\nexecutor = "local"\n')
     return load_config(tmp_path / "ff")
 
 
-def test_local_executor_refuses_a_workspace_holding_floop_code(tmp_path):
-    (tmp_path / "ws" / "flows").mkdir(parents=True)
-    config = local_config(tmp_path, [tmp_path / "ws" / "flows"])
-    # local cannot make the flow folder read-only, so an agent could change what the host runs.
+def test_local_executor_refuses_a_workspace_holding_a_floop_folder(tmp_path):
+    (tmp_path / "ws" / ".floop" / "flows").mkdir(parents=True)
+    config = local_config(tmp_path)
+    # local cannot make .floop read-only, so an agent could change what the host runs.
     with pytest.raises(ExecutorError, match="floop's own code.*local.*sbx"):
         executor_for(config, "rw", tmp_path / "ws")
 
 
-def test_local_executor_allows_a_workspace_next_to_floop_code(tmp_path):
-    (tmp_path / "flows").mkdir()
+def test_local_executor_allows_a_workspace_without_floop_code(tmp_path):
     (tmp_path / "ws").mkdir()
-    config = local_config(tmp_path, [tmp_path / "flows"])
-    assert isinstance(executor_for(config, "rw", tmp_path / "ws"), LocalExecutor)
+    assert isinstance(executor_for(local_config(tmp_path), "rw", tmp_path / "ws"), LocalExecutor)

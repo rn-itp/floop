@@ -38,13 +38,33 @@ this file when a decision changes; do not leave stale decisions in place.
 
 ### Location and discovery
 
-- Flows live in directories listed in `~/.floop/config.toml` (`flow_paths = [...]`), one
-  folder per flow. This repo has two such folders, and the folder says what a flow is:
-  - `flows/examples/`: the flows floop ships (`implement-review`, `toy`). Every user lists it.
-  - `flows/dev/`: the flows for working on floop itself. They do not ship; a floop contributor
-    lists this folder too.
-  - `tests/flows/` holds flows that only floop's own tests use (`toy-agent`, `toy-branches`). No
-    `flow_paths` lists it; the tests write their own config.
+- floop finds flows by **location**, as Claude Code finds skills. There is no list of flow
+  folders in the config (`config.toml` with `flow_paths` is an error that says where to move
+  each folder). The kind of a flow comes from its location:
+  - **General flows**: `~/.floop/flows/<name>/`. They work on any repo.
+  - **Project flows**: `<project>/.floop/flows/<name>/`, committed with the project. floop finds
+    them by walking up from the current folder (or from `--dir`) to `/`, collecting every
+    `.floop/flows`. The walk skips the home folder (its `.floop` is the floop home). A project
+    flow is therefore found in its project and in every folder below it, and nowhere else.
+  - floop ships no flows (#37). This repo keeps its examples in `flows/examples/` (a user links
+    one into `~/.floop/flows/`), the flows only its tests use in `tests/flows/` (`toy-agent`,
+    `toy-branches`; the tests link them into a throwaway home) and `floop-dev`, the flow for
+    working on floop, as a project flow in `.floop/flows/floop_dev/`.
+- **Trust.** A flow is Python that floop imports on the host. The first time floop would import
+  flow code from a project, it asks "Run flows from `<project>`? They run code on this machine."
+  and stores the answer in `~/.floop/trusted.json` (state, not config: floop never writes
+  `config.toml`). It is a file, not a `factory.db` table, so that `floop_code()` (§8) can read
+  it where no database exists, and so the user can read it and undo a trust. The key is the
+  resolved project path, matched with `samefile`: a symlink adds no second entry. A change to a
+  trusted project's flow code asks nothing new. General flows need no trust.
+  - `run` and `graph` ask in an untrusted project. `run --detach` asks before it detaches;
+    `_drive` never asks. Runs that have started (`resume`, `respond`, `wake`, TUI, `delete`)
+    load `run.flow_dir` and do not check trust again.
+  - `list` asks nothing: an untrusted project's flows are shown by name only, marked untrusted,
+    and are not imported.
+  - `floop trust [path]` trusts a project without a run (an error if `path/.floop/flows` is
+    missing). Without a terminal, `run` and `graph` fail with an error that names
+    `floop trust <path>`.
 - Layout of a flow folder:
 
   ```
@@ -69,8 +89,8 @@ this file when a decision changes; do not leave stale decisions in place.
   Supported types: `str`, `int`, `float`, `bool` (`--x/--no-x`), `Path`, `Literal[…]` (a choice).
   Any other type is an error when the flow is loaded.
 - A flow's name is its folder name with `_` → `-` (`flows/examples/implement_review` →
-  `implement-review`). The same name in two `flow_paths` is an error naming both folders, not
-  "first one wins". A folder without `flow.py` is skipped. Only the flow asked for is imported, so
+  `implement-review`). The same name twice (general and project, or two projects) is an error
+  naming both folders, not "first one wins". A folder without `flow.py` is skipped. Only the flow asked for is imported, so
   a broken flow does not break the others.
 - `flow.py` is imported as the package `floop_flows.<folder>`, so it imports modules next to
   it **relatively** (`from .render import render`). Two flows can each have a `render.py`.
@@ -94,7 +114,7 @@ this file when a decision changes; do not leave stale decisions in place.
 - `flows/examples/toy_union/` (`toy-union`, no LLM) has a gate with a union schema (§5).
 - `tests/flows/toy_branches/` (for testing, no LLM) has two parallel branches (`left`, `right`) that join,
   then a `Send` fan-out of one node into `--items` copies (default 3), to test per-task state writes.
-- `flows/dev/floop_dev/` (`floop-dev`) works on a floop GitHub issue: `--issue N` (the alias and key
+- `.floop/flows/floop_dev/` (`floop-dev`, a project flow of this repo) works on a floop GitHub issue: `--issue N` (the alias and key
   are `floop-<N>`), optional `--description` (text or `@file`). It reads the issue with `gh`, a
   planner writes a vplan page (`vplan check` errors go back to it twice), a plan reviewer (Opus) can
   send the plan back twice, then a human gate (approve / iterate / abort). Then the implement/review
@@ -238,8 +258,9 @@ No background service in v1. Each command runs in the foreground and exits.
 
 | Command | What |
 |---|---|
-| `floop list` | every flow in `flow_paths`, sorted: name, description (the `Args` docstring) and its arguments (option, type, `required` or default, description), read from the same click command as `run <flow> --help`. A flow that cannot load is listed with `cannot load: <error>` and the exit code is 1. `run` without a flow, or `run --help`, prints names and descriptions only |
-| `floop run <flow> [flow args…] [--alias <alias>] [--detach]` | starts a run, streams one log line per step, exits at a gate or the end. The first line is `run <id> (<alias>)`, or `run <id>` without an alias; the gate hint is `answer with: floop respond <alias or id>`. `--alias` is a factory option on every flow (it shows in `run <flow> --help`); an invalid one is exit 2 with one `error:` line and no run. `--detach` (also a factory option) does everything up to creating the run row and folder in the foreground, then starts the run in a background process and returns (see below) |
+| `floop list [--dir D]` | every flow found by location, sorted: name, its kind and place (`general`, or the project path), description (the `Args` docstring) and its arguments (option, type, `required` or default, description), read from the same click command as `run <flow> --help`. A flow of an untrusted project is listed by name only with `untrusted: floop trust <project>` (not imported). A flow that cannot load is listed with `cannot load: <error>` and the exit code is 1. `run` without a flow, or `run --help`, prints names and descriptions only |
+| `floop trust [path]` | trusts a project (default: the current folder): its flows may run code on this machine. Error without `.floop/flows` |
+| `floop run <flow> [flow args…] [--alias <alias>] [--dir <folder>] [--detach]` | starts a run, streams one log line per step, exits at a gate or the end. The first line is `run <id> (<alias>)`, or `run <id>` without an alias; the gate hint is `answer with: floop respond <alias or id>`. `--dir` (a factory option like `--alias`, so a flow cannot have a field `dir`) is where the walk for project flows starts (default: the current folder). `--alias` is a factory option on every flow (it shows in `run <flow> --help`); an invalid one is exit 2 with one `error:` line and no run. `--detach` (also a factory option) does everything up to creating the run row and folder in the foreground, then starts the run in a background process and returns (see below) |
 | `floop status` | all runs under one header (an `ALIAS` column before `RUN`, `-` for a run without an alias; `delete` prints the same table), grouped `waiting`, `running`, `failed / dead`, `asleep`, `done` (empty groups left out, newest first within a group, grouped by the displayed status), plus a `NODE` column: the run's last node, with the elapsed time for a running one (`implement 1m12`), as in the TUI overview |
 | `floop show <run>` | `alias <alias>` under `run`, the steps the run went through (node, times, status; one row per gate: a `waiting` step and the re-run that answered it merge into one row whose duration is the human's wait and whose status is `human: answered`, `human: waiting` or `human: <status>`, recognised by the `waiting` status alone; each line ends with `wrote: key, key` for the state keys that node execution wrote, a gate's row showing what the answering rerun wrote), the agent calls (node, role, status, round, duration, cost, session id), the commands the run made (`commands:`, or `commands: none`: seq, node, status, exit code, duration, the argv shortened to 60 characters, `host` before the argv of a trusted host tool, the log path relative to the run folder; see §8), current gate message, registered artifact paths. It reads the run and its gate before printing: a run read as waiting whose gate was answered meanwhile is read again, so every line shows the run after the answer. Opens nothing |
 | `floop show <run> --call N` | the trace of one agent call (from its stream-json file) |
@@ -251,7 +272,7 @@ No background service in v1. Each command runs in the foreground and exits.
 | `floop delete <run>... [--force] [--dry-run] [--yes]`, `floop delete --older-than <age> [--include-failed] ...` | removes runs as if they never existed. Exactly one selector: run ids (any status; an unknown id is an error and nothing is deleted) or `--older-than` (`30d`, `12h`, `45m`: runs whose `updated_at` is older and whose displayed status is `done`, plus `failed`/`dead` with `--include-failed`; never `waiting` or `running`; none: `nothing to delete`). Prints the selected runs as the `status` table and `N run(s) to delete`; `--dry-run` stops there. Else asks `delete these N runs? [y/N]` (`delete this run? [y/N]` for one; `--yes` skips it; anything but y/yes is `aborted`, exit 1). Each run: the flow's `delete(ctx, state)` hook, the run folder, the run's rows in `runs`, `steps`, `calls` and `commands`, and its LangGraph checkpoint thread (`delete_thread`). A running run is refused (the whole command, before deleting anything) unless `--force`, which SIGTERMs (then SIGKILLs) its process. Open agent calls are always killed first, like a resume claim (a dead run's agent may still run in its sandbox). If a flow cannot be loaded: by id the whole command is refused unless `--force`; by age that run is skipped with a warning (`skipped <id>: ...`); with `--force` it is deleted without the hook and warns that its cleanup was skipped. A raising hook deletes nothing for that run; a failing run warns (`failed <id>: ...`) and the others continue. Ends `deleted N run(s)` (`, failed M`); exit 1 if any failed or were skipped. Afterwards (only if every run was deleted) the sandboxes those runs used that no remaining run uses are removed, one `sandbox <name> removed` line each (`sbx rm --force`, then the scratch folder; a failing `sbx rm` prints `error: sbx rm <name> failed: …`, exit 1, after trying the others). `--sandboxes` removes every unused sandbox without deleting a run (alone, or after the runs when given with them; ids with `--older-than` stay refused); `--dry-run` lists the sandboxes (`sandbox <name> to remove`) and the prompt names them. Which sandboxes a run uses is the `run_sandboxes (run_id, name)` table, written when the run first makes one ready (`Executor.sandbox`, `None` for local). Only sandboxes listed by `sbx ls --json`, named `floop-…`, whose scratch folder `<home>/sandboxes/<name>` exists in this home are ever removed (not other tools' sandboxes, nor another `FLOOP_HOME`'s); sandboxes from before the table have no rows and count as unused. Without sbx or an sbx profile nothing happens, silently. Files staged in sandboxes go with them. The decisions (selector checks, the selection, the sandbox plan, the question) are pure functions in `src/floop/deletion.py`; the command only prints, asks and executes |
 | `floop --help` | the static logo (`logo.py`, eyes right) above the usage text, whitespace kept; coloured only when Rich colours the rest of the help (not with `NO_COLOR` or off a tty). `floop` without arguments shows the same. Subcommand help has no logo |
 | `floop tui` | the overview of every run in a terminal UI (Textual): see "The TUI" below. A missing or invalid `config.toml` is exit 2 before it starts |
-| `floop graph <flow> [--open]` | a plain edge list (`review -> implement \| human_check`, from `get_graph().edges`) + Mermaid text; `--open` writes a local HTML page that loads the **vendored** mermaid.js from its folder and opens it (`open` / `xdg-open` / `wslview`) |
+| `floop graph <flow> [--dir D] [--open]` | (asks about trust like `run`) a plain edge list (`review -> implement \| human_check`, from `get_graph().edges`) + Mermaid text; `--open` writes a local HTML page that loads the **vendored** mermaid.js from its folder and opens it (`open` / `xdg-open` / `wslview`) |
 
 **`--detach`.** The background process is `sys.executable -m floop.cli _drive <run-id>` (hidden
 command; `--start` for a new run, `--answer <json>` for a respond, nothing for a resume). It calls
@@ -804,17 +825,19 @@ class Executor(Protocol):
   a worktree needs the project's `.git`. A workspace that is `$HOME` or above it (`/`,
   `/Users`), that contains the factory home, or that is inside it (other runs' artifacts and
   call configs), is refused.
-- **floop's own code is never writable by agents.** That code is each `flow_paths` entry, the
-  floop package folder (`Path(floop.__file__).parent`) and `sys.prefix` (the Python environment
+- **floop's own code is never writable by agents.** That code is every `.floop/` folder the walk from the
+  workspace finds (project flows and the personal choices file), the `.floop/` of each trusted
+  project (for a workspace above a project), each general flow folder (resolved: a link into a
+  repo hides its target), the floop package folder (`Path(floop.__file__).parent`) and `sys.prefix` (the Python environment
   floop runs in): the host imports and runs it unsandboxed (`list`, `tui`, `resume`), and the
   flow hash does not cover all of it. A read-write sbx sandbox whose workspace contains any of
   them mounts it read-only at the same path (outermost paths only, after the protected `.git`
   paths, before `mounts_readonly`); they are part of the sandbox name, like `mounts_readonly`.
-  This is what dogfooding needs: the floop repo is a read-write project that holds `flows/examples/` and `flows/dev/`,
+  This is what dogfooding needs: the floop repo is a read-write project that holds `.floop/flows/`,
   `src/floop` (installed `--editable`) and `.venv`, while agents work in
   `<project>/.worktrees/<run>`, which is none of these. `local` cannot make anything read-only,
   so it refuses such a workspace (`ExecutorError`: use an sbx isolation profile), like it
-  refuses `hidden`. Tests are not affected: their workspaces are temp folders. A workspace that
+  refuses `hidden`. Every project with a `.floop/` holds floop code, so it needs an sbx profile. Tests are not affected: their workspaces are temp folders. A workspace that
   *is* such a path or is inside one is refused too (`local`, and sbx read-write).
 - `run` captures output (tests, git) and also streams it: stdout and stderr are read in two
   threads, line by line, into the log file of the command (below) as they arrive, so a 15-minute
@@ -1089,7 +1112,7 @@ the host. It is not for project code: builds, tests and scripts of the repo go t
 ## 9. Configuration
 
 - The factory home is `~/.floop/`, or `$FLOOP_HOME` when set (tests use this to get a
-  throwaway home). `flow_paths` entries may use `~` or be relative to the home.
+  throwaway home). `trusted.json` in it records the trusted projects (§4).
 - `command_timeout_min = <minutes>` (optional, default 10): see §8.
 - `allow_any_shell_on_local = true` (optional, default false): see §10 Profiles.
 - `compact_above_tokens` (default 150 000) and `compact_before_gate_above_tokens` (default

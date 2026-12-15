@@ -7,7 +7,7 @@ import pytest
 from floop.logo import logo_rows
 from floop.tui.sleep_screen import SleepScreen
 
-from ..conftest import EXAMPLES, wait_for
+from ..conftest import EXAMPLES, only_flows, wait_for
 from .cli_support import row_pid, run_id_of
 from .tui_support import drive, make_app, rename_table, stored_status, wait_until
 
@@ -159,7 +159,8 @@ def test_r_on_an_asleep_run_with_a_changed_flow_asks_then_wakes_it(
 ):
     flows = tmp_path / "my-flows"
     shutil.copytree(EXAMPLES / "toy", flows / "toy")
-    (ff_home / "config.toml").write_text(f'flow_paths = ["{flows.as_posix()}"]\n')
+    (ff_home / "config.toml").write_text("")
+    only_flows(ff_home, flows)
     run_id = run_id_of(
         ff("run", "toy", "--alias", "busy", "--sleep", "8", "--rounds", "3", "--detach")
     )

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ..conftest import REPO
+from ..conftest import REPO, link_flows
 from ..explainers import EXAMPLE_FLOWS
 
 pytestmark = pytest.mark.e2e
@@ -17,17 +17,17 @@ pytestmark = pytest.mark.e2e
 def ff_home(tmp_path: Path) -> Path:
     home = tmp_path / "ff-home"
     home.mkdir()
+    link_flows(home, EXAMPLE_FLOWS)
     (home / "config.toml").write_text(
-        f'flow_paths = ["{EXAMPLE_FLOWS.as_posix()}"]\nmodel_override = "haiku"\n'
-        '[isolation.workspace-readonly]\nexecutor = "local"\n'
+        'model_override = "haiku"\n[isolation.workspace-readonly]\nexecutor = "local"\n'
     )
     return home
 
 
 def test_the_examples_load(ff):
     listed = ff("list").stdout
-    assert "hello  Say hello." in listed
-    assert "release-notes  Draft release notes" in listed
+    assert "hello  general  Say hello." in listed
+    assert "release-notes  general  Draft release notes" in listed
 
 
 def test_the_smallest_flow_runs(ff, ff_home):
